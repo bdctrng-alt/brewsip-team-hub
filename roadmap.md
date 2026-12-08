@@ -1,4 +1,5 @@
 # Roadmap
 - [x] Layout, navigation, dashboard, responsive shell
-- [ ] Enable Lovable Cloud: stores, user_roles + store assignments, audit log tables, sign-in
+- [x] Supabase schema: stores, profiles, roles, store access, employees, violations, audit log
+- [ ] Sign-in screen + assign first owner
 - [ ] Business logic per module (Nhân sự, Checklist, Vi phạm, KPI, Đánh giá, Tăng lương)

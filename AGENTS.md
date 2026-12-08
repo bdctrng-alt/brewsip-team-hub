@@ -32,3 +32,5 @@ use the editor.
 ## Project rules
 - App shell (sidebar + store switcher) lives in src/components/AppShell.tsx, wrapped around <Outlet /> in __root.tsx; nav items and store/role lists in src/lib/nav.ts — single source for navigation.
 - Selected store is React context (StoreContext) for now; move to URL/DB-backed once Cloud is wired.
+- Roles live in public.user_roles (never on profiles) to prevent self-promotion; store scoping via user_store_access + has_store_role() SQL helper used by all RLS.
+- Violation approval/immutability and audit logging are enforced by DB triggers (guard_violation_record, write_audit_log), not app code — keep app writes going through them.
