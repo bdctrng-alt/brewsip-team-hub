@@ -10,33 +10,128 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CaiDatRouteImport } from './routes/cai-dat'
+import { Route as ChecklistCaRouteImport } from './routes/checklist-ca'
+import { Route as KpiThuongRouteImport } from './routes/kpi-thuong'
+import { Route as LichSuDanhGiaRouteImport } from './routes/lich-su-danh-gia'
+import { Route as NhanSuRouteImport } from './routes/nhan-su'
+import { Route as ViPhamRouteImport } from './routes/vi-pham'
+import { Route as XetTangLuongRouteImport } from './routes/xet-tang-luong'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CaiDatRoute = CaiDatRouteImport.update({
+  id: '/cai-dat',
+  path: '/cai-dat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChecklistCaRoute = ChecklistCaRouteImport.update({
+  id: '/checklist-ca',
+  path: '/checklist-ca',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const KpiThuongRoute = KpiThuongRouteImport.update({
+  id: '/kpi-thuong',
+  path: '/kpi-thuong',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LichSuDanhGiaRoute = LichSuDanhGiaRouteImport.update({
+  id: '/lich-su-danh-gia',
+  path: '/lich-su-danh-gia',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NhanSuRoute = NhanSuRouteImport.update({
+  id: '/nhan-su',
+  path: '/nhan-su',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ViPhamRoute = ViPhamRouteImport.update({
+  id: '/vi-pham',
+  path: '/vi-pham',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const XetTangLuongRoute = XetTangLuongRouteImport.update({
+  id: '/xet-tang-luong',
+  path: '/xet-tang-luong',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/cai-dat': typeof CaiDatRoute
+  '/checklist-ca': typeof ChecklistCaRoute
+  '/kpi-thuong': typeof KpiThuongRoute
+  '/lich-su-danh-gia': typeof LichSuDanhGiaRoute
+  '/nhan-su': typeof NhanSuRoute
+  '/vi-pham': typeof ViPhamRoute
+  '/xet-tang-luong': typeof XetTangLuongRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/cai-dat': typeof CaiDatRoute
+  '/checklist-ca': typeof ChecklistCaRoute
+  '/kpi-thuong': typeof KpiThuongRoute
+  '/lich-su-danh-gia': typeof LichSuDanhGiaRoute
+  '/nhan-su': typeof NhanSuRoute
+  '/vi-pham': typeof ViPhamRoute
+  '/xet-tang-luong': typeof XetTangLuongRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/cai-dat': typeof CaiDatRoute
+  '/checklist-ca': typeof ChecklistCaRoute
+  '/kpi-thuong': typeof KpiThuongRoute
+  '/lich-su-danh-gia': typeof LichSuDanhGiaRoute
+  '/nhan-su': typeof NhanSuRoute
+  '/vi-pham': typeof ViPhamRoute
+  '/xet-tang-luong': typeof XetTangLuongRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/cai-dat'
+    | '/checklist-ca'
+    | '/kpi-thuong'
+    | '/lich-su-danh-gia'
+    | '/nhan-su'
+    | '/vi-pham'
+    | '/xet-tang-luong'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/cai-dat'
+    | '/checklist-ca'
+    | '/kpi-thuong'
+    | '/lich-su-danh-gia'
+    | '/nhan-su'
+    | '/vi-pham'
+    | '/xet-tang-luong'
+  id:
+    | '__root__'
+    | '/'
+    | '/cai-dat'
+    | '/checklist-ca'
+    | '/kpi-thuong'
+    | '/lich-su-danh-gia'
+    | '/nhan-su'
+    | '/vi-pham'
+    | '/xet-tang-luong'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CaiDatRoute: typeof CaiDatRoute
+  ChecklistCaRoute: typeof ChecklistCaRoute
+  KpiThuongRoute: typeof KpiThuongRoute
+  LichSuDanhGiaRoute: typeof LichSuDanhGiaRoute
+  NhanSuRoute: typeof NhanSuRoute
+  ViPhamRoute: typeof ViPhamRoute
+  XetTangLuongRoute: typeof XetTangLuongRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +143,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cai-dat': {
+      id: '/cai-dat'
+      path: '/cai-dat'
+      fullPath: '/cai-dat'
+      preLoaderRoute: typeof CaiDatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/checklist-ca': {
+      id: '/checklist-ca'
+      path: '/checklist-ca'
+      fullPath: '/checklist-ca'
+      preLoaderRoute: typeof ChecklistCaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/kpi-thuong': {
+      id: '/kpi-thuong'
+      path: '/kpi-thuong'
+      fullPath: '/kpi-thuong'
+      preLoaderRoute: typeof KpiThuongRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lich-su-danh-gia': {
+      id: '/lich-su-danh-gia'
+      path: '/lich-su-danh-gia'
+      fullPath: '/lich-su-danh-gia'
+      preLoaderRoute: typeof LichSuDanhGiaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/nhan-su': {
+      id: '/nhan-su'
+      path: '/nhan-su'
+      fullPath: '/nhan-su'
+      preLoaderRoute: typeof NhanSuRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/vi-pham': {
+      id: '/vi-pham'
+      path: '/vi-pham'
+      fullPath: '/vi-pham'
+      preLoaderRoute: typeof ViPhamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/xet-tang-luong': {
+      id: '/xet-tang-luong'
+      path: '/xet-tang-luong'
+      fullPath: '/xet-tang-luong'
+      preLoaderRoute: typeof XetTangLuongRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CaiDatRoute: CaiDatRoute,
+  ChecklistCaRoute: ChecklistCaRoute,
+  KpiThuongRoute: KpiThuongRoute,
+  LichSuDanhGiaRoute: LichSuDanhGiaRoute,
+  NhanSuRoute: NhanSuRoute,
+  ViPhamRoute: ViPhamRoute,
+  XetTangLuongRoute: XetTangLuongRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

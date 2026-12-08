@@ -1,0 +1,108 @@
+import { Link, useRouterState } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { Coffee, Bell, Store } from "lucide-react";
+import {
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader,
+  SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar,
+} from "@/components/ui/sidebar";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { NAV_ITEMS, STORES } from "@/lib/nav";
+import { StoreProvider, useStore } from "./StoreContext";
+
+function AppSidebar() {
+  const { state, setOpenMobile } = useSidebar();
+  const collapsed = state === "collapsed";
+  const path = useRouterState({ select: (r) => r.location.pathname });
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader className="border-b border-sidebar-border">
+        <div className="flex items-center gap-2 px-1 py-1.5">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <Coffee className="size-4" />
+          </div>
+          {!collapsed && (
+            <div className="min-w-0 leading-tight">
+              <div className="truncate text-sm font-bold tracking-wide text-primary">BREWSIP</div>
+              <div className="truncate text-[11px] text-muted-foreground">Staff Management</div>
+            </div>
+          )}
+        </div>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {NAV_ITEMS.map((item) => (
+                <SidebarMenuItem key={item.url}>
+                  <SidebarMenuButton asChild isActive={path === item.url} tooltip={item.title}>
+                    <Link to={item.url} onClick={() => setOpenMobile(false)}>
+                      <item.icon />
+                      <span>{item.title}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        {!collapsed && <p className="px-2 text-[11px] text-muted-foreground">Brewsip Coffee · Hà Nội</p>}
+      </SidebarFooter>
+    </Sidebar>
+  );
+}
+
+function StoreSwitcher() {
+  const { store, setStore } = useStore();
+  return (
+    <Select value={store} onValueChange={setStore}>
+      <SelectTrigger className="h-9 w-[170px] sm:w-[190px]" aria-label="Chọn cửa hàng">
+        <Store className="size-4 text-muted-foreground" />
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="all">Tất cả cửa hàng</SelectItem>
+        {STORES.map((s) => (
+          <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <StoreProvider>
+      <SidebarProvider>
+        <div className="flex min-h-screen w-full">
+          <AppSidebar />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-card/90 px-3 backdrop-blur sm:px-5">
+              <SidebarTrigger />
+              <div className="ml-auto flex items-center gap-2">
+                <StoreSwitcher />
+                <Button variant="ghost" size="icon" aria-label="Thông báo"><Bell className="size-4" /></Button>
+                <div className="flex size-8 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground">BS</div>
+              </div>
+            </header>
+            <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+          </div>
+        </div>
+      </SidebarProvider>
+    </StoreProvider>
+  );
+}
+
+export function PageHeader({ title, desc, action }: { title: string; desc: string; action?: ReactNode }) {
+  return (
+    <div className="mb-6 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
+      <div className="min-w-0">
+        <h1 className="truncate text-2xl font-bold tracking-tight">{title}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{desc}</p>
+      </div>
+      {action}
+    </div>
+  );
+}

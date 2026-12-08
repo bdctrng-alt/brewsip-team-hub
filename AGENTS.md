@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- App shell (sidebar + store switcher) lives in src/components/AppShell.tsx, wrapped around <Outlet /> in __root.tsx; nav items and store/role lists in src/lib/nav.ts — single source for navigation.
+- Selected store is React context (StoreContext) for now; move to URL/DB-backed once Cloud is wired.
