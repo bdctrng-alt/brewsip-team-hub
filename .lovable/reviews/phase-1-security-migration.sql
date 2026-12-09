@@ -5,9 +5,10 @@
 -- Không tạo tài khoản, không cấp Owner, không tạo dữ liệu nhân sự.
 
 BEGIN;
+SET LOCAL search_path = public;
 
 -- ============================================================================
--- 1. KIỂM TRA ĐIỀU KIỆN ĐẦU VÀO VÀ TẠO SNAPSHOT TẠM
+-- 1. KIỂM TRA ĐIỀU KIỆN ĐẦU VÀO VÀ TẠO SNAPSHOT BỀN VỮNG
 -- ============================================================================
 
 -- Khóa dữ liệu trong thời gian chuyển đổi; tránh thay đổi giữa snapshot/đối chiếu.
@@ -29,33 +30,111 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- PREFLIGHT POLICY: chỉ chạy khi tập policy khớp đúng 19 policy đã audit.
--- Policy lạ (permissive) có thể cấp quyền rộng hơn policy mới, nên dừng thay vì bỏ sót.
+-- PREFLIGHT DRIFT: baseline lấy từ hai migration lịch sử và metadata đã audit.
+-- So sánh cả tên, loại policy, roles, USING/WITH CHECK; không chỉ đếm tên.
+-- Khác dù chỉ một biểu thức/quyền thì dừng fail-closed, không tự chấp nhận drift.
+CREATE TEMP TABLE brewsip_policy_baseline (
+  table_name text NOT NULL, policy_name text NOT NULL, command text NOT NULL,
+  expected_qual text, expected_check text,
+  PRIMARY KEY (table_name, policy_name)
+) ON COMMIT DROP;
+INSERT INTO brewsip_policy_baseline VALUES
+('stores','stores_select','SELECT',
+  $$has_store_access(auth.uid(), id)$$,NULL),
+('stores','stores_owner_all','ALL',
+  $$has_role(auth.uid(), 'owner'::app_role)$$,$$has_role(auth.uid(), 'owner'::app_role)$$),
+('profiles','profiles_select','SELECT',
+  $$((id = auth.uid()) OR has_role(auth.uid(), 'owner'::app_role))$$,NULL),
+('profiles','profiles_update','UPDATE',
+  $$((id = auth.uid()) OR has_role(auth.uid(), 'owner'::app_role))$$,
+  $$((id = auth.uid()) OR has_role(auth.uid(), 'owner'::app_role))$$),
+('user_roles','roles_select','SELECT',
+  $$((user_id = auth.uid()) OR has_role(auth.uid(), 'owner'::app_role))$$,NULL),
+('user_roles','roles_owner_all','ALL',
+  $$has_role(auth.uid(), 'owner'::app_role)$$,$$has_role(auth.uid(), 'owner'::app_role)$$),
+('user_store_access','usa_select','SELECT',
+  $$((user_id = auth.uid()) OR has_role(auth.uid(), 'owner'::app_role))$$,NULL),
+('user_store_access','usa_owner_all','ALL',
+  $$has_role(auth.uid(), 'owner'::app_role)$$,$$has_role(auth.uid(), 'owner'::app_role)$$),
+('employees','emp_select','SELECT',
+  $$((user_id = auth.uid()) OR has_store_role(auth.uid(), store_id, ARRAY['partner'::app_role, 'manager'::app_role, 'shift_leader'::app_role]))$$,NULL),
+('employees','emp_insert','INSERT',NULL,
+  $$has_store_role(auth.uid(), store_id, ARRAY['manager'::app_role])$$),
+('employees','emp_update','UPDATE',
+  $$has_store_role(auth.uid(), store_id, ARRAY['manager'::app_role])$$,
+  $$has_store_role(auth.uid(), store_id, ARRAY['manager'::app_role])$$),
+('employees','emp_delete','DELETE',
+  $$has_role(auth.uid(), 'owner'::app_role)$$,NULL),
+('violation_rules','vrules_select','SELECT',
+  $$(EXISTS ( SELECT 1 FROM user_roles ur WHERE (ur.user_id = auth.uid())))$$,NULL),
+('violation_rules','vrules_owner_all','ALL',
+  $$has_role(auth.uid(), 'owner'::app_role)$$,$$has_role(auth.uid(), 'owner'::app_role)$$),
+('violation_records','vrec_select','SELECT',
+  $$(has_store_role(auth.uid(), store_id, ARRAY['partner'::app_role, 'manager'::app_role, 'shift_leader'::app_role]) OR (EXISTS ( SELECT 1 FROM employees e WHERE ((e.id = violation_records.employee_id) AND (e.user_id = auth.uid())))))$$,NULL),
+('violation_records','vrec_insert','INSERT',NULL,
+  $$has_store_role(auth.uid(), store_id, ARRAY['manager'::app_role, 'shift_leader'::app_role])$$),
+('violation_records','vrec_update','UPDATE',
+  $$(has_store_role(auth.uid(), store_id, ARRAY['manager'::app_role]) OR (EXISTS ( SELECT 1 FROM employees e WHERE ((e.id = violation_records.employee_id) AND (e.user_id = auth.uid())))))$$,
+  $$(has_store_role(auth.uid(), store_id, ARRAY['manager'::app_role]) OR (EXISTS ( SELECT 1 FROM employees e WHERE ((e.id = violation_records.employee_id) AND (e.user_id = auth.uid())))))$$),
+('violation_records','vrec_delete','DELETE',
+  $$has_store_role(auth.uid(), store_id, ARRAY['manager'::app_role])$$,NULL),
+('audit_logs','audit_owner_select','SELECT',
+  $$has_role(auth.uid(), 'owner'::app_role)$$,NULL);
+
+-- Baseline hàm gồm md5(prosrc) từ migration gốc, owner, kind, definer,
+-- search_path và ACL text. handle_new_user có hash trùng audit trước đó.
+CREATE TEMP TABLE brewsip_function_baseline (
+  signature text PRIMARY KEY, body_md5 text NOT NULL, expected_acl text,
+  expected_definer boolean NOT NULL, expected_volatility "char" NOT NULL
+) ON COMMIT DROP;
+INSERT INTO brewsip_function_baseline VALUES
+('public.set_updated_at()','e3addd320004eb7a8494e7a0c2614c97',NULL,false,'v'),
+('public.has_role(uuid, public.app_role)','6b9bca1cc09de70841cac113efbdd41a',
+  '{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}',true,'s'),
+('public.has_store_access(uuid, uuid)','e06e42ceca2c7c73e55972e60f9c0453',
+  '{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}',true,'s'),
+('public.has_store_role(uuid, uuid, public.app_role[])','b150abb12ac56d55ea252cba1676ddee',
+  '{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}',true,'s'),
+('public.guard_violation_record()','a63a0c580698f360db3f8e39f1657de4',
+  '{postgres=X/postgres}',true,'v'),
+('public.write_audit_log()','f9723dd4703a6cdb16f53bb5a57a5e46',
+  '{postgres=X/postgres}',true,'v'),
+('public.handle_new_user()','d3e5d78820104ec7b2749592ce72d8be',
+  '{postgres=X/postgres}',true,'v'),
+('public.guard_profile()','6beb74a1c282bbbcd8badfd313668677',
+  '{postgres=X/postgres}',true,'v');
+
 DO $$ BEGIN
-  IF EXISTS (
-    (SELECT tablename||'.'||policyname FROM pg_catalog.pg_policies
-      WHERE schemaname='public' AND tablename IN ('stores','profiles','user_roles','user_store_access','employees','violation_rules','violation_records','audit_logs','employee_compensation')
-     EXCEPT SELECT unnest(ARRAY['stores.stores_select','stores.stores_owner_all',
-      'profiles.profiles_select','profiles.profiles_update','user_roles.roles_select',
-      'user_roles.roles_owner_all','user_store_access.usa_select','user_store_access.usa_owner_all',
-      'employees.emp_select','employees.emp_insert','employees.emp_update','employees.emp_delete',
-      'violation_rules.vrules_select','violation_rules.vrules_owner_all',
-      'violation_records.vrec_select','violation_records.vrec_insert','violation_records.vrec_update',
-      'violation_records.vrec_delete','audit_logs.audit_owner_select']))
-    UNION ALL
-    (SELECT unnest(ARRAY['stores.stores_select','stores.stores_owner_all',
-      'profiles.profiles_select','profiles.profiles_update','user_roles.roles_select',
-      'user_roles.roles_owner_all','user_store_access.usa_select','user_store_access.usa_owner_all',
-      'employees.emp_select','employees.emp_insert','employees.emp_update','employees.emp_delete',
-      'violation_rules.vrules_select','violation_rules.vrules_owner_all',
-      'violation_records.vrec_select','violation_records.vrec_insert','violation_records.vrec_update',
-      'violation_records.vrec_delete','audit_logs.audit_owner_select'])
-     EXCEPT SELECT tablename||'.'||policyname FROM pg_catalog.pg_policies
-      WHERE schemaname='public' AND tablename IN ('stores','profiles','user_roles','user_store_access','employees','violation_rules','violation_records','audit_logs'))
-  ) THEN RAISE EXCEPTION 'Tập policy hiện tại khác danh sách đã audit; rà soát lại trước khi chạy'; END IF;
   IF to_regclass('public.employee_compensation') IS NOT NULL THEN
     RAISE EXCEPTION 'employee_compensation đã tồn tại; không chạy lại Đợt 1';
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM brewsip_policy_baseline b
+    LEFT JOIN pg_catalog.pg_policies p
+      ON p.schemaname='public' AND p.tablename=b.table_name AND p.policyname=b.policy_name
+    WHERE p.policyname IS NULL OR p.permissive<>'PERMISSIVE' OR p.cmd<>b.command
+      OR p.roles IS DISTINCT FROM ARRAY['authenticated']::name[]
+      OR btrim(regexp_replace(p.qual, '\s+', ' ', 'g')) IS DISTINCT FROM b.expected_qual
+      OR btrim(regexp_replace(p.with_check, '\s+', ' ', 'g')) IS DISTINCT FROM b.expected_check
+  ) OR EXISTS (
+    SELECT 1 FROM pg_catalog.pg_policies p
+    LEFT JOIN brewsip_policy_baseline b
+      ON b.table_name=p.tablename AND b.policy_name=p.policyname
+    WHERE p.schemaname='public' AND p.tablename IN
+      ('stores','profiles','user_roles','user_store_access','employees',
+       'violation_rules','violation_records','audit_logs','employee_compensation')
+      AND b.policy_name IS NULL
+  ) THEN RAISE EXCEPTION 'Policy drift: definition/roles/USING/WITH CHECK khác baseline đã audit'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM brewsip_function_baseline b
+    LEFT JOIN pg_catalog.pg_proc p ON p.oid=to_regprocedure(b.signature)
+    WHERE p.oid IS NULL OR p.prokind<>'f' OR md5(p.prosrc)<>b.body_md5
+      OR p.proacl::text IS DISTINCT FROM b.expected_acl
+      OR p.prosecdef IS DISTINCT FROM b.expected_definer
+      OR p.provolatile<>b.expected_volatility
+      OR p.proowner<>'postgres'::regrole
+      OR p.proconfig IS DISTINCT FROM ARRAY['search_path=public']::text[]
+  ) THEN RAISE EXCEPTION 'Function drift: definition/ACL/owner/search_path khác baseline đã audit'; END IF;
 END $$;
 
 -- PREFLIGHT AUTH: chỉ một trigger app trên auth.users và handle_new_user khớp bản đã audit
@@ -78,16 +157,42 @@ CREATE TABLE private.phase1_compensation_snapshot AS
 SELECT id AS employee_id, base_salary, hourly_rate FROM public.employees;
 CREATE TABLE private.phase1_roles_snapshot AS TABLE public.user_roles;
 CREATE TABLE private.phase1_access_snapshot AS TABLE public.user_store_access;
+-- Snapshot đúng 8 hàm đã audit, không mở rộng sang mọi hàm public.
 CREATE TABLE private.phase1_function_snapshot AS
-SELECT p.oid::regprocedure::text AS signature, pg_get_functiondef(p.oid) AS definition,
-       p.proacl::text AS original_acl
+SELECT p.oid AS function_oid, p.oid::regprocedure::text AS signature,
+       p.proname AS function_name, pg_get_function_identity_arguments(p.oid) AS identity_arguments,
+       pg_get_functiondef(p.oid) AS definition, md5(p.prosrc) AS body_md5,
+       p.proacl::text AS original_acl, pg_get_userbyid(p.proowner) AS owner,
+       p.prosecdef AS security_definer, p.proconfig AS config
 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'public' AND p.prokind = 'f';
+WHERE p.oid IN (SELECT to_regprocedure(signature) FROM brewsip_function_baseline);
 CREATE TABLE private.phase1_policy_snapshot AS
 SELECT * FROM pg_catalog.pg_policies WHERE schemaname = 'public'
   AND tablename IN ('stores','profiles','user_roles','user_store_access','employees','violation_rules','violation_records','audit_logs');
+CREATE TABLE private.phase1_trigger_snapshot AS
+SELECT t.oid AS trigger_oid, n.nspname AS schema_name, c.relname AS table_name,
+       t.tgname AS trigger_name, t.tgfoid AS function_oid,
+       t.tgfoid::regprocedure::text AS function_signature,
+       pg_get_triggerdef(t.oid) AS definition
+FROM pg_catalog.pg_trigger t
+JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+WHERE NOT t.tgisinternal AND ((n.nspname='public' AND c.relname IN
+  ('stores','profiles','user_roles','user_store_access','employees',
+   'violation_rules','violation_records','audit_logs'))
+  OR (n.nspname='auth' AND c.relname='users'));
+CREATE TABLE private.phase1_table_acl_snapshot AS
+SELECT c.oid AS table_oid, n.nspname AS schema_name, c.relname AS table_name,
+       c.relacl::text AS table_acl, c.relrowsecurity, c.relforcerowsecurity
+FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname='public' AND c.relname IN
+  ('stores','profiles','user_roles','user_store_access','employees',
+   'violation_rules','violation_records','audit_logs');
 REVOKE ALL ON ALL TABLES IN SCHEMA private FROM PUBLIC, anon, authenticated, service_role;
 
+-- ============================================================================
+-- 2. MAPPING ROLE THEO CỬA HÀNG ĐƯỢC DUYỆT, KHÔNG SUY LUẬN
+-- ============================================================================
 -- MAPPING BẮT BUỘC: điền từng user_id + store_id từ quyết định được duyệt.
 -- Không tự suy luận từ global role. Không có dữ liệu giả hoặc gán Owner.
 CREATE TEMP TABLE brewsip_role_mapping (
@@ -179,15 +284,44 @@ CREATE TABLE public.employee_compensation (
 REVOKE ALL PRIVILEGES ON public.employee_compensation FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.employee_compensation TO authenticated;
 GRANT ALL ON public.employee_compensation TO service_role;
-DO $$ BEGIN
-  IF has_table_privilege('anon','public.employee_compensation',
-       'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-  OR has_table_privilege('authenticated','public.employee_compensation','DELETE,TRUNCATE,REFERENCES,TRIGGER')
-  OR NOT has_table_privilege('authenticated','public.employee_compensation','SELECT')
-  OR NOT has_table_privilege('authenticated','public.employee_compensation','INSERT')
-  OR NOT has_table_privilege('authenticated','public.employee_compensation','UPDATE')
+DO $$ DECLARE privilege_name text; BEGIN
+  -- Kiểm tra từng quyền, không dùng phép kiểm tra danh sách có thể chỉ báo "một quyền".
+  FOREACH privilege_name IN ARRAY ARRAY['SELECT','INSERT','UPDATE'] LOOP
+    IF NOT has_table_privilege('authenticated','public.employee_compensation',privilege_name)
+    THEN RAISE EXCEPTION 'Thiếu quyền % cho authenticated', privilege_name; END IF;
+  END LOOP;
+  FOREACH privilege_name IN ARRAY ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] LOOP
+    IF has_table_privilege('anon','public.employee_compensation',privilege_name)
+    THEN RAISE EXCEPTION 'anon còn quyền %', privilege_name; END IF;
+    IF NOT has_table_privilege('postgres','public.employee_compensation',privilege_name)
+       OR NOT has_table_privilege('service_role','public.employee_compensation',privilege_name)
+    THEN RAISE EXCEPTION 'Owner/service_role thiếu quyền %', privilege_name; END IF;
+  END LOOP;
+  FOREACH privilege_name IN ARRAY ARRAY['DELETE','TRUNCATE','REFERENCES','TRIGGER'] LOOP
+    IF has_table_privilege('authenticated','public.employee_compensation',privilege_name)
+    THEN RAISE EXCEPTION 'authenticated còn quyền %', privilege_name; END IF;
+  END LOOP;
+  -- MAINTAIN chỉ tồn tại từ PostgreSQL 17; tránh lỗi ở phiên bản cũ.
+  IF current_setting('server_version_num')::int >= 170000 THEN
+    IF has_table_privilege('anon','public.employee_compensation','MAINTAIN')
+       OR has_table_privilege('authenticated','public.employee_compensation','MAINTAIN')
+    THEN RAISE EXCEPTION 'anon/authenticated còn quyền MAINTAIN'; END IF;
+    IF NOT has_table_privilege('postgres','public.employee_compensation','MAINTAIN')
+       OR NOT has_table_privilege('service_role','public.employee_compensation','MAINTAIN')
+    THEN RAISE EXCEPTION 'Owner/service_role thiếu quyền MAINTAIN'; END IF;
+  END IF;
+  -- Chặn cả PUBLIC, grant option, role lạ và mọi ACL ngoài ma trận đã duyệt.
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_class c
+    CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a
+    WHERE c.oid='public.employee_compensation'::regclass
+      AND (a.grantee=0 OR a.is_grantable
+        OR (a.grantee<>0 AND pg_get_userbyid(a.grantee) NOT IN ('postgres','authenticated','service_role'))
+        OR (a.grantee='authenticated'::regrole AND a.privilege_type NOT IN ('SELECT','INSERT','UPDATE')))
+  ) OR (SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class
+        WHERE oid='public.employee_compensation'::regclass)<>'postgres'
   OR EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid='public.employee_compensation'::regclass
-      AND a.attnum>0 AND a.attacl IS NOT NULL)
+       AND a.attnum>0 AND a.attacl IS NOT NULL)
   THEN RAISE EXCEPTION 'ACL employee_compensation không đúng thiết kế'; END IF;
 END $$;
 ALTER TABLE public.employee_compensation ENABLE ROW LEVEL SECURITY;
@@ -419,6 +553,14 @@ BEGIN
     RETURN NEW;
   END IF;
   PERFORM private.assert_active_writer(TG_TABLE_NAME, TG_OP);
+  -- Không xóa hồ sơ qua tài khoản ứng dụng. Nghỉ việc dùng status='resigned';
+  -- giữ nhân sự, lương, biên bản và audit để truy vết. FK RESTRICT vẫn bảo vệ admin.
+  IF TG_OP='DELETE' THEN
+    IF auth.uid() IS NOT NULL THEN
+      RAISE EXCEPTION 'Không xóa hồ sơ nhân sự; cập nhật trạng thái resigned';
+    END IF;
+    RETURN OLD;
+  END IF;
   IF auth.uid() IS NOT NULL AND NOT private.is_owner() THEN
     IF TG_OP='INSERT' AND NEW.user_id IS NOT NULL THEN
       RAISE EXCEPTION 'Chỉ Owner được liên kết tài khoản nhân viên';
@@ -430,7 +572,7 @@ BEGIN
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION private.guard_employee_identity() FROM PUBLIC, anon, authenticated;
-CREATE TRIGGER trg_phase1_employee_identity BEFORE INSERT OR UPDATE ON public.employees
+CREATE TRIGGER trg_phase1_employee_identity BEFORE INSERT OR UPDATE OR DELETE ON public.employees
 FOR EACH ROW EXECUTE FUNCTION private.guard_employee_identity();
 
 -- RLS usa_owner_all là đường cấp/thu hồi cờ duy nhất của authenticated.
@@ -663,9 +805,8 @@ WITH CHECK (
   )
 );
 
-CREATE POLICY emp_delete ON public.employees
-FOR DELETE TO authenticated
-USING (private.is_owner());
+-- Không tạo lại emp_delete: authenticated không được xóa hồ sơ nhân sự.
+-- Chấm dứt làm việc bằng UPDATE status='resigned'; trigger cũng chặn DELETE có uid.
 
 -- Compensation: Owner active ghi; Manager được cấp cờ chỉ đọc đúng store.
 -- Staff, Partner, Shift Leader không có đường đọc lương (kể cả lương bản thân).
@@ -752,6 +893,48 @@ REVOKE EXECUTE ON FUNCTION public.guard_violation_record() FROM PUBLIC, anon, au
 REVOKE EXECUTE ON FUNCTION public.guard_profile() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 
+-- Snapshot trạng thái SAU migration làm baseline bắt buộc cho preflight rollback.
+-- OID giúp phát hiện drop/recreate; definition và ACL phát hiện thay đổi tại chỗ.
+CREATE TABLE private.phase1_post_function_snapshot AS
+SELECT p.oid AS function_oid, p.oid::regprocedure::text AS signature,
+       p.proname AS function_name, pg_get_function_identity_arguments(p.oid) AS identity_arguments,
+       pg_get_functiondef(p.oid) AS definition, md5(p.prosrc) AS body_md5,
+       p.proacl::text AS original_acl, pg_get_userbyid(p.proowner) AS owner,
+       p.prosecdef AS security_definer, p.proconfig AS config
+FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+WHERE p.prokind='f' AND ((n.nspname='public' AND p.proname IN
+  ('set_updated_at','write_audit_log','guard_violation_record','handle_new_user',
+   'guard_profile','list_store_employees'))
+ OR (n.nspname='private' AND p.proname IN
+  ('is_active_user','is_owner','has_store_access','has_store_role','has_any_access',
+   'is_own_employee','can_view_compensation','is_auth_lifecycle','assert_active_writer',
+   'guard_business_write','guard_employee_identity','guard_store_permission')));
+CREATE TABLE private.phase1_post_policy_snapshot AS
+SELECT * FROM pg_catalog.pg_policies WHERE schemaname='public' AND tablename IN
+  ('stores','profiles','user_roles','user_store_access','employees','employee_compensation',
+   'violation_rules','violation_records','audit_logs');
+CREATE TABLE private.phase1_post_trigger_snapshot AS
+SELECT t.oid AS trigger_oid, n.nspname AS schema_name, c.relname AS table_name,
+       t.tgname AS trigger_name, t.tgfoid AS function_oid,
+       t.tgfoid::regprocedure::text AS function_signature,
+       pg_get_triggerdef(t.oid) AS definition
+FROM pg_catalog.pg_trigger t
+JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+WHERE NOT t.tgisinternal AND ((n.nspname='public' AND c.relname IN
+  ('stores','profiles','user_roles','user_store_access','employees','employee_compensation',
+   'violation_rules','violation_records','audit_logs'))
+  OR (n.nspname='auth' AND c.relname='users'));
+CREATE TABLE private.phase1_post_table_acl_snapshot AS
+SELECT c.oid AS table_oid, n.nspname AS schema_name, c.relname AS table_name,
+       c.relacl::text AS table_acl, c.relrowsecurity, c.relforcerowsecurity
+FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname='public' AND c.relname IN
+  ('stores','profiles','user_roles','user_store_access','employees','employee_compensation',
+   'violation_rules','violation_records','audit_logs');
+-- Áp dụng lại sau khi tạo mọi snapshot để không snapshot nào thừa hưởng grant ngoài ý muốn.
+REVOKE ALL ON ALL TABLES IN SCHEMA private FROM PUBLIC, anon, authenticated, service_role;
+
 -- ============================================================================
 -- 7. KIỂM TRA SAU CHUYỂN ĐỔI — LỖI BẤT KỲ SẼ ROLLBACK TOÀN BỘ TRANSACTION
 -- ============================================================================
@@ -801,16 +984,40 @@ BEGIN
   END IF;
 END $$;
 
--- Hậu kiểm policy, cột lương và SECURITY DEFINER.
+-- Hậu kiểm snapshot, policy, cột lương và SECURITY DEFINER.
 DO $$ DECLARE bad text; BEGIN
+  IF (SELECT count(*) FROM private.phase1_function_snapshot)<>8
+     OR (SELECT count(*) FROM private.phase1_policy_snapshot)<>19
+     OR (SELECT count(*) FROM private.phase1_trigger_snapshot)<>12
+     OR (SELECT count(*) FROM private.phase1_table_acl_snapshot)<>8
+     OR (SELECT count(*) FROM private.phase1_post_function_snapshot)<>18
+     OR (SELECT count(*) FROM private.phase1_post_policy_snapshot)<>21
+     OR (SELECT count(*) FROM private.phase1_post_trigger_snapshot)<>24
+     OR (SELECT count(*) FROM private.phase1_post_table_acl_snapshot)<>9
+  THEN RAISE EXCEPTION 'Snapshot trước/sau migration thiếu hoặc có object ngoài phạm vi'; END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relname IN
+      ('stores','profiles','user_roles','user_store_access','employees','employee_compensation',
+       'violation_rules','violation_records','audit_logs') AND NOT c.relrowsecurity)
+  THEN RAISE EXCEPTION 'Một bảng trong phạm vi chưa bật RLS'; END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='private' AND c.relname LIKE 'phase1%' AND
+      (has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+       OR has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+       OR has_table_privilege('service_role',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')))
+  THEN RAISE EXCEPTION 'Snapshot private còn quyền cho client/service_role'; END IF;
   SELECT string_agg(tablename||'.'||policyname, ', ') INTO bad FROM pg_catalog.pg_policies
   WHERE schemaname='public' AND tablename IN ('stores','profiles','user_roles','user_store_access','employees','violation_rules','violation_records','audit_logs','employee_compensation')
-    AND (roles <> ARRAY['authenticated']::name[] OR permissive <> 'PERMISSIVE'
-      OR (tablename='employee_compensation' AND policyname NOT IN ('comp_select','comp_insert','comp_update')));
+    AND (roles IS DISTINCT FROM ARRAY['authenticated']::name[] OR permissive <> 'PERMISSIVE'
+      OR (tablename='employee_compensation' AND policyname NOT IN ('comp_select','comp_insert','comp_update'))
+      OR (tablename='employees' AND policyname='emp_delete'));
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'Policy ngoài thiết kế: %', bad; END IF;
   IF (SELECT count(*) FROM pg_catalog.pg_policies WHERE schemaname='public'
+      AND tablename IN ('stores','profiles','user_roles','user_store_access','employees',
+        'employee_compensation','violation_rules','violation_records','audit_logs'))<>21
+     OR (SELECT count(*) FROM pg_catalog.pg_policies WHERE schemaname='public'
       AND tablename='employee_compensation') <> 3 THEN
-    RAISE EXCEPTION 'employee_compensation phải có đúng 3 policy comp_*'; END IF;
+    RAISE EXCEPTION 'Tổng policy phải là 21; employee_compensation có đúng 3 policy comp_*'; END IF;
   -- Không còn đường đọc lương nào khác: không cột/view/function public chứa tên cột lương.
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'
       AND column_name IN ('base_salary','hourly_rate') AND table_name <> 'employee_compensation')
@@ -847,6 +1054,12 @@ COMMIT;
 -- 7. Kiểm tra audit_logs: insert/update compensation có record_id=employee_id,
 --    old_data/new_data đầy đủ; lịch sử audit cũ vẫn còn.
 -- 8. Kiểm tra FK employee_compensation.employee_id và RLS enabled trên mọi bảng.
+-- 9. Owner/Manager DELETE employees đều bị từ chối; UPDATE status='resigned' thành công,
+--    hồ sơ/lương/biên bản/audit vẫn còn. Admin/service_role là ngoại lệ cần kiểm soát riêng.
+-- 10. Trên bản sao staging, lần lượt đổi function, policy, trigger, ACL sau migration:
+--    rollback phải dừng trước archive. Reset từng fixture trước kiểm thử tiếp theo.
+-- 11. Round-trip migrate → sửa lương → rollback: giá trị mới được khôi phục, 8 hàm/
+--    19 policy/12 trigger/ACL 8 bảng gốc khớp snapshot; chạy rollback lần hai phải dừng.
 
 -- Snapshot private.phase1_* giữ nguyên sau COMMIT và sau rollback.
 -- Chỉ DB admin được đọc; không xóa trước khi đối chiếu và kết thúc thời hạn lưu.

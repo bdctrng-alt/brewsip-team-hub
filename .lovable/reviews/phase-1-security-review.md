@@ -1,180 +1,264 @@
-# Brewsip — rà soát bản nháp bảo mật Đợt 1
+# Brewsip — FINAL SECURITY REVIEW & FIX ĐỢT 1
 
-Ngày kiểm tra: 09/12/2026. **REVIEW ONLY — chưa triển khai, chưa chứng minh an toàn bằng kiểm thử RLS thực tế.**
+**Trạng thái: REVIEW ONLY — chưa triển khai, chưa chạy SQL trên Supabase.**
 
-## 1. Tài liệu hiện hành
+**Kết luận: READY FOR STAGING. Chưa phải READY FOR PRODUCTION REVIEW.**
 
-- SQL nháp cập nhật: `phase-1-security-migration.sql`.
-- Rollback nháp riêng: `phase-1-security-rollback.sql`.
-- `security-migration.md` là bản đề xuất cũ, đã đánh dấu không áp dụng. Không chạy đồng thời hoặc ghép SQL hai tài liệu.
-- Không sửa mã ứng dụng, giao diện, generated types hoặc hai migration trong `supabase/migrations/`.
-- Chỉ đọc metadata database và chạy linter hiện trạng. Không thực thi SQL nháp hoặc ghi dữ liệu Supabase; không tạo tài khoản, Owner hay nhân sự.
+Phạm vi lần này chỉ gồm:
 
-## 2. Bằng chứng hiện trạng
+- `.lovable/reviews/phase-1-security-migration.sql`
+- `.lovable/reviews/phase-1-security-rollback.sql`
+- `.lovable/reviews/phase-1-security-review.md`
 
-Schema thực tế vẫn có 8 bảng public, RLS bật: `stores`, `profiles`, `user_roles`, `user_store_access`, `employees`, `violation_rules`, `violation_records`, `audit_logs`.
+Không sửa frontend, backend, generated types, hai migration lịch sử hoặc cấu hình Supabase. Không tạo Owner, không suy luận mapping role, không tạo nhân sự/dữ liệu giả. Không thực thi SQL, không truy vấn hoặc thay đổi database Supabase trong lần rà soát này. Các bằng chứng hiện trạng được lấy từ hai migration repository và kết quả audit metadata đã ghi ở các lần trước; không coi đó là kiểm thử schema mới.
 
-Lương vẫn nằm trong `employees.base_salary` và `employees.hourly_rate`; chưa có `employee_compensation` trong schema thực tế được kiểm tra. Role hiện hành vẫn là global role kết hợp danh sách cửa hàng, chưa phải role riêng từng cửa hàng.
+## Ma trận quyền giữ nguyên trong bản nháp
 
-Đã đối chiếu hai migration repository:
-- `20261208111537_39151305-3a5e-41c4-9446-228ba1c6d61b.sql`: nền tảng 8 bảng, helper, trigger và RLS.
-- `20261208111646_1c6b6b13-4416-4937-87c6-477d0e803e04.sql`: siết quyền xem danh mục vi phạm.
-
-Đã đọc definition thực tế của hàm, view, policy và trigger qua metadata. Không thấy hàm/view/policy nghiệp vụ tham chiếu trực tiếp hai cột lương. Audit ghi toàn bộ `OLD/NEW` nên dữ liệu lương lịch sử có thể vẫn tồn tại trong audit; quyền đọc audit chỉ Owner active trong bản nháp mới.
-
-Không truy vấn lại số lượng nhân viên/lương trong lần rà soát này; không dùng số lượng 0 của các lần kiểm tra trước làm cam kết cho lần triển khai sau. SQL kiểm tra và đối chiếu ngay trong transaction khi được duyệt.
-
-## 3. Quyền lương đã tách riêng
-
-| Người dùng active | SELECT | INSERT | UPDATE | DELETE qua authenticated |
-|---|---|---|---|---|
-| Owner | Toàn bộ | Toàn bộ | Toàn bộ | Không |
-| Manager có cờ đúng cửa hàng | Nhân sự đúng cửa hàng | Không | Không | Không |
-| Manager không có cờ | Không | Không | Không | Không |
-| Partner / Shift Leader / Staff | Không, kể cả lương bản thân | Không | Không | Không |
-| Tài khoản bị khóa / chưa đăng nhập | Không | Không | Không | Không |
-
-`comp_select` dùng `private.can_view_compensation(employee_id)`; `comp_insert` và `comp_update` dùng `private.is_owner()` cho kiểm tra tương ứng. Không có policy hoặc grant DELETE cho authenticated. Grant INSERT/UPDATE của authenticated chỉ là quyền truy cập bảng; RLS vẫn từ chối Manager.
-
-`usa_owner_all` và trigger `guard_store_permission` chặn người không phải Owner cấp/thu hồi role hoặc cờ lương. Ràng buộc chỉ cho cờ=true khi role=manager. `service_role`/DB admin vẫn là ngoại lệ đặc quyền, không được đánh đồng với quyền Owner của người dùng.
-
-## 4. Mapping role không suy luận
-
-- Bảng tạm `brewsip_role_mapping` yêu cầu quyết định rõ cho từng `user_id + store_id`.
-- Không tự sao chép global role sang mọi cửa hàng, không `LIMIT 1`, không tạo role Owner.
-- Mapping phải khớp toàn bộ các cặp quyền cửa hàng hiện có; không tự thêm cửa hàng/quyền mới.
-- Mỗi người có global role không phải Owner phải có mapping được duyệt. Một người có thể có role khác nhau giữa hai cửa hàng.
-- Mapping rỗng chỉ hợp lệ khi không có quyền hoặc role cũ cần chuyển. Nếu có dữ liệu chưa mapping, transaction dừng.
-- Giữ snapshot gốc và mapping được duyệt trong schema private. Chỉ xóa role global không phải Owner sau khi đối chiếu mapping đã sao chép đầy đủ.
-- Mapping có thể khác role cũ khi được chủ doanh nghiệp phê duyệt; SQL xác minh tính đầy đủ, không thể xác minh thay quyết định nghiệp vụ đó.
-
-## 5. Thông tin nhân viên và quyền ghi
-
-Thông tin nhạy cảm trong employees: số điện thoại, mã liên kết tài khoản, ngày bắt đầu, loại hợp đồng; lương là dữ liệu nhạy cảm cao nhất và được tách bảng. Tên và mã nhân viên vẫn là thông tin cá nhân nhưng cần cho vận hành.
-
-| Role active | Đọc employees trực tiếp | Ghi nhân sự |
-|---|---|---|
-| Owner | Tất cả | Thêm/sửa/xóa, có giới hạn FK |
-| Manager | Cửa hàng được gán | Thêm/sửa đúng store, không đổi liên kết login/store |
-| Partner | Cửa hàng được gán, không có lương | Không |
-| Shift Leader | Chỉ bản thân nếu được liên kết | Không |
-| Staff | Chỉ bản thân nếu được liên kết | Không |
-
-Shift Leader xem đồng nghiệp qua RPC mới `list_store_employees(store_id)` chỉ trả `id`, `employee_code`, `full_name`, `position`, `status`, `store_id`; không trả phone, user_id, start_date, employment_type hay lương. RPC kiểm tra người gọi và role của chính cửa hàng yêu cầu, không nhận user_id tùy ý. Owner/Manager cũng được dùng đường này.
-
-Partner vẫn được đọc thông tin cá nhân không phải lương của nhân sự trong store được gán theo quyền hiện hành; cần xem xét tối thiểu hóa riêng nếu Brewsip muốn hạn chế thêm.
-
-Trigger mới chỉ cho Owner gắn/đổi login hoặc chuyển cửa hàng nhân sự. Khóa unique `employees.user_id` hiện tại nghĩa là một hồ sơ nhân sự chỉ gắn một login, một login không gắn nhiều hồ sơ; điều này không ngăn login có nhiều role cửa hàng.
-
-## 6. Active account và backend
-
-- Mọi policy mới đều đi qua helper kiểm tra `profiles.is_active`, kể cả hồ sơ/quyền của chính mình và audit của Owner.
-- Trigger kiểm tra active cho mọi đường INSERT/UPDATE/DELETE trên 8 bảng nghiệp vụ mới/cũ, trừ audit được ghi bằng trigger đặc quyền.
-- Guard profile và guard biên bản cũng kiểm tra active. Hàm timestamp không cấp quyền; signup trigger chỉ tạo profile, không gán role.
-- Helper lấy `auth.uid()` trực tiếp. JWT role cũ không tự giữ quyền: role/cờ/active đọc từ bảng tại mỗi yêu cầu database.
-- Có uid: phải active, kể cả request backend đính kèm uid. Không uid: chỉ service_role thật hoặc session DB admin trực tiếp được chấp nhận; không dùng `current_user` bên trong SECURITY DEFINER để giả định admin.
-- Service-role client bypass RLS: backend phải xác minh người gọi, trạng thái active và quyền trước khi sử dụng. Không thể cam kết chặn người dùng bị khóa nếu một API đặc quyền chưa kiểm tra caller.
-- Việc khóa tài khoản có hiệu lực với yêu cầu database tiếp theo sau khi thay đổi đã commit; không hứa thu hồi dữ liệu đã tải xuống hay dừng transaction đang chạy.
-
-## 7. Private helper và exposure
-
-Hàm mới dùng SECURITY DEFINER, `SET search_path = ''`, tên bảng/schema tường minh. Helper RLS được grant USAGE schema và EXECUTE cần thiết cho authenticated; không nhận user_id để dò quyền người khác. Hàm trigger không được cấp EXECUTE cho client.
-
-**Chưa xác nhận private không expose bằng cấu hình triển khai.** Repository chỉ có project_id trong config; `current_setting('pgrst.db_schemas',true)` thực tế trả NULL. SQL có preflight từ chối nếu setting đọc được chứa private, nhưng NULL không phải bằng chứng không expose. Trước khi chạy phải kiểm tra Supabase → API Settings → Exposed schemas, bảo đảm không có private và không đổi để thêm private.
-
-RPC danh sách vận hành là SECURITY DEFINER public có chủ đích: phải kiểm thử chống đọc chéo store, không UID, inactive, role sai. Linter có thể cảnh báo RPC này; không được bỏ qua mà không rà soát.
-
-## 8. Foreign key, audit và bảo toàn dữ liệu
-
-- FK hiện hành: employees.store_id → stores.id RESTRICT; employees.user_id → profiles.id SET NULL; profiles.id → auth.users.id CASCADE; user_roles.user_id → auth.users.id CASCADE; user_store_access.user_id → profiles.id CASCADE, store_id → stores.id CASCADE.
-- Cặp user_id/store_id có UNIQUE; user_roles có UNIQUE user_id/role. Không thay đổi các FK này.
-- employee_compensation.employee_id vừa là PK vừa FK → employees.id ON DELETE RESTRICT; tối đa một dòng lương/nhân sự. PK có index; employees.store_id và user_store_access user/store đã được hỗ trợ bởi index hiện hành; thêm index store_id/role.
-- Snapshot lương giữ cả hai giá trị NULL; sao chép cả dòng không có lương, đối chiếu số dòng và từng giá trị trước khi DROP COLUMN. Lương âm hoặc vượt precision làm transaction lỗi, không tự sửa hoặc bỏ dữ liệu.
-- Khóa bảng trước snapshot ngăn thay đổi xen giữa bước sao chép và đối chiếu; cần maintenance window vì có thể chặn đọc/ghi.
-- Audit compensation được gắn trước lần sao chép đầu tiên. record_id lấy employee_id khi không có id; UPDATE giữ old_data/new_data, INSERT có new_data và DELETE đặc quyền có old_data. Lịch sử cũ không bị xóa.
-- Thao tác migration/DB admin không có auth.uid có actor_id NULL; cần giữ log triển khai để biết người thực hiện. Không tự tạo tài khoản để điền actor.
-- Snapshot private.phase1_* tồn tại sau COMMIT, không cấp quyền PUBLIC/anon/authenticated/service_role. DB admin vẫn đọc được; cần chính sách lưu, backup mã hóa và dọn sau khi hết thời hạn đã duyệt.
-
-## 9. Tương thích ứng dụng
-
-Tìm toàn bộ source: hai cột lương chỉ xuất hiện trong generated `src/integrations/supabase/types.ts` (Row/Insert/Update). Không có query, component, API hay workflow hiện tại dùng hai cột lương hoặc gọi helper public cũ. Các màn nghiệp vụ hiện tại chưa có truy vấn thật cần đổi; không sửa giao diện.
-
-Khi được phép triển khai: regenerate types bằng cơ chế nền tảng, kiểm tra employee_compensation và user_store_access.role/can_view_compensation, chạy typecheck/test. Không sửa types thủ công trước khi schema đổi. Khi xây màn nhân sự cho Shift Leader sau này phải gọi RPC tối thiểu, không SELECT toàn bộ employees. Không có mã hiện tại cần cập nhật để gọi RPC này ngay.
-
-## 10. Rollback
-
-SQL riêng dùng một transaction, khóa bảng và:
-1. Dừng nếu quyền store hoặc Owner đã thay đổi so với mapping/snapshot; trường hợp này cần phương án mapping rollback riêng, không gộp role khác store thành global role tự động.
-2. Archive lương/quyền hiện tại vào private, không ghi đè archive có sẵn.
-3. Khôi phục hai cột lương; giá trị hiện tại ưu tiên, snapshot cũ là fallback; đối chiếu trước khi loại bảng mới.
-4. Khôi phục definition/ACL hàm và đầy đủ policy gốc từ snapshot database, không yêu cầu sao chép đoạn SQL ngoài.
-5. Khôi phục role global cũ; giữ store access; bỏ cột role/cờ mới và trigger/helper Đợt 1.
-6. Giữ snapshot/archive và toàn bộ audit, không DROP SCHEMA private.
-
-Rollback **chưa chạy thử**; việc phục hồi foreign key có thể thất bại nếu account đã bị xóa sau migration. Khi role thay đổi, script dừng thay vì đoán quyền. Rollback tái lập cả rủi ro lương/global role cũ; không phù hợp vận hành lâu dài. Snapshot trong cùng database không thay thế backup độc lập/PITR.
-
-## 11. Kiểm tra đã thực hiện và phải làm
-
-Đã thực hiện: parser PostgreSQL cho hai SQL nháp và thân hàm LANGUAGE sql; kiểm tra tĩnh policy lương Owner-only write, mapping trước xóa role, đối chiếu trước bỏ lương, audit trước copy; whitespace check. Parser không kiểm chứng quyền runtime, phụ thuộc object hay toàn bộ thân PL/pgSQL.
-
-Linter database **hiện hành**: 3 cảnh báo SECURITY DEFINER public helper callable; 4 cảnh báo hiệu năng do policy permissive trùng SELECT. Không sửa hoặc đánh dấu finding đã giải quyết. Đây không phải scan của schema sau Đợt 1.
-
-Chưa thực hiện: chạy migration/rollback trên staging, kiểm thử RLS bằng role thực, kiểm tra exposure HTTP, scan schema mới, restore backup và thử giao diện với session thật.
-
-Checklist staging, chỉ thực hiện khi được duyệt môi trường/fixture riêng; không tự tạo tài khoản production:
-- Owner active đọc/ghi mọi lương; authenticated DELETE lương bị từ chối.
-- Manager TP có cờ đọc TP, không đọc CL; INSERT/UPDATE lương TP bị từ chối; không tự bật cờ.
-- Cùng login Manager TP/Staff CL không có quyền Manager ở CL.
-- Manager không cờ/Partner/Shift Leader/Staff không thấy lương, cả lương bản thân.
-- Shift Leader không đọc phone/login của đồng nghiệp; RPC đúng cột và đúng store; store khác trả rỗng.
-- Manager không gắn/đổi login hoặc chuyển store; Staff không sửa nhân sự.
-- Sau khóa account, token cũ không đọc/ghi nghiệp vụ hoặc dùng RPC.
-- Không UID/anon không dùng helper/RPC/write; service_role tuân thủ ngoại lệ đã ghi và backend không bỏ kiểm tra caller.
-- Audit INSERT/UPDATE compensation đúng record_id, old/new; thao tác bị từ chối không làm thay đổi dữ liệu.
-- Mapping thiếu/dư dừng trước khi xóa role; dữ liệu lương lệch làm transaction hoàn tác.
-- Round-trip migrate → thay đổi lương → rollback khôi phục giá trị mới và quyền gốc; thay role sau migration khiến rollback dừng.
-
-## 12. Rủi ro ngoài phạm vi
-
-Quy trình biên bản vẫn như trước: Manager có thể xóa pending/rejected; approved không xóa qua authenticated guard, Owner có thể sửa và được audit nhưng chưa bắt nhập lý do. Chưa bổ sung cancelled/cancellation_reason hoặc KPI snapshot. Service-role/DB admin vẫn đặc quyền. Store inactive chưa được khóa ghi riêng trong Đợt 1. Owner cuối cùng vẫn có thể tự khóa/xóa role; chưa có cơ chế chống mất Owner cuối cùng. Không có signup/login được bổ sung trong lượt này.
-
-**Kết luận:** đã hoàn thiện bản nháp để xem xét và chỉ ra điều kiện chặn triển khai. Chưa đủ cơ sở tuyên bố migration an toàn hoặc các quyền mới hoạt động cho đến khi kiểm thử RLS và rollback trên môi trường riêng.
-
-## 13. Rà soát bổ sung (lần 3, 09/12/2026) — vẫn REVIEW ONLY
-
-Bằng chứng đọc từ database thực tế (chỉ SELECT metadata): ACL 8 bảng, default privileges, owner/proconfig/ACL hàm, 19 policy, trigger trên auth.users, thuộc tính role.
-
-### Đã sửa trong bản nháp
-| # | Vấn đề | Hiện trạng thực tế | Sửa trong nháp |
+| Người dùng active | Đọc lương | Thêm/sửa lương | Xóa lương qua authenticated |
 |---|---|---|---|
-| 1 | Quyền bảng `employee_compensation` | Default privileges của `postgres` trong `public` cấp **anon và authenticated = TRUNCATE, REFERENCES, TRIGGER, MAINTAIN** cho mọi bảng mới; bản nháp cũ chỉ GRANT thêm nên bảng lương sẽ thừa hưởng các quyền này | `REVOKE ALL` khỏi PUBLIC/anon/authenticated trước; chỉ GRANT SELECT/INSERT/UPDATE cho authenticated, ALL cho service_role; khối kiểm tra `has_table_privilege` + không có ACL cột, sai thì hủy transaction |
-| 2 | Signup bị chặn | GoTrue chạy bằng `supabase_auth_admin` (không bypass RLS), không có JWT → `auth.uid()`/`auth.role()` NULL; `assert_active_writer` cũ sẽ **raise** và làm hỏng đăng ký/mời người dùng | Helper `private.is_auth_lifecycle(table, op)`: chỉ khi uid NULL **và** `session_user='supabase_auth_admin'`, chỉ cho INSERT/DELETE profiles, DELETE user_roles/user_store_access dây chuyền và UPDATE employees chỉ gỡ `user_id` (trigger kiểm tra không đổi cột khác). Client qua Data API luôn có session_user=`authenticator`, không giả danh được. Không mở INSERT profile cho anon/authenticated |
-| 3 | handle_new_user | Một trigger `on_auth_user_created` → `handle_new_user` (chỉ tạo profile, ON CONFLICT DO NOTHING) | Preflight dừng nếu có trigger khác trên auth.users hoặc md5 thân hàm khác `d3e5d788…` đã audit; bản mới giữ nguyên hành vi, chỉ đổi `search_path=''` |
-| 4 | Policy lạ | 19 policy, tất cả PERMISSIVE `{authenticated}` | Preflight dừng nếu tập policy khác đúng 19 tên đã audit; hậu kiểm: mọi policy chỉ `{authenticated}`, bảng lương đúng 3 policy `comp_*` |
-| 5 | Đường đọc lương khác | — | Hậu kiểm dừng nếu còn cột `base_salary/hourly_rate` ngoài bảng lương hoặc hàm public nào chứa tên cột/bảng lương |
-| 6 | SECURITY DEFINER | Hàm public hiện tại owner `postgres` (bypass RLS, không superuser), `search_path=public` | Hậu kiểm mọi definer mới: owner `postgres`, `search_path=""`, anon không EXECUTE; guard nội bộ không cấp cho authenticated/service_role. `list_store_employees` thêm `auth.uid() IS NOT NULL`, bỏ EXECUTE của service_role |
-| 7 | Rollback | Snapshot policy lấy cả schema public | Snapshot giới hạn 8 bảng Đợt 1; rollback dừng nếu snapshot có bảng/hàm ngoài danh sách, nếu archive đã tồn tại; hậu kiểm số policy và trigger Auth. Một transaction → lỗi giữa chừng hoàn tác toàn bộ, chạy lại được |
-| 8 | Chạy lại migration | — | Dừng nếu `employee_compensation` đã tồn tại (CREATE SCHEMA private cũng tự lỗi) |
+| Owner global | Toàn bộ | Toàn bộ | Không |
+| Manager có `can_view_compensation=true` | Chỉ nhân sự đúng cửa hàng được gán | Không | Không |
+| Manager không có cờ | Không | Không | Không |
+| Partner / Shift Leader / Staff | Không, kể cả lương bản thân | Không | Không |
+| Tài khoản bị khóa / chưa đăng nhập | Không | Không | Không |
 
-### Chưa xử lý (báo cáo, không tự sửa)
-- **Bảng hiện có** cũng mang `anon=Dxtm`, `authenticated=arwdDxtm`. Data API không phát lệnh TRUNCATE, nhưng TRUNCATE bỏ qua RLS và trigger hàng; nên thu hồi `TRUNCATE, REFERENCES, TRIGGER` của anon/authenticated trên 8 bảng và sửa default privileges ở một đợt riêng.
-- **Owner cuối cùng:** chưa có chặn. Owner có thể tự `is_active=false` hoặc xóa dòng role owner của mình (policy `roles_owner_all`), làm hệ thống không còn ai quản trị. Đề xuất đợt sau: trigger trên `user_roles`/`profiles` từ chối thao tác nếu sau đó không còn Owner active nào.
-- **Phục hồi Owner bằng DB admin** (SQL Editor, chạy với quyền postgres; uid NULL, session_user không phải authenticator nên trigger cho phép, audit ghi actor NULL — cần ghi log thủ công người thực hiện):
-  ```sql
-  BEGIN;
-  UPDATE public.profiles SET is_active = true WHERE id = '<uuid owner>';
-  INSERT INTO public.user_roles(user_id, role) VALUES ('<uuid owner>','owner')
-  ON CONFLICT (user_id, role) DO NOTHING;
-  COMMIT;
-  ```
-  Lấy uuid từ trang Users của Supabase Auth; không tạo tài khoản mới.
-- `assert_active_writer` chấp nhận `session_user IN ('postgres','supabase_admin')`: dashboard SQL Editor và migration là đường admin có chủ đích.
-- Chưa xác nhận schema `private` không nằm trong Exposed schemas (giá trị `pgrst.db_schemas` đọc được là NULL).
-- Chưa xác nhận thực tế `session_user` của GoTrue trên project này: thiết kế dựa trên cấu hình Supabase chuẩn. Phải thử signup + xóa user trên staging; nếu khác, migration sẽ làm signup lỗi.
+Owner đọc/ghi lương qua `private.is_owner()`. Manager chỉ đọc qua `private.can_view_compensation(employee_id)`, đồng thời phải active, có role `manager` đúng `employees.store_id` và cờ được Owner cấp. Grant INSERT/UPDATE cho role `authenticated` không trao quyền nghiệp vụ vì RLS `comp_insert`/`comp_update` chỉ chấp nhận Owner. Không có policy DELETE lương và `authenticated` không có grant DELETE.
 
-### Kiểm tra đã chạy
-Parser PostgreSQL: migration 132 câu lệnh, rollback 40 câu lệnh, thân hàm LANGUAGE sql đều hợp lệ. Thân PL/pgSQL và phụ thuộc object **chưa** kiểm chứng bằng database thật. Không chạy SQL ghi, không tạo tài khoản/dữ liệu.
+Shift Leader không đọc trực tiếp hồ sơ đồng nghiệp. RPC `public.list_store_employees(uuid)` chỉ trả `id`, `employee_code`, `full_name`, `position`, `status`, `store_id`, đồng thời kiểm tra uid và role của đúng cửa hàng. Staff chỉ đọc hồ sơ/biên bản của mình theo policy hiện có.
 
-Checklist staging bổ sung: signup email + mời user tạo profile; xóa user dây chuyền profile/role/access và gỡ `employees.user_id`; authenticated gọi trực tiếp `private.is_auth_lifecycle`/`assert_active_writer` bị từ chối; `list_store_employees` với anon, không uid, inactive, store khác đều rỗng/từ chối; authenticated DELETE/TRUNCATE bảng lương bị từ chối; chạy rollback hai lần (lần 2 phải dừng ở kiểm tra archive).
+---
 
-**Kết luận không đổi:** chưa đủ cơ sở tuyên bố RLS hoặc rollback an toàn cho đến khi kiểm thử staging.
+# 1. Những lỗi đã sửa
+
+## 1.1. ACL đầy đủ của `employee_compensation`, gồm MAINTAIN theo phiên bản
+
+Bản nháp giữ `REVOKE ALL PRIVILEGES` khỏi PUBLIC/anon/authenticated trước khi cấp quyền tối thiểu:
+
+- `authenticated`: SELECT, INSERT, UPDATE; RLS quyết định tiếp Owner/Manager.
+- `service_role`: ALL; đây là đường backend đặc quyền, không phải quyền Owner của người dùng.
+- `anon` và PUBLIC: không có quyền bảng.
+- Không có grant option, role nhận quyền ngoài thiết kế hoặc ACL cấp cột.
+
+Hậu kiểm giờ kiểm tra từng quyền thay vì phụ thuộc một phép kiểm tra danh sách. `MAINTAIN` chỉ được gọi khi `server_version_num >= 170000`, vì quyền này xuất hiện từ PostgreSQL 17; trên phiên bản hỗ trợ, anon/authenticated phải không có MAINTAIN còn owner/service_role phải có đủ quyền ALL tương ứng. ACL được kiểm thêm bằng `aclexplode` để phát hiện PUBLIC, grant option và grantee lạ.
+
+Điều này ngăn default privileges đã phát hiện trước đó (`Dxtm`, gồm TRUNCATE/REFERENCES/TRIGGER/MAINTAIN trên phiên bản hỗ trợ) vô tình áp dụng cho bảng lương mới.
+
+## 1.2. Preflight database drift trước migration
+
+Migration không còn chỉ so sánh tên policy.
+
+### Policy
+
+Baseline tạm gồm đúng 19 policy đã audit từ hai migration lịch sử. Preflight đối chiếu:
+
+- bảng và tên policy;
+- `PERMISSIVE` và command;
+- `roles = {authenticated}`;
+- toàn bộ `USING` và `WITH CHECK`.
+
+Biểu thức được chuẩn hóa khoảng trắng trước khi so sánh. Thiếu, thừa hoặc khác một biểu thức/quyền đều dừng transaction trước khi snapshot/chuyển dữ liệu. Không có nhánh bỏ qua drift.
+
+### Function
+
+Baseline gồm đúng 8 hàm public đã audit:
+
+- `set_updated_at`
+- `has_role`
+- `has_store_access`
+- `has_store_role`
+- `guard_profile`
+- `guard_violation_record`
+- `handle_new_user`
+- `write_audit_log`
+
+`md5(prosrc)` được tính offline từ migration lịch sử. Hash của `handle_new_user` là `d3e5d78820104ec7b2749592ce72d8be`, khớp bằng chứng audit trước. Preflight còn kiểm tra ACL, owner `postgres`, function kind, SECURITY DEFINER, volatility và `search_path=public`.
+
+Full `pg_get_functiondef`, identity arguments, OID và ACL được lưu trong snapshot để rollback đối chiếu khôi phục. Preflight Auth vẫn kiểm tra trigger `on_auth_user_created` và hash thân hàm; không ghi đè một luồng Auth khác bản đã audit.
+
+**Lưu ý fail-closed:** khác biệt canonical text/ACL do môi trường cũng làm migration dừng. Không được xóa kiểm tra chỉ để vượt lỗi; phải rà soát drift và duyệt baseline mới nếu thực sự cần.
+
+## 1.3. Snapshot trước/sau có cùng phạm vi object đã audit
+
+Snapshot gốc không còn lấy mọi hàm trong schema public. Nó lấy đúng 8 hàm baseline ở mục 1.2.
+
+Migration tạo thêm snapshot sau khi mọi thay đổi và ACL cuối đã hoàn tất:
+
+| Snapshot | Số object bắt buộc |
+|---|---:|
+| Function gốc | 8 |
+| Policy gốc | 19 |
+| Trigger gốc trên 8 bảng public + `auth.users` | 12 |
+| ACL/RLS bảng gốc | 8 |
+| Function sau migration | 18 |
+| Policy sau migration | 21 |
+| Trigger sau migration trên 9 bảng public + `auth.users` | 24 |
+| ACL/RLS bảng sau migration | 9 |
+
+18 hàm sau migration gồm 5 hàm public đã sửa, 1 RPC tối thiểu và 12 helper private. 21 policy gồm 18 policy trên 8 bảng cũ và 3 policy lương; `emp_delete` không được tạo lại. 24 trigger gồm 12 trigger gốc, 10 trigger phase-1 trên bảng cũ và 2 trigger của bảng lương.
+
+OID được lưu để phát hiện drop/recreate cùng tên. Definition, body hash, identity arguments, ACL, owner và config được lưu để phát hiện sửa tại chỗ. Mọi bảng snapshot private đều bị revoke quyền từ PUBLIC/anon/authenticated/service_role sau khi tạo xong toàn bộ snapshot.
+
+## 1.4. Preflight rollback phát hiện thay đổi sau migration
+
+Rollback dừng trước archive và trước mọi DDL/DML nếu thiếu snapshot hoặc archive đã tồn tại. Nó đối chiếu trạng thái hiện tại với post-snapshot:
+
+- **Function:** OID, full definition, body hash, identity arguments, ACL, owner, definer, config và số object trong scope.
+- **Policy:** so sánh hai chiều toàn bộ row `pg_policies`, gồm roles, command, permissive, USING và WITH CHECK.
+- **Trigger:** OID, definition, bảng, function OID và số trigger trong scope, gồm trigger Auth.
+- **ACL/RLS:** OID bảng, `relacl`, `relrowsecurity`, `relforcerowsecurity` và số bảng trong scope.
+- **Quyền nghiệp vụ:** mapping user/store/role/cờ và Owner phải khớp snapshot đã duyệt.
+
+Thêm, xóa, sửa hoặc drop/recreate object đều làm rollback dừng. Rollback không âm thầm gộp role nhiều cửa hàng thành global role và không ghi đè thay đổi quyền sau Đợt 1.
+
+## 1.5. Xử lý nhất quán xóa nhân viên có lịch sử
+
+Migration xóa policy cũ `emp_delete` và **không tạo lại policy DELETE** cho `employees`. `trg_phase1_employee_identity` được mở rộng sang DELETE và chặn mọi DELETE có `auth.uid()`, kể cả Owner/Manager, với hướng dẫn dùng `status='resigned'`.
+
+Kết quả thiết kế: hồ sơ nhân sự, `employee_compensation`, biên bản và audit được giữ khi người dùng nghỉ việc. FK `employee_compensation.employee_id → employees.id ON DELETE RESTRICT` vẫn là lớp bảo vệ bổ sung cho thao tác đặc quyền. FK biên bản nhân sự hiện hữu cũng tiếp tục RESTRICT.
+
+Service-role/DB admin vẫn là ngoại lệ đặc quyền; trigger cho DELETE không uid trả OLD và FK quyết định tiếp. Đây không phải cơ chế cấm admin bảo trì, nên quy trình vận hành phải ưu tiên `resigned` và kiểm soát service key.
+
+Rollback khôi phục `emp_delete` gốc vì mục tiêu là khôi phục trạng thái trước Đợt 1; điều này đồng thời tái lập rủi ro cũ và được nêu ở phần rủi ro.
+
+## 1.6. Giữ nguyên bảo vệ Auth lifecycle
+
+Không nới `private.is_auth_lifecycle` hoặc `private.assert_active_writer`:
+
+- uid NULL và `session_user='supabase_auth_admin'` chỉ được các thao tác vòng đời đã liệt kê;
+- INSERT/DELETE profiles, DELETE user_roles/user_store_access dây chuyền;
+- UPDATE employees qua Auth chỉ được gỡ `user_id`, không đổi trường khác;
+- client authenticated không có EXECUTE hai guard nội bộ;
+- có uid vẫn phải active; không coi uid NULL tự động là admin;
+- service_role và session DB admin trực tiếp vẫn là đường đặc quyền đã ghi rõ.
+
+Không tạo Owner hoặc suy luận mapping. Mapping tạm vẫn phải khớp từng `user_id + store_id`, role global không phải Owner chỉ bị xóa sau khi mapping đã đối chiếu.
+
+## 1.7. Đối chiếu object migration ↔ rollback
+
+| Object migration | Thay đổi | Đường rollback / quyết định giữ lại |
+|---|---|---|
+| Schema `private`, snapshot gốc/post, mapping snapshot | Tạo mới | Giữ để truy vết; không giả vờ khôi phục trạng thái “chưa từng có schema”; revoke client/service_role |
+| Default privileges function trong `private` | Revoke EXECUTE PUBLIC mặc định | Giữ cấu hình an toàn cho snapshot/schema còn lại |
+| `employee_compensation` + 2 trigger + 3 policy | Tạo bảng lương, audit, timestamp, RLS | Archive toàn bộ dữ liệu, khôi phục hai cột lương, drop bảng; hai trigger mất cùng bảng |
+| `employees.base_salary/hourly_rate` | Drop sau khi đối chiếu | Thêm lại; giá trị compensation hiện tại ưu tiên, snapshot gốc fallback |
+| `user_store_access.role/can_view_compensation`, 2 CHECK, index | Thêm role theo store và cờ | Archive quyền, drop cột/CHECK/index sau khi preflight mapping |
+| Role global không phải Owner + CHECK owner-only | Xóa role cũ sau mapping; thêm CHECK | Xóa CHECK và insert lại đúng các dòng từ snapshot |
+| 3 helper public cũ | Drop | Tạo lại bằng full definition và ACL từ snapshot |
+| 5 hàm public hiện hữu | Thay body hoặc search_path/ACL | `CREATE OR REPLACE` bằng definition gốc và phục hồi ACL |
+| 19 policy gốc | Drop; tạo 21 policy mới | Drop toàn bộ policy mới trong scope, tái tạo đúng 19 policy gốc |
+| 12 helper private + RPC tối thiểu | Tạo mới | Drop sau khi policy/function gốc không còn phụ thuộc |
+| 10 trigger phase-1 trên bảng cũ | Tạo mới | Drop tường minh |
+| Trigger gốc và `on_auth_user_created` | Không drop | Snapshot trước/post và hậu kiểm OID/definition/function OID |
+| `audit_logs` | Giữ và bổ sung audit lương | Không xóa lịch sử; archive/snapshot không thay thế backup |
+
+Mọi bước rollback nằm trong một transaction. Lỗi giữa chừng hoàn tác cả archive và thay đổi, nên có thể sửa nguyên nhân rồi chạy lại. Sau COMMIT, archive tồn tại khiến lần chạy rollback thứ hai dừng an toàn.
+
+---
+
+# 2. Những gì đã kiểm tra tĩnh
+
+1. Đã đọc đầy đủ ba file Đợt 1 và hai migration lịch sử:
+   - `20261208111537_39151305-3a5e-41c4-9446-228ba1c6d61b.sql`
+   - `20261208111646_1c6b6b13-4416-4937-87c6-477d0e803e04.sql`
+2. Đã tính hash hàm offline từ migration lịch sử; không truy vấn Supabase để lấy hash mới.
+3. Parser PostgreSQL cục bộ (`pglast`):
+   - migration: **143 câu lệnh hợp lệ**;
+   - rollback: **45 câu lệnh hợp lệ**.
+4. Parser thân hàm/khối lệnh:
+   - migration: **18 khối PL/pgSQL** và **9 thân hàm LANGUAGE sql** hợp lệ;
+   - rollback: **13 khối PL/pgSQL** hợp lệ.
+5. Kiểm tra tĩnh object count:
+   - 19 dòng baseline policy và 8 dòng baseline function;
+   - 19 `DROP POLICY` cũ, 21 `CREATE POLICY` mới;
+   - không có `CREATE POLICY emp_delete` mới;
+   - 12 helper private được tạo và 12 helper private có lệnh drop trong rollback;
+   - snapshot function/trigger/table ACL có bản trước và sau tương ứng.
+6. Đã rà ma trận lương: Manager có cờ chỉ nằm trong `comp_select`; `comp_insert` và `comp_update` đều dùng `private.is_owner()`. Không có compensation DELETE cho authenticated.
+7. Đã rà trigger/RLS xóa nhân sự: không còn policy DELETE mới và guard DELETE có uid chặn bổ sung.
+8. Đã kiểm tra whitespace bằng `git diff --check`; kiểm tra trạng thái Git trong quá trình sửa chỉ có các file review được phép.
+
+Parser chứng minh cú pháp có thể phân tích, **không** chứng minh object tồn tại, quyền catalog chính xác, kế hoạch thực thi, RLS, Auth lifecycle hoặc rollback chạy thành công.
+
+---
+
+# 3. Những gì chưa thể xác minh
+
+1. Chưa chạy migration hoặc rollback trên bất kỳ database nào; chưa có bằng chứng runtime.
+2. Chưa kiểm thử Owner, Manager có/không cờ, Partner, Shift Leader, Staff, inactive và store khác bằng session thật.
+3. Chưa xác minh phiên bản PostgreSQL thực tế và nhánh MAINTAIN tương ứng khi chạy.
+4. Chưa xác minh canonical `pg_policies`/ACL text của môi trường chạy sẽ khớp baseline. Nếu khác, preflight sẽ dừng; đây là hành vi fail-closed, không phải lỗi được phép bỏ qua.
+5. Chưa xác minh `session_user` thực tế của GoTrue trên project staging/production. Nếu không phải `supabase_auth_admin`, signup/delete-user có thể bị chặn.
+6. Chưa xác nhận `private` không nằm trong Supabase API Settings → Exposed schemas. `current_setting('pgrst.db_schemas', true)` từng trả NULL không phải bằng chứng cấu hình dashboard.
+7. Chưa kiểm thử RPC tối thiểu với anon, inactive, role sai, store khác và cố gọi helper private.
+8. Chưa chạy security scan trên schema sau Đợt 1 vì schema đó chưa tồn tại.
+9. Chưa kiểm chứng restore backup/PITR, round-trip dữ liệu và hậu kiểm definition/ACL/trigger bằng database thật.
+10. Chưa regenerate types hoặc kiểm thử ứng dụng sau schema mới; hai việc này nằm ngoài phạm vi và chỉ làm sau khi migration được duyệt/chạy staging.
+11. Snapshot private chỉ có DB admin kiểm soát; không có chữ ký chống admin sửa snapshot. Đây là ranh giới tin cậy của quy trình rollback.
+
+---
+
+# 4. Điều kiện bắt buộc phải kiểm tra trên Supabase staging
+
+Chỉ thực hiện sau khi người phụ trách duyệt môi trường staging, fixture và mapping. Không dùng production làm nơi thử đầu tiên.
+
+## 4.1. Chuẩn bị
+
+1. Tạo bản sao staging đúng schema/dữ liệu cần kiểm thử; backup độc lập và xác nhận phương án PITR/restore.
+2. Chạy trong maintenance window vì `ACCESS EXCLUSIVE LOCK` có thể chặn đọc/ghi.
+3. Điền mapping thật đã được Owner phê duyệt cho từng user/store; không suy role từ global role.
+4. Kiểm tra API Settings không expose `private`; xác nhận phiên bản PostgreSQL và quyền migration role.
+5. Nếu preflight drift dừng: giữ nguyên lỗi, thu metadata khác biệt và mở review mới. Không bỏ hash/ACL/USING/WITH CHECK check để “cho chạy”.
+
+## 4.2. Kiểm thử phân quyền và dữ liệu
+
+1. Owner active đọc/INSERT/UPDATE mọi lương; authenticated DELETE/TRUNCATE lương bị từ chối.
+2. Manager Thái Phiên có cờ đọc đúng lương Thái Phiên, không đọc Cát Linh; INSERT/UPDATE vẫn bị từ chối và không tự bật cờ.
+3. Cùng login Manager Thái Phiên/Staff Cát Linh không có quyền Manager tại Cát Linh.
+4. Manager không cờ, Partner, Shift Leader, Staff không thấy lương, kể cả lương bản thân.
+5. Shift Leader không đọc phone/login/lương đồng nghiệp; RPC trả đúng 6 cột, đúng store; store khác trả rỗng/từ chối.
+6. Staff chỉ đọc hồ sơ/biên bản mình; Manager không gắn/đổi login hoặc chuyển store nhân sự.
+7. Sau `is_active=false`, token cũ không đọc/ghi nghiệp vụ hoặc dùng RPC ở request tiếp theo.
+8. Owner/Manager DELETE employees qua authenticated đều bị từ chối. Đổi `status='resigned'` thành công và hồ sơ/lương/biên bản/audit vẫn còn.
+9. Dữ liệu lương copy đủ số dòng/giá trị; lương âm/vượt precision làm toàn bộ transaction hoàn tác, không mất cột gốc.
+10. Audit INSERT/UPDATE compensation có `record_id=employee_id`, old/new đầy đủ; audit cũ không bị xóa.
+
+## 4.3. Kiểm thử Auth và ACL
+
+1. Signup email và mời user tạo profile thành công, không tạo role/Owner.
+2. Xóa Auth user thử nghiệm: cascade profile/role/access và chỉ gỡ `employees.user_id`, không đổi dữ liệu nhân sự khác.
+3. Nếu Auth lifecycle lỗi, rollback toàn bộ staging và rà `session_user`; không mở rộng helper cho mọi session uid NULL.
+4. Authenticated gọi trực tiếp `private.is_auth_lifecycle`/`assert_active_writer` bị từ chối; schema private không truy cập qua Data API.
+5. Kiểm tra ACL bảng lương bằng catalog: không PUBLIC/anon, không quyền thừa cho authenticated, không grant option/ACL cột; trên PG17+ phải kiểm tra cả MAINTAIN.
+6. Chạy security scan/linter trên staging sau migration; phân loại finding mới, không tự đánh dấu đã sửa nếu chưa có bằng chứng.
+
+## 4.4. Kiểm thử drift và rollback
+
+1. Trên fixture riêng cho từng trường hợp, lần lượt sửa function definition/ACL, policy roles/USING/WITH CHECK, trigger và table ACL sau migration. Rollback phải dừng **trước archive** ở mỗi trường hợp.
+2. Thử drop/recreate một function hoặc trigger cùng tên: OID khác phải khiến rollback dừng.
+3. Thay role/cờ hoặc Owner sau migration: rollback dừng, không tự gộp quyền.
+4. Round-trip sạch: migrate → sửa/thêm lương → rollback. Lương mới phải được khôi phục vào `employees`; 8 hàm, 19 policy, 12 trigger, ACL/RLS 8 bảng gốc phải khớp snapshot.
+5. Xác nhận compensation/archive giữ dữ liệu thay đổi sau migration, audit không mất, hai cột role/cờ và RPC/helper Đợt 1 được loại đúng.
+6. Chạy rollback lần hai phải dừng vì archive đã tồn tại; không ghi đè archive.
+7. Thử restore backup/PITR vào môi trường riêng. Snapshot cùng database không được xem là bản sao độc lập.
+8. Chỉ sau khi toàn bộ checklist đạt mới chuẩn bị production review, regenerate types và kiểm thử ứng dụng với session thật.
+
+---
+
+# 5. Rủi ro còn tồn tại
+
+1. **ACL 8 bảng hiện có chưa được siết trong Đợt 1.** Audit trước ghi nhận `anon=Dxtm`, `authenticated=arwdDxtm`; TRUNCATE bypass RLS và trigger hàng. Data API không phát lệnh TRUNCATE thông thường nhưng đây vẫn là quyền thừa cần một migration riêng, gồm sửa default privileges. Post-snapshot/rollback không làm biến mất rủi ro này.
+2. **Owner cuối cùng chưa được bảo vệ.** Owner vẫn có thể tự khóa profile hoặc xóa role Owner cuối cùng. Cần trigger/business rule riêng ở đợt sau.
+3. **Service-role/DB admin bypass RLS.** Backend phải xác thực caller và quyền trước khi dùng service key. Admin/service có thể xóa nhân sự không còn FK chặn; quy trình phải dùng `resigned`, giới hạn key và xem audit.
+4. **Rollback tái lập rủi ro cũ.** Nó khôi phục lương trong employees, global role, policy `emp_delete` và ACL cũ. Không dùng rollback như trạng thái vận hành lâu dài.
+5. **Dữ liệu nhạy cảm trong snapshot/archive.** Snapshot chứa lương/quyền, nằm cùng database, cần mã hóa backup, chính sách retention và xóa có duyệt sau thời hạn lưu. DB admin có thể sửa snapshot; phải giữ log triển khai ngoài database.
+6. **Auth lifecycle và private exposure chưa được kiểm chứng project thật.** Đây là điều kiện chặn production cho đến khi staging đạt.
+7. **Quy trình biên bản ngoài phạm vi.** Manager vẫn có thể xóa pending/rejected; approved không xóa qua authenticated guard nhưng Owner sửa approved chưa bắt lý do; chưa có cancelled/cancellation_reason/KPI snapshot.
+8. **Store inactive chưa được khóa ghi riêng.** Đợt 1 kiểm soát account active, không thay đổi quy tắc store active.
+9. **Rollback không phải PITR toàn hệ thống.** Nó giữ dữ liệu nghiệp vụ hiện tại và khôi phục object trong scope, không hứa phục hồi mọi dữ liệu đã bị admin xóa ngoài thiết kế. Backup độc lập vẫn bắt buộc.
+10. **Migration không được coi là idempotent.** Bảng lương/schema/snapshot đã tồn tại sẽ làm nó dừng. Sau rollback, muốn chạy lại phải có quy trình dọn schema/snapshot/archive riêng được duyệt, không tự xóa bằng chứng.
+
+## Kết luận cuối
+
+**READY FOR STAGING:** ba file nháp đã có ACL lương đầy đủ theo phiên bản, preflight drift, snapshot đồng bộ, rollback fail-closed, bảo vệ xóa nhân sự và kiểm tra cú pháp tĩnh đạt.
+
+**Chưa READY FOR PRODUCTION REVIEW:** chưa có kiểm thử database/RLS/Auth/rollback thật, chưa xác nhận private exposure và session_user GoTrue, chưa scan schema mới, còn ACL bảng cũ và last-Owner là rủi ro riêng. Không được chạy production chỉ dựa trên kết quả parser hoặc báo cáo tĩnh này.
