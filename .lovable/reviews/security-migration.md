@@ -8,7 +8,7 @@
 - **Inactive accounts lose all access**, and inactive stores become read-only for everyone.
 - Stores and audit history are preserved, and no tables are dropped.
 
-## Rollback
+## Rollback (summary — full SQL at the end)
 Run as one transaction, in reverse order:
 1. Re-add `base_salary` and `hourly_rate` to `employees`, then copy the values back from `employee_compensation`.
 2. Drop the new policies, re-create the old `public.has_*` functions and the old policies (the earlier migration file in `supabase/migrations/` has the exact SQL).
@@ -30,6 +30,9 @@ GRANT USAGE ON SCHEMA private TO authenticated, service_role;
 -- 1. enum + new columns
 ALTER TYPE public.violation_status ADD VALUE IF NOT EXISTS 'cancelled';
 
+-- safety: role column is required; abort if access rows already exist without one
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM public.user_store_access) THEN
+  RAISE EXCEPTION 'user_store_access has rows; assign roles manually first'; END IF; END $$;
 ALTER TABLE public.user_store_access
   ADD COLUMN role public.app_role NOT NULL,
   ADD COLUMN can_view_compensation boolean NOT NULL DEFAULT false,
@@ -50,8 +53,8 @@ CREATE INDEX idx_vrec_emp_status_date ON public.violation_records(employee_id, s
 -- 2. compensation table (data copied, then columns removed)
 CREATE TABLE public.employee_compensation (
   employee_id uuid PRIMARY KEY REFERENCES public.employees(id) ON DELETE CASCADE,
-  base_salary numeric(12,0),
-  hourly_rate numeric(12,0),
+  base_salary numeric(12,0) CHECK (base_salary >= 0),
+  hourly_rate numeric(12,0) CHECK (hourly_rate >= 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -61,6 +64,13 @@ ALTER TABLE public.employee_compensation ENABLE ROW LEVEL SECURITY;
 INSERT INTO public.employee_compensation(employee_id, base_salary, hourly_rate)
   SELECT id, base_salary, hourly_rate FROM public.employees
   WHERE base_salary IS NOT NULL OR hourly_rate IS NOT NULL;
+-- safety: abort if any salary value failed to copy
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.employees e LEFT JOIN public.employee_compensation c ON c.employee_id = e.id
+             WHERE (e.base_salary IS NOT NULL OR e.hourly_rate IS NOT NULL)
+               AND (c.employee_id IS NULL OR c.base_salary IS DISTINCT FROM e.base_salary OR c.hourly_rate IS DISTINCT FROM e.hourly_rate))
+  THEN RAISE EXCEPTION 'Compensation copy mismatch, aborting'; END IF;
+END $$;
 ALTER TABLE public.employees DROP COLUMN base_salary, DROP COLUMN hourly_rate;
 CREATE TRIGGER trg_comp_updated BEFORE UPDATE ON public.employee_compensation
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -287,3 +297,85 @@ REVOKE ALL ON FUNCTION private.bootstrap_first_owner(text) FROM public, anon, au
 
 ## Leaked-password protection (manual)
 Supabase dashboard → **Authentication** → **Sign In / Providers** (or **Attack Protection** on newer dashboards) → **Email** → turn on **"Prevent use of leaked passwords"** → Save. This needs a Supabase Pro plan.
+
+## Impact review (checked 9 Dec 2026)
+
+**Application code**: no file in `src/` reads or writes `base_salary`, `hourly_rate`, `employees` or the old `has_*` helpers. The only reference is the auto-generated `src/integrations/supabase/types.ts`, which regenerates itself after the migration. No screens, queries, APIs or workflows need updating yet.
+
+**Live data**: employees 0 (0 with salary), user_store_access 0, user_roles 0, violation_records 0, stores 2 (kept), audit_logs kept. The migration also checks the salary copy before removing the old columns and stops itself if anything doesn't match.
+
+**Foreign keys added**: employee_compensation.employee_id → employees (one row per employee, removed with the employee — employees cannot be deleted by app users anyway); violation_records.cancelled_by → profiles. Constraints added: salary and hourly rate ≥ 0; user_roles only 'owner'; user_store_access.role never 'owner'; one role per user per store (existing unique user_id+store_id).
+
+## employee_compensation RLS
+| Who | Read | Create / edit | Delete |
+|---|---|---|---|
+| Owner (active) | all | all | nobody (no policy) |
+| Manager of that store with `can_view_compensation = true` (active account) | that store's employees | that store's employees | — |
+| Manager without the flag, partner, shift leader | ✗ | ✗ | ✗ |
+| Staff (incl. their own salary) | ✗ | ✗ | ✗ |
+| Logged-out visitors | ✗ (no grant) | ✗ | ✗ |
+All changes are written to audit_logs (old + new values, actor, time). Note: staff cannot see even their own salary; say if they should.
+
+## Rollback SQL
+```sql
+BEGIN;
+-- 1. restore salary columns + data
+ALTER TABLE public.employees ADD COLUMN base_salary numeric(12,0), ADD COLUMN hourly_rate numeric(12,0);
+UPDATE public.employees e SET base_salary = c.base_salary, hourly_rate = c.hourly_rate
+  FROM public.employee_compensation c WHERE c.employee_id = e.id;
+
+-- 2. drop new objects
+DROP VIEW IF EXISTS public.kpi_violation_points;
+DROP FUNCTION IF EXISTS public.list_colleagues();
+DROP TRIGGER IF EXISTS trg_guard_employee_link ON public.employees;
+DROP FUNCTION IF EXISTS public.guard_employee_link();
+DROP TABLE public.employee_compensation;  -- data already copied back in step 1
+
+-- 3. drop new policies
+DROP POLICY stores_select ON public.stores; DROP POLICY stores_owner_insert ON public.stores; DROP POLICY stores_owner_update ON public.stores;
+DROP POLICY profiles_select ON public.profiles; DROP POLICY profiles_update ON public.profiles;
+DROP POLICY roles_select ON public.user_roles; DROP POLICY roles_owner_insert ON public.user_roles; DROP POLICY roles_owner_delete ON public.user_roles;
+DROP POLICY usa_select ON public.user_store_access; DROP POLICY usa_owner_insert ON public.user_store_access;
+DROP POLICY usa_owner_update ON public.user_store_access; DROP POLICY usa_owner_delete ON public.user_store_access;
+DROP POLICY emp_select ON public.employees; DROP POLICY emp_insert ON public.employees; DROP POLICY emp_update ON public.employees;
+DROP POLICY vrules_select ON public.violation_rules; DROP POLICY vrules_owner_insert ON public.violation_rules; DROP POLICY vrules_owner_update ON public.violation_rules;
+DROP POLICY vrec_select ON public.violation_records; DROP POLICY vrec_insert ON public.violation_records; DROP POLICY vrec_update ON public.violation_records;
+DROP POLICY audit_owner_select ON public.audit_logs;
+
+-- 4. per-store roles back to global roles (keeps people's access)
+ALTER TABLE public.user_roles DROP CONSTRAINT user_roles_owner_only;
+INSERT INTO public.user_roles(user_id, role) SELECT DISTINCT user_id, role FROM public.user_store_access ON CONFLICT DO NOTHING;
+ALTER TABLE public.user_store_access DROP COLUMN role, DROP COLUMN can_view_compensation;
+
+-- 5. old helpers
+CREATE FUNCTION public.has_role(_user_id uuid, _role public.app_role) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = _role) $$;
+CREATE FUNCTION public.has_store_access(_user_id uuid, _store_id uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT public.has_role(_user_id,'owner') OR EXISTS (SELECT 1 FROM public.user_store_access WHERE user_id = _user_id AND store_id = _store_id) $$;
+CREATE FUNCTION public.has_store_role(_user_id uuid, _store_id uuid, _roles public.app_role[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT public.has_role(_user_id,'owner') OR (EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = ANY(_roles))
+    AND EXISTS (SELECT 1 FROM public.user_store_access WHERE user_id = _user_id AND store_id = _store_id)) $$;
+REVOKE EXECUTE ON FUNCTION public.has_role(uuid, public.app_role), public.has_store_access(uuid, uuid), public.has_store_role(uuid, uuid, public.app_role[]) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.has_role(uuid, public.app_role), public.has_store_access(uuid, uuid), public.has_store_role(uuid, uuid, public.app_role[]) TO authenticated, service_role;
+
+-- 6. old trigger bodies + old policies: re-run sections "violation guard trigger", "prevent non-owners changing their own is_active"
+--    and "POLICIES" from the first migration in supabase/migrations/ (unchanged text).
+
+-- 7. private schema
+DROP SCHEMA private CASCADE;
+
+-- 8. new violation columns: cancelled rows are first set back to rejected
+UPDATE public.violation_records SET status = 'rejected' WHERE status = 'cancelled';
+ALTER TABLE public.violation_records DROP COLUMN correction_reason, DROP COLUMN cancellation_reason,
+  DROP COLUMN cancelled_by, DROP COLUMN cancelled_at, DROP COLUMN point_deduction_snapshot;
+COMMIT;
+-- enum value 'cancelled' stays (Postgres cannot remove enum values); unused and harmless.
+```
+
+## Remaining risks
+1. **Role tests need the migration applied.** Testing every role means running the new rules, so it happens right after you approve: temporary test users inside a transaction that is rolled back, followed by the security scan.
+2. **Rollback loses the extra detail added after the migration** (cancellation reasons, correction reasons, point snapshots) — the audit log still keeps all of it.
+3. **Dashboard / SQL edits skip the app rules** (they run without a signed-in user). The audit log still records them. Only people with Supabase dashboard access can do this.
+4. **`list_colleagues` is callable by signed-in users** by design; it returns only id + name of people sharing a store, plus owners. The security linter will list it as a warning.
+5. **Leaked-password protection** remains off until you turn it on in the dashboard (Pro plan).
+6. **Staff can't see their own salary** under these rules. That's the strictest option; it can be opened up later.
