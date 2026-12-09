@@ -42,3 +42,5 @@ use the editor.
 - Load the browser Supabase SDK through supabase-access after hydration; capture recovery fragments before initialization and authorize reset only after PASSWORD_RECOVERY and verified identity. This avoids lost recovery events.
 - Auth email links are classified once by captureAuthLink() before the SDK loads; invite (verified user + type=invite → /accept-invite) and recovery (PASSWORD_RECOVERY + type=recovery → /reset-password) never share a condition. Tokens are never stored or logged.
 - A pending invite is a localStorage flag map keyed by verified user ID (never tokens), shared across tabs via the storage event; the _authenticated guard sends flagged users to /accept-invite, and only a successful password update plus sign-out clears it. UI routing only, never a substitute for RLS.
+
+- After sign-in, navigation happens once, from the login page effect after AuthProvider verified the user and invite state; SIGNED_IN does not invalidate the router and concurrent getVerifiedUser calls share one request. Prevents the stuck pending screen.

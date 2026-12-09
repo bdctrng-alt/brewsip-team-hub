@@ -95,7 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               if (alive) void verify();
             });
           }
-          if (["SIGNED_IN", "SIGNED_OUT", "USER_UPDATED"].includes(event)) {
+          // SIGNED_IN is not invalidated: the login page navigates once after verification.
+          if (["SIGNED_OUT", "USER_UPDATED"].includes(event)) {
             queueMicrotask(() => {
               if (alive) void router.invalidate();
             });

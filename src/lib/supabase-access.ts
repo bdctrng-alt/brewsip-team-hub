@@ -7,7 +7,16 @@ export async function getSupabase() {
 export const VERIFY_TIMEOUT_MS = 8000;
 
 // Verify with auth.getUser(); a slow or failed check resolves to null instead of hanging.
-export async function getVerifiedUser(timeoutMs = VERIFY_TIMEOUT_MS) {
+// Concurrent callers (provider + route guard) share one in-flight check.
+let inflight: Promise<import("@supabase/supabase-js").User | null> | null = null;
+export function getVerifiedUser(timeoutMs = VERIFY_TIMEOUT_MS) {
+  if (!inflight)
+    inflight = verifyOnce(timeoutMs).finally(() => {
+      inflight = null;
+    });
+  return inflight;
+}
+async function verifyOnce(timeoutMs: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), timeoutMs);

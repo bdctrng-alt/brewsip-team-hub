@@ -22,15 +22,20 @@ export const Route = createFileRoute("/login")({
   component: Login,
 });
 function Login() {
-  const { user, loading, recovery } = useAuth();
+  const { user, loading, recovery, invite } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (!loading && user) void navigate({ to: recovery ? "/reset-password" : "/", replace: true });
-  }, [user, loading, recovery, navigate]);
+    // Single post-sign-in navigation, after AuthProvider verified the user and its invite state.
+    if (!loading && user)
+      void navigate({
+        to: invite ? "/accept-invite" : recovery ? "/reset-password" : "/",
+        replace: true,
+      });
+  }, [user, loading, recovery, invite, navigate]);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -39,8 +44,8 @@ function Login() {
       const result = await (
         await getSupabase()
       ).auth.signInWithPassword({ email: email.trim(), password });
+      // On success, navigation waits for the verified user (effect above).
       if (result.error) setError(authError(result.error.code));
-      else await navigate({ to: "/", replace: true });
     } catch {
       setError(authError());
     } finally {
