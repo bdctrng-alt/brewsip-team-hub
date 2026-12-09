@@ -57,11 +57,17 @@ function AcceptInvite() {
         setError(authError(result.error.code));
         return;
       }
-      clearPendingInvite();
-      setDone(true);
+      const userId = user!.id;
       await queryClient.cancelQueries();
       queryClient.clear();
-      await (await getSupabase()).auth.signOut();
+      const out = await (await getSupabase()).auth.signOut();
+      if (out.error) {
+        setError("Đã lưu mật khẩu nhưng chưa đăng xuất được. Vui lòng thử lại.");
+        return;
+      }
+      // Cleared only after both the password update and sign-out succeeded.
+      clearPendingInvite(userId);
+      setDone(true);
     } catch {
       setError(authError());
     } finally {

@@ -24,28 +24,59 @@ describe("invite flag lifecycle", () => {
     vi.resetModules();
     return import("@/lib/supabase-access");
   }
-  it("keeps only a flag across reload, never tokens, and clears it", async () => {
+  const A = "user-a";
+  const B = "user-b";
+  it("binds the link to the verified user, survives reload, never stores tokens", async () => {
     sessionStorage.clear();
+    localStorage.clear();
     let m = await load("/#access_token=secretA&refresh_token=secretB&type=invite");
     expect(m.captureAuthLink()).toBe("invite");
-    expect(JSON.stringify({ ...sessionStorage })).not.toContain("secret");
+    expect(m.hasPendingInvite(A)).toBe(false); // not bound until getUser() names the user
+    m.bindPendingInvite(A);
     m = await load("/"); // reload after the SDK cleared the hash
     expect(m.captureAuthLink()).toBeNull();
-    expect(m.hasPendingInvite()).toBe(true);
-    m.clearPendingInvite();
-    expect(m.hasPendingInvite()).toBe(false);
+    expect(m.hasPendingInvite(A)).toBe(true);
+    const stored = JSON.stringify({ ...localStorage, ...sessionStorage });
+    expect(stored).not.toContain("secret");
   });
-  it("a recovery link clears a stale invite flag", async () => {
-    sessionStorage.setItem("brewsip.invite-pending", "1");
+  it("is visible to another tab (shared localStorage) but only for that user", async () => {
+    sessionStorage.clear(); // a second tab has its own empty sessionStorage
+    const m = await load("/");
+    expect(m.hasPendingInvite(A)).toBe(true);
+    expect(m.hasPendingInvite(B)).toBe(false);
+    expect(m.hasPendingInvite(null)).toBe(false);
+    m.bindPendingInvite(B); // no link in this tab: nothing bound
+    expect(m.hasPendingInvite(B)).toBe(false);
+  });
+  it("clearing one user keeps another user's pending invite", async () => {
+    localStorage.setItem("brewsip.invite-pending", JSON.stringify({ [A]: 1, [B]: 1 }));
+    const m = await load("/");
+    m.clearPendingInvite(A);
+    expect(m.hasPendingInvite(A)).toBe(false);
+    expect(m.hasPendingInvite(B)).toBe(true);
+    m.clearPendingInvite(B);
+    expect(localStorage.getItem("brewsip.invite-pending")).toBeNull();
+  });
+  it("a recovery link never creates an invite flag", async () => {
+    sessionStorage.clear();
+    localStorage.clear();
     const m = await load("/#access_token=a&refresh_token=b&type=recovery");
     expect(m.captureAuthLink()).toBe("recovery");
-    expect(m.hasPendingInvite()).toBe(false);
+    m.bindPendingInvite(A);
+    expect(m.hasPendingInvite(A)).toBe(false);
   });
   it("a forged link without tokens sets no flag", async () => {
     sessionStorage.clear();
+    localStorage.clear();
     const m = await load("/#type=invite");
     expect(m.captureAuthLink()).toBeNull();
-    expect(m.hasPendingInvite()).toBe(false);
+    m.bindPendingInvite(A);
+    expect(m.hasPendingInvite(A)).toBe(false);
+  });
+  it("tolerates corrupted storage", async () => {
+    localStorage.setItem("brewsip.invite-pending", "not json");
+    const m = await load("/");
+    expect(m.hasPendingInvite(A)).toBe(false);
   });
   it("verification times out instead of hanging", async () => {
     vi.resetModules();

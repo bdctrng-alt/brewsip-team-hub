@@ -3,8 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 import {
+  bindPendingInvite,
   captureAuthLink,
-  clearPendingInvite,
+  INVITE_FLAGS,
   getSupabase,
   getVerifiedUser,
   hasPendingInvite,
@@ -37,20 +38,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Captured before the SDK loads; invite and recovery are kept separate.
     const link = captureAuthLink();
     const recoveryLink = link === "recovery";
-    const inviteLink = link === "invite" || hasPendingInvite();
     let unsubscribe = () => {};
+    let currentId: string | undefined;
+    const syncInvite = (id: string | undefined) => {
+      currentId = id;
+      const pending = hasPendingInvite(id);
+      setInvite(pending);
+      if (pending && window.location.pathname !== "/accept-invite")
+        void router.navigate({ to: "/accept-invite", replace: true });
+    };
+    // Another tab set or cleared a pending invite for this browser.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === INVITE_FLAGS || e.key === null) syncInvite(currentId);
+    };
+    window.addEventListener("storage", onStorage);
     const verify = async () => {
       const current = ++revision;
       try {
         const verifiedUser = await getVerifiedUser();
         if (alive && current === revision) {
           setUser(verifiedUser);
-          if (verifiedUser && inviteLink) {
-            setInvite(true);
-            if (window.location.pathname !== "/accept-invite")
-              void router.navigate({ to: "/accept-invite", replace: true });
-          }
-          if (!verifiedUser) clearPendingInvite();
+          if (verifiedUser) bindPendingInvite(verifiedUser.id);
+          syncInvite(verifiedUser?.id);
           setLoading(false);
         }
       } catch {
@@ -74,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setProfile(null);
             setRecovery(false);
             setInvite(false);
-            clearPendingInvite();
+            currentId = undefined;
             setLoading(false);
             queryClient.clear();
           }
@@ -100,6 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     return () => {
       alive = false;
+      window.removeEventListener("storage", onStorage);
       unsubscribe();
     };
   }, [router, queryClient]);

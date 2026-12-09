@@ -34,23 +34,54 @@ export function parseAuthLink(hash: string): AuthLinkType {
   return type === "invite" || type === "recovery" ? type : null;
 }
 
-// Only a flag survives reloads (tab-scoped sessionStorage); tokens are never stored.
-const INVITE_FLAG = "brewsip.invite-pending";
+// Pending invites are shared across tabs as localStorage flags keyed by verified
+// user ID ({ [userId]: 1 }); tokens or other sensitive data are never stored.
+// A freshly captured link is marked tab-locally until getUser() names its user.
+// UI routing only: RLS remains the access control.
+export const INVITE_FLAGS = "brewsip.invite-pending";
+const INVITE_LINK = "brewsip.invite-link";
 
-function flagStore(): Storage | null {
+function store(kind: "localStorage" | "sessionStorage"): Storage | null {
   try {
-    return typeof window === "undefined" ? null : window.sessionStorage;
+    return typeof window === "undefined" ? null : window[kind];
   } catch {
     return null;
   }
 }
 
-export function hasPendingInvite(): boolean {
-  return flagStore()?.getItem(INVITE_FLAG) === "1";
+function readFlags(): Record<string, 1> {
+  try {
+    const raw = JSON.parse(store("localStorage")?.getItem(INVITE_FLAGS) ?? "{}");
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  } catch {
+    return {};
+  }
 }
 
-export function clearPendingInvite() {
-  flagStore()?.removeItem(INVITE_FLAG);
+function writeFlags(flags: Record<string, 1>) {
+  const ls = store("localStorage");
+  if (Object.keys(flags).length) ls?.setItem(INVITE_FLAGS, JSON.stringify(flags));
+  else ls?.removeItem(INVITE_FLAGS);
+}
+
+// Bind an unbound invite link in this tab to the verified user.
+export function bindPendingInvite(userId: string) {
+  const ss = store("sessionStorage");
+  if (ss?.getItem(INVITE_LINK) !== "1") return;
+  writeFlags({ ...readFlags(), [userId]: 1 });
+  ss.removeItem(INVITE_LINK);
+}
+
+export function hasPendingInvite(userId: string | null | undefined): boolean {
+  return !!userId && readFlags()[userId] === 1;
+}
+
+// Call only after the password update and sign-out both succeeded.
+export function clearPendingInvite(userId: string) {
+  const flags = readFlags();
+  delete flags[userId];
+  writeFlags(flags);
+  store("sessionStorage")?.removeItem(INVITE_LINK);
 }
 
 let captured: AuthLinkType | undefined;
@@ -59,7 +90,7 @@ export function captureAuthLink(): AuthLinkType {
   if (captured !== undefined) return captured;
   if (typeof window === "undefined") return null;
   captured = parseAuthLink(window.location.hash);
-  if (captured === "invite") flagStore()?.setItem(INVITE_FLAG, "1");
-  if (captured === "recovery") clearPendingInvite();
+  if (captured === "invite") store("sessionStorage")?.setItem(INVITE_LINK, "1");
+  if (captured === "recovery") store("sessionStorage")?.removeItem(INVITE_LINK);
   return captured;
 }
