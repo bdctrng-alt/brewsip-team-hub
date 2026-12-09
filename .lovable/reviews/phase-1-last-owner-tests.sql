@@ -1,159 +1,271 @@
 -- BREWSIP — KIỂM THỬ LAST-OWNER GUARD TRÊN STAGING. BẢN NHÁP, KHÔNG CHẠY PRODUCTION.
--- Mỗi ca nằm trong BEGIN ... ROLLBACK nên không để lại dữ liệu.
--- PHÂN LOẠI:
---   TỰ THỰC THI (một phiên, chạy tuần tự): ca 1, 2, 3, 4, 7, 8, 9a-9f.
---   HAI PHIÊN ĐỒNG THỜI (làm tay, hai cửa sổ psql): ca 5.
---   QUY TRÌNH (không phải một khối SQL): ca 6.
--- Ca lỗi dùng khối DO bắt exception để in PASS/FAIL thay vì dừng script.
--- Tiền điều kiện: :owner_a là Owner active DUY NHẤT; :owner_b, :partner, :manager, :other
--- là profile active không có role owner. Chạy bằng psql (biến :x) với postgres.
--- Thay :owner_a, :owner_b, :partner, :manager bằng user_id tài khoản thử của Staging
--- (psql: \set owner_a '''uuid''' ...). Giả lập JWT bằng request.jwt.claims + SET ROLE.
+-- Cách chạy: psql "$STAGING_DATABASE_URL" -f phase-1-last-owner-tests.sql   (user postgres)
+-- THỨ TỰ: Migration -> Bootstrap -> Last-Owner Guard -> FILE NÀY -> Service-role Part A.
+--   Chạy TRƯỚC mọi thay đổi quyền service_role (Part B), để ca 9 kiểm đúng quyền hiện tại.
+-- Tiền điều kiện: owner_a là Owner active DUY NHẤT; owner_b, partner, manager, other là
+--   profile active, không có role owner; partner/manager đã được gán user_store_access.
+-- Mỗi ca: BEGIN; một khối DO; ROLLBACK;  -> không để lại dữ liệu, ca sau luôn chạy.
+-- Mọi lỗi được bắt trong khối DO và in NOTICE "PASS ca x" / "FAIL ca x: ...".
+-- Đếm kết quả: grep -c 'PASS ca' / grep 'FAIL ca' trên output.
+-- Ca 5 (hai phiên đồng thời) và ca 6 (quy trình) KHÔNG tự thực thi, xem cuối file.
 
--- Ca 1: Hai Owner, A thu hồi Owner của B -> thành công, audit có actor A, record B.
-BEGIN;
-INSERT INTO public.user_roles(user_id, role) VALUES (:owner_b, 'owner');
-SELECT set_config('request.jwt.claims', json_build_object('sub', :owner_a, 'role','authenticated')::text, true);
-SET LOCAL ROLE authenticated;
-DELETE FROM public.user_roles WHERE user_id = :owner_b AND role='owner';  -- kỳ vọng DELETE 1
-RESET ROLE;
-SELECT actor_id = :owner_a AS actor_ok, record_id IS NOT NULL AS record_ok
-FROM public.audit_logs WHERE table_name='user_roles' AND action='DELETE'
-ORDER BY created_at DESC LIMIT 1;                                         -- kỳ vọng true,true
-ROLLBACK;
+\set ON_ERROR_STOP off
+\set QUIET on
+-- >>> SỬA 5 GIÁ TRỊ DƯỚI ĐÂY bằng user_id thật của Staging (giữ nguyên dấu nháy).
+\set owner_a '00000000-0000-0000-0000-00000000000a'
+\set owner_b '00000000-0000-0000-0000-00000000000b'
+\set partner '00000000-0000-0000-0000-00000000000c'
+\set manager '00000000-0000-0000-0000-00000000000d'
+\set other   '00000000-0000-0000-0000-00000000000e'
 
--- Ca 2: Xóa role Owner cuối cùng -> lỗi "phải còn ít nhất một Owner".
-BEGIN;
-SELECT set_config('request.jwt.claims', json_build_object('sub', :owner_a, 'role','authenticated')::text, true);
-SET LOCAL ROLE authenticated;
-DELETE FROM public.user_roles WHERE user_id = :owner_a;                   -- kỳ vọng ERROR
-ROLLBACK;
+-- Biến psql không thay thế được bên trong $$...$$, nên đưa vào GUC cấp phiên.
+SELECT set_config('brewsip.t_owner_a', :'owner_a', false),
+       set_config('brewsip.t_owner_b', :'owner_b', false),
+       set_config('brewsip.t_partner', :'partner', false),
+       set_config('brewsip.t_manager', :'manager', false),
+       set_config('brewsip.t_other',   :'other',   false);
 
--- Ca 3: Khóa profiles.is_active của Owner cuối cùng -> lỗi.
-BEGIN;
-SELECT set_config('request.jwt.claims', json_build_object('sub', :owner_a, 'role','authenticated')::text, true);
-SET LOCAL ROLE authenticated;
-UPDATE public.profiles SET is_active=false WHERE id = :owner_a;           -- kỳ vọng ERROR
-ROLLBACK;
-
--- Ca 4: Xóa tài khoản Auth của Owner cuối cùng (cascade) bằng DB admin -> lỗi.
-BEGIN;
-DELETE FROM auth.users WHERE id = :owner_a;                              -- kỳ vọng ERROR
-ROLLBACK;
-
--- Ca 5: Đồng thời (hai phiên psql, mỗi phiên là một Owner trong hệ có đúng 2 Owner):
---   Phiên 1: BEGIN; <claims owner_a>; DELETE FROM public.user_roles WHERE user_id=:owner_a;
---   Phiên 2: BEGIN; <claims owner_b>; DELETE FROM public.user_roles WHERE user_id=:owner_b;
---            -> chờ advisory lock
---   Phiên 1: COMMIT;  -> phiên 2 tiếp tục và nhận ERROR, phải ROLLBACK.
---   Kỳ vọng cuối: đúng 1 Owner active. Lặp lại với isolation REPEATABLE READ: bị từ chối ngay.
-
--- Ca 6: Bootstrap vẫn chạy: trên DB rỗng Owner, chạy phase-1-bootstrap-owner.sql trước
---   khi cài guard (thứ tự chuẩn); sau khi cài guard, INSERT bằng postgres không JWT vẫn hợp lệ.
-
--- Ca 7: Partner/Manager tự cấp Owner -> bị RLS hoặc trigger chặn.
-BEGIN;
-SELECT set_config('request.jwt.claims', json_build_object('sub', :manager, 'role','authenticated')::text, true);
-SET LOCAL ROLE authenticated;
-INSERT INTO public.user_roles(user_id, role) VALUES (:manager, 'owner');  -- kỳ vọng ERROR
-ROLLBACK;
-BEGIN;
-SELECT set_config('request.jwt.claims', json_build_object('sub', :partner, 'role','authenticated')::text, true);
-SET LOCAL ROLE authenticated;
-INSERT INTO public.user_roles(user_id, role) VALUES (:partner, 'owner');  -- kỳ vọng ERROR
-UPDATE public.user_store_access SET role='manager' WHERE user_id=:partner; -- kỳ vọng ERROR
-ROLLBACK;
-
--- Ca 8: Owner bị khóa không cấp được Owner mới (TỰ THỰC THI).
--- Cần 2 Owner để khóa được owner_b mà không vi phạm last-owner.
-BEGIN;
-INSERT INTO public.user_roles(user_id, role) VALUES (:owner_b, 'owner');   -- postgres, hợp lệ
-UPDATE public.profiles SET is_active=false WHERE id = :owner_b;           -- còn owner_a -> OK
-SELECT set_config('request.jwt.claims', json_build_object('sub', :owner_b, 'role','authenticated')::text, true);
-SET LOCAL ROLE authenticated;
+-- Kiểm tiền điều kiện (chỉ đọc). Nếu FAIL ở đây, kết quả các ca sau không có giá trị.
 DO $$ BEGIN
-  INSERT INTO public.user_roles(user_id, role)
-  VALUES (current_setting('brewsip.t_other')::uuid, 'owner');
-  RAISE EXCEPTION 'FAIL ca 8: Owner bị khóa vẫn cấp được Owner';
-EXCEPTION WHEN insufficient_privilege OR check_violation THEN RAISE NOTICE 'PASS ca 8';
+  IF session_user <> 'postgres' THEN RAISE NOTICE 'FAIL pre: phải chạy bằng postgres'; END IF;
+  IF (SELECT count(*) FROM public.user_roles WHERE role='owner') <> 1
+     OR NOT EXISTS (SELECT 1 FROM public.user_roles WHERE role='owner'
+                    AND user_id = current_setting('brewsip.t_owner_a')::uuid)
+  THEN RAISE NOTICE 'FAIL pre: owner_a phải là Owner duy nhất';
+  ELSIF (SELECT count(*) FROM public.profiles WHERE is_active AND id IN (
+      current_setting('brewsip.t_owner_a')::uuid, current_setting('brewsip.t_owner_b')::uuid,
+      current_setting('brewsip.t_partner')::uuid, current_setting('brewsip.t_manager')::uuid,
+      current_setting('brewsip.t_other')::uuid)) <> 5
+  THEN RAISE NOTICE 'FAIL pre: thiếu profile active cho 5 tài khoản thử';
+  ELSIF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgname LIKE '%last_owner%')
+  THEN RAISE NOTICE 'FAIL pre: chưa cài Last-Owner Guard';
+  ELSE RAISE NOTICE 'PASS pre: tiền điều kiện đạt'; END IF;
+END $$;
+
+-- Ca 1: Hai Owner; owner_a (JWT) thu hồi owner_b -> thành công, audit actor = owner_a.
+BEGIN;
+DO $$ DECLARE n int; a uuid := current_setting('brewsip.t_owner_a')::uuid;
+  b uuid := current_setting('brewsip.t_owner_b')::uuid; BEGIN
+  INSERT INTO public.user_roles(user_id, role) VALUES (b, 'owner');
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  DELETE FROM public.user_roles WHERE user_id = b AND role='owner';
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RESET ROLE;
+  IF n = 1 AND EXISTS (SELECT 1 FROM public.audit_logs WHERE table_name='user_roles'
+       AND action='DELETE' AND actor_id = a AND created_at >= now())
+  THEN RAISE NOTICE 'PASS ca 1'; ELSE RAISE NOTICE 'FAIL ca 1: rows=% hoặc thiếu audit', n; END IF;
+EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 1: % %', SQLSTATE, SQLERRM;
 END $$;
 ROLLBACK;
--- Ghi chú: trước mỗi khối DO dùng uuid, chạy SELECT set_config('brewsip.t_other', :other, false)
--- (tương tự t_owner_a, t_owner_b) vì biến psql không thay thế được bên trong $$...$$.
 
--- Ca 9: service_role (BYPASSRLS) — TỰ THỰC THI. Giả lập: claims role=service_role, SET ROLE service_role.
+-- Ca 2: owner_a (JWT) xóa role Owner cuối cùng -> bị chặn.
+BEGIN;
+DO $$ DECLARE a uuid := current_setting('brewsip.t_owner_a')::uuid; BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    DELETE FROM public.user_roles WHERE user_id = a AND role='owner';
+    RAISE NOTICE 'FAIL ca 2: xóa được Owner cuối cùng';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS ca 2';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 2: lỗi khác % %', SQLSTATE, SQLERRM; END;
+END $$;
+ROLLBACK;
+
+-- Ca 3: owner_a (JWT) tự khóa profiles.is_active khi là Owner cuối cùng -> bị chặn.
+BEGIN;
+DO $$ DECLARE n int; a uuid := current_setting('brewsip.t_owner_a')::uuid; BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    UPDATE public.profiles SET is_active = false WHERE id = a;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    RAISE NOTICE 'FAIL ca 3: không có lỗi (rows=%)', n;
+  EXCEPTION WHEN check_violation OR insufficient_privilege THEN RAISE NOTICE 'PASS ca 3';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 3: lỗi khác % %', SQLSTATE, SQLERRM; END;
+END $$;
+ROLLBACK;
+
+-- Ca 4: DB admin xóa auth.users của Owner cuối cùng (cascade) -> bị chặn.
+BEGIN;
+DO $$ BEGIN
+  BEGIN
+    DELETE FROM auth.users WHERE id = current_setting('brewsip.t_owner_a')::uuid;
+    RAISE NOTICE 'FAIL ca 4: xóa được tài khoản Owner cuối cùng';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS ca 4';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 4: lỗi khác % %', SQLSTATE, SQLERRM; END;
+END $$;
+ROLLBACK;
+
+-- Ca 7a: Manager (JWT) tự cấp Owner -> bị chặn.
+BEGIN;
+DO $$ DECLARE m uuid := current_setting('brewsip.t_manager')::uuid; BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',m,'role','authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    INSERT INTO public.user_roles(user_id, role) VALUES (m, 'owner');
+    RAISE NOTICE 'FAIL ca 7a: Manager tự cấp được Owner';
+  EXCEPTION WHEN insufficient_privilege OR check_violation THEN RAISE NOTICE 'PASS ca 7a';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 7a: lỗi khác % %', SQLSTATE, SQLERRM; END;
+END $$;
+ROLLBACK;
+
+-- Ca 7b: Partner (JWT) tự cấp Owner -> bị chặn.
+BEGIN;
+DO $$ DECLARE p uuid := current_setting('brewsip.t_partner')::uuid; BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',p,'role','authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    INSERT INTO public.user_roles(user_id, role) VALUES (p, 'owner');
+    RAISE NOTICE 'FAIL ca 7b: Partner tự cấp được Owner';
+  EXCEPTION WHEN insufficient_privilege OR check_violation THEN RAISE NOTICE 'PASS ca 7b';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 7b: lỗi khác % %', SQLSTATE, SQLERRM; END;
+END $$;
+ROLLBACK;
+
+-- Ca 7c: Partner (JWT) tự đổi role cửa hàng thành manager -> bị chặn (lỗi hoặc 0 dòng do RLS).
+BEGIN;
+DO $$ DECLARE n int; p uuid := current_setting('brewsip.t_partner')::uuid; BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',p,'role','authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    UPDATE public.user_store_access SET role = 'manager' WHERE user_id = p;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n = 0 THEN RAISE NOTICE 'PASS ca 7c (RLS: 0 dòng)';
+    ELSE RAISE NOTICE 'FAIL ca 7c: Partner tự nâng quyền % dòng', n; END IF;
+  EXCEPTION WHEN insufficient_privilege OR check_violation THEN RAISE NOTICE 'PASS ca 7c';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 7c: lỗi khác % %', SQLSTATE, SQLERRM; END;
+END $$;
+ROLLBACK;
+
+-- Ca 8: Owner bị khóa (owner_b, is_active=false) không cấp được Owner mới.
+BEGIN;
+DO $$ DECLARE b uuid := current_setting('brewsip.t_owner_b')::uuid;
+  o uuid := current_setting('brewsip.t_other')::uuid; BEGIN
+  BEGIN  -- chuẩn bị bằng postgres; nếu guard_profile chặn thì báo SETUP, không phải PASS.
+    INSERT INTO public.user_roles(user_id, role) VALUES (b, 'owner');
+    UPDATE public.profiles SET is_active = false WHERE id = b;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'FAIL ca 8: chuẩn bị lỗi % % (kiểm guard_profile)', SQLSTATE, SQLERRM; RETURN; END;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',b,'role','authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    INSERT INTO public.user_roles(user_id, role) VALUES (o, 'owner');
+    RAISE NOTICE 'FAIL ca 8: Owner bị khóa vẫn cấp được Owner';
+  EXCEPTION WHEN insufficient_privilege OR check_violation THEN RAISE NOTICE 'PASS ca 8';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 8: lỗi khác % %', SQLSTATE, SQLERRM; END;
+END $$;
+ROLLBACK;
+
+-- Ca 9: service_role (BYPASSRLS). Giả lập claims role=service_role + SET ROLE service_role.
 -- 9a. Một Owner: service_role INSERT Owner -> bị chặn.
 BEGIN;
-SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
-SET LOCAL ROLE service_role;
 DO $$ BEGIN
-  INSERT INTO public.user_roles(user_id, role) VALUES (current_setting('brewsip.t_other')::uuid, 'owner');
-  RAISE EXCEPTION 'FAIL ca 9a';
-EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS ca 9a';
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  SET LOCAL ROLE service_role;
+  BEGIN
+    INSERT INTO public.user_roles(user_id, role) VALUES (current_setting('brewsip.t_other')::uuid, 'owner');
+    RAISE NOTICE 'FAIL ca 9a: service_role cấp được Owner';
+  EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS ca 9a';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 9a: lỗi khác % %', SQLSTATE, SQLERRM; END;
 END $$;
 ROLLBACK;
 
--- 9b. Một Owner: service_role UPDATE user_id của Owner sang tài khoản khác -> bị chặn.
+-- 9b. Một Owner: service_role UPDATE user_id của owner_a sang other -> bị chặn.
 BEGIN;
-SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
-SET LOCAL ROLE service_role;
-DO $$ BEGIN
-  UPDATE public.user_roles SET user_id = current_setting('brewsip.t_other')::uuid
-  WHERE user_id = current_setting('brewsip.t_owner_a')::uuid AND role='owner';
-  RAISE EXCEPTION 'FAIL ca 9b';
-EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS ca 9b';
+DO $$ DECLARE n int; BEGIN
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  SET LOCAL ROLE service_role;
+  BEGIN
+    UPDATE public.user_roles SET user_id = current_setting('brewsip.t_other')::uuid
+    WHERE user_id = current_setting('brewsip.t_owner_a')::uuid AND role='owner';
+    GET DIAGNOSTICS n = ROW_COUNT;
+    RAISE NOTICE 'FAIL ca 9b: không có lỗi (rows=%)', n;
+  EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS ca 9b';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 9b: lỗi khác % %', SQLSTATE, SQLERRM; END;
 END $$;
 ROLLBACK;
 
--- 9c. Hai Owner: service_role UPDATE user_id của owner_b sang :other -> vẫn bị chặn
---     (đây là lỗ hổng cũ: count loại trừ OLD vẫn >= 1 nên từng được cho qua).
+-- 9c. Hai Owner: service_role UPDATE user_id của owner_b sang other -> bị chặn (lỗ hổng cũ).
 BEGIN;
-INSERT INTO public.user_roles(user_id, role) VALUES (:owner_b, 'owner');   -- postgres
-SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
-SET LOCAL ROLE service_role;
-DO $$ BEGIN
-  UPDATE public.user_roles SET user_id = current_setting('brewsip.t_other')::uuid
-  WHERE user_id = current_setting('brewsip.t_owner_b')::uuid AND role='owner';
-  RAISE EXCEPTION 'FAIL ca 9c';
-EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS ca 9c';
+DO $$ DECLARE n int; b uuid := current_setting('brewsip.t_owner_b')::uuid;
+  o uuid := current_setting('brewsip.t_other')::uuid; BEGIN
+  INSERT INTO public.user_roles(user_id, role) VALUES (b, 'owner');   -- postgres
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  SET LOCAL ROLE service_role;
+  BEGIN
+    UPDATE public.user_roles SET user_id = o WHERE user_id = b AND role='owner';
+    GET DIAGNOSTICS n = ROW_COUNT;
+    RAISE NOTICE 'FAIL ca 9c: không có lỗi (rows=%)', n;
+  EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS ca 9c';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 9c: lỗi khác % %', SQLSTATE, SQLERRM; END;
+  RESET ROLE;
+  IF EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = o AND role='owner')
+  THEN RAISE NOTICE 'FAIL ca 9c: other đã thành Owner'; END IF;
+EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 9c: % %', SQLSTATE, SQLERRM;
 END $$;
-RESET ROLE;
-SELECT count(*) = 0 AS pass_9c_no_owner_other FROM public.user_roles
-WHERE user_id = :other AND role='owner';                                  -- kỳ vọng true
 ROLLBACK;
 
 -- 9d. Hai Owner: service_role DELETE owner_b (không phải Owner cuối) -> thành công.
 BEGIN;
-INSERT INTO public.user_roles(user_id, role) VALUES (:owner_b, 'owner');
-SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
-SET LOCAL ROLE service_role;
-DELETE FROM public.user_roles WHERE user_id = :owner_b AND role='owner';  -- kỳ vọng DELETE 1
-RESET ROLE;
-SELECT count(*) = 1 AS pass_9d FROM public.user_roles WHERE role='owner'; -- kỳ vọng true
+DO $$ DECLARE n int; b uuid := current_setting('brewsip.t_owner_b')::uuid; BEGIN
+  INSERT INTO public.user_roles(user_id, role) VALUES (b, 'owner');
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  SET LOCAL ROLE service_role;
+  DELETE FROM public.user_roles WHERE user_id = b AND role='owner';
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RESET ROLE;
+  IF n = 1 AND (SELECT count(*) FROM public.user_roles WHERE role='owner') = 1
+  THEN RAISE NOTICE 'PASS ca 9d'; ELSE RAISE NOTICE 'FAIL ca 9d: rows=%', n; END IF;
+EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 9d: % %', SQLSTATE, SQLERRM;
+END $$;
 ROLLBACK;
 
 -- 9e. Một Owner: service_role DELETE Owner cuối cùng -> bị chặn.
 BEGIN;
-SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
-SET LOCAL ROLE service_role;
 DO $$ BEGIN
-  DELETE FROM public.user_roles WHERE user_id = current_setting('brewsip.t_owner_a')::uuid;
-  RAISE EXCEPTION 'FAIL ca 9e';
-EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS ca 9e';
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  SET LOCAL ROLE service_role;
+  BEGIN
+    DELETE FROM public.user_roles
+    WHERE user_id = current_setting('brewsip.t_owner_a')::uuid AND role='owner';
+    RAISE NOTICE 'FAIL ca 9e: xóa được Owner cuối cùng';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS ca 9e';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 9e: lỗi khác % %', SQLSTATE, SQLERRM; END;
 END $$;
 ROLLBACK;
 
--- 9f. Owner active (JWT) đổi user_id chính dòng của mình hoặc của Owner khác -> bị chặn;
---     chuyển quyền hợp lệ = INSERT người nhận rồi DELETE dòng cũ -> thành công.
+-- 9f. owner_a (JWT) đổi user_id sang owner_b -> bị chặn; chuyển quyền hợp lệ
+--     (INSERT owner_b rồi DELETE owner_a) -> thành công.
 BEGIN;
-SELECT set_config('request.jwt.claims', json_build_object('sub', :owner_a, 'role','authenticated')::text, true);
-SET LOCAL ROLE authenticated;
-DO $$ BEGIN
-  UPDATE public.user_roles SET user_id = current_setting('brewsip.t_owner_b')::uuid
-  WHERE user_id = current_setting('brewsip.t_owner_a')::uuid;
-  RAISE EXCEPTION 'FAIL ca 9f-update';
-EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS ca 9f-update';
+DO $$ DECLARE n int; a uuid := current_setting('brewsip.t_owner_a')::uuid;
+  b uuid := current_setting('brewsip.t_owner_b')::uuid; BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    UPDATE public.user_roles SET user_id = b WHERE user_id = a AND role='owner';
+    GET DIAGNOSTICS n = ROW_COUNT;
+    RAISE NOTICE 'FAIL ca 9f-update: không có lỗi (rows=%)', n;
+  EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS ca 9f-update';
+            WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 9f-update: lỗi khác % %', SQLSTATE, SQLERRM; END;
+  BEGIN
+    INSERT INTO public.user_roles(user_id, role) VALUES (b, 'owner');
+    DELETE FROM public.user_roles WHERE user_id = a AND role='owner';
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n = 1 THEN RAISE NOTICE 'PASS ca 9f-transfer';
+    ELSE RAISE NOTICE 'FAIL ca 9f-transfer: DELETE rows=%', n; END IF;
+  EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'FAIL ca 9f-transfer: % %', SQLSTATE, SQLERRM; END;
 END $$;
-INSERT INTO public.user_roles(user_id, role) VALUES (:owner_b, 'owner');  -- kỳ vọng INSERT 1
-DELETE FROM public.user_roles WHERE user_id = :owner_a;                   -- còn owner_b -> OK
 ROLLBACK;
+
+RESET request.jwt.claims;
+\echo 'Kết thúc. Kỳ vọng: 1 PASS pre + 15 PASS ca, 0 FAIL.'
+
+-- Ca 5 (HAI PHIÊN, làm tay; hệ có đúng 2 Owner active, cài trước rồi xóa sau khi test):
+--   Phiên 1: BEGIN; SELECT set_config('request.jwt.claims','{"sub":"<owner_a>","role":"authenticated"}',true);
+--            SET LOCAL ROLE authenticated; DELETE FROM public.user_roles WHERE user_id='<owner_a>';
+--   Phiên 2: tương tự với owner_b -> phải CHỜ advisory lock.
+--   Phiên 1: COMMIT; -> Phiên 2 nhận lỗi check_violation, ROLLBACK. Cuối: đúng 1 Owner active.
+--   Lặp lại với BEGIN ISOLATION LEVEL REPEATABLE READ: bị từ chối ngay.
+-- Ca 6 (QUY TRÌNH): bootstrap chạy trước khi cài guard; sau khi cài guard, postgres không
+--   JWT INSERT Owner vẫn hợp lệ (đã gián tiếp kiểm ở bước chuẩn bị ca 1, 8, 9c, 9d).
