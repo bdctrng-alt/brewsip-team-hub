@@ -353,3 +353,30 @@ Cùng các ca: user không role; user không được gán cửa hàng; user b�
 - Phần B (chờ duyệt): thu hồi TRUNCATE/REFERENCES/TRIGGER/MAINTAIN, ghi `audit_logs`, ghi `user_roles`, DELETE trên bảng không cần xóa; giữ SELECT/INSERT/UPDATE nghiệp vụ. 7 helper private, guard và RPC giữ không có EXECUTE cho service_role (không cần vì BYPASSRLS).
 - Phần C: audit hiện chỉ phân biệt người dùng (uid) và "không phải người dùng" (NULL). Đề xuất cột `actor_kind` ở Đợt 2.
 - Không xác minh được khi chưa có Staging: Supabase có cấp lại quyền service_role sau nâng cấp nền tảng hay không; Edge Function thực tế cần những quyền nào.
+
+## 17. Rà soát Last-Owner, bootstrap và rollback Staging (bổ sung)
+
+Trạng thái: **READY FOR STAGING**. Không phải READY FOR PRODUCTION: chưa có bằng chứng chạy thật trên database nào.
+
+### 17.1 Phát hiện và khắc phục
+| # | Phát hiện | Khắc phục | File |
+|---|---|---|---|
+| 1 | `UPDATE user_roles SET user_id=...` trên dòng Owner chỉ đi qua kiểm tra "còn Owner khác"; khi có ≥ 2 Owner, service_role (BYPASSRLS) chuyển được quyền Owner cho tài khoản bất kỳ mà không qua kiểm tra cấp quyền. | `user_id` bất biến với mọi người gọi; chuyển quyền hợp lệ = Owner active INSERT người nhận rồi DELETE dòng cũ (đều có audit). | phase-1-last-owner-guard.sql |
+| 2 | Nhánh INSERT cho qua mọi phiên không có JWT trừ service_role (ví dụ role khác không có claims). | Cấp Owner chỉ khi: JWT của Owner active (`private.is_owner()`), hoặc không JWT và `session_user='postgres'` (bootstrap/DB admin). Áp dụng cho cả UPDATE đổi role thành owner. Lỗi dùng `insufficient_privilege`. | phase-1-last-owner-guard.sql |
+| 3 | Ca 8, 9 chỉ là ghi chú; thiếu ca service_role. | Thêm ca 8, 9a–9f tự thực thi, có PASS/FAIL; phân loại tự thực thi / hai phiên (ca 5) / quy trình (ca 6). | phase-1-last-owner-tests.sql |
+| 4 | Staging trống → snapshot role rỗng; sau bootstrap, rollback luôn dừng (user_roles khác snapshot, dữ liệu khác archive). Đây là fail-closed đúng nhưng chưa có quy trình. | Script chỉ cho Staging: yêu cầu xác nhận project ref, guard đã gỡ, chỉ bỏ Owner phát sinh sau migration (lưu bản sao trong private), ghi audit `STAGING_RESET_OWNERS`, đổi tên archive cũ (không xóa), buộc archive lại. Rollback không bị sửa. | phase-1-staging-reset.sql (mới) |
+
+Giữ nguyên: đếm Owner sau advisory lock, từ chối isolation khác READ COMMITTED, chặn cascade từ auth.users. Thu hồi Owner vẫn được khi còn Owner active khác (ca 1, 9d, 9f). `phase-1-security-migration.sql`, rollback, bootstrap và hai migration lịch sử không đổi.
+
+### 17.2 Thứ tự rollback/reset trên Staging
+```text
+UNINSTALL guard -> phase-1-staging-reset.sql -> phase-1-staging-archive.sql -> phase-1-security-rollback.sql
+```
+audit_logs không bao giờ bị xóa. Vì `BOOTSTRAP_OWNER` còn trong audit_logs, bootstrap không chạy lại được trên cùng database: muốn kiểm thử lại từ đầu thì khôi phục backup/PITR trước migration hoặc tạo lại project Staging rồi chạy 2 migration nền.
+
+### 17.3 Chưa kiểm thử
+- Chỉ đã kiểm cú pháp (pglast); chưa chạy guard, test, reset trên database thật.
+- Chưa xác nhận `auth.role()` trả NULL trong SQL Editor và `session_user` khi đi qua Data API.
+- Chưa xác nhận trigger nghiệp vụ Đợt 1 (`assert_active_writer`) cho postgres không JWT DELETE user_roles trong reset.
+- Ca 5 (hai phiên) phải làm tay; ca 6 là quy trình.
+- Ca 8 cần `guard_profile` cho postgres đổi is_active; chưa xác minh.

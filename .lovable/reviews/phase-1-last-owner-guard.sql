@@ -34,17 +34,30 @@ DECLARE
 BEGIN
   -- Xác định thao tác nào có thể làm mất một Owner active.
   IF TG_TABLE_NAME = 'user_roles' THEN
-    IF TG_OP = 'INSERT' THEN
-      -- Phòng thủ chiều sâu: ngoài RLS, chỉ Owner active (hoặc DB admin/bootstrap) cấp Owner.
-      IF auth.uid() IS NOT NULL AND NOT private.is_owner() THEN
-        RAISE EXCEPTION 'Chỉ Owner đang hoạt động được cấp quyền Owner'; END IF;
-      IF auth.uid() IS NULL AND auth.role() = 'service_role' THEN
-        RAISE EXCEPTION 'Backend không được cấp Owner; Owner cấp qua ứng dụng hoặc bootstrap'; END IF;
-      RETURN NEW;
+    -- Cấp Owner (INSERT, hoặc UPDATE biến dòng thành owner): chỉ Owner active qua JWT,
+    -- hoặc DB admin postgres không có JWT (quy trình bootstrap). service_role và mọi
+    -- role khác bị chặn, kể cả khi RLS bị bỏ qua (BYPASSRLS).
+    IF TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.role = 'owner' AND OLD.role <> 'owner') THEN
+      IF NEW.role = 'owner' AND NOT (
+           (auth.uid() IS NOT NULL AND private.is_owner())
+        OR (auth.uid() IS NULL AND auth.role() IS NULL
+            -- current_user luôn là postgres trong SECURITY DEFINER, nên chỉ session_user
+            -- phân biệt được: Data API/PostgREST luôn là authenticator.
+            AND session_user = 'postgres')
+      ) THEN
+        RAISE EXCEPTION 'Chỉ Owner đang hoạt động hoặc DB admin (bootstrap) được cấp quyền Owner'
+          USING ERRCODE = 'insufficient_privilege'; END IF;
+      IF TG_OP = 'INSERT' THEN RETURN NEW; END IF;
     END IF;
+    -- user_id bất biến với MỌI người gọi: chặn "chuyển" Owner bằng UPDATE user_id,
+    -- vốn né được kiểm tra cấp quyền khi hệ có >= 2 Owner. Chuyển quyền hợp lệ =
+    -- Owner active INSERT dòng mới cho người nhận, rồi DELETE dòng cũ (có audit).
+    IF TG_OP = 'UPDATE' AND NEW.user_id IS DISTINCT FROM OLD.user_id THEN
+      RAISE EXCEPTION 'Không được đổi user_id trên user_roles; hãy cấp mới rồi thu hồi'
+        USING ERRCODE = 'insufficient_privilege'; END IF;
     IF OLD.role <> 'owner' THEN
       IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW; END IF;
-    IF TG_OP = 'UPDATE' AND NEW.user_id = OLD.user_id AND NEW.role = OLD.role THEN
+    IF TG_OP = 'UPDATE' AND NEW.role = OLD.role THEN
       RETURN NEW; END IF;
     _victim := OLD.user_id;
   ELSIF TG_TABLE_NAME = 'profiles' THEN
@@ -96,7 +109,9 @@ END $$;
 COMMIT;
 
 -- ============================================================================
--- UNINSTALL (chỉ khi cần rollback Đợt 1; chạy riêng, bằng postgres)
+-- UNINSTALL (khi cần rollback Đợt 1 hoặc reset Staging; chạy riêng, bằng postgres)
+-- Không xóa audit_logs. Sau UNINSTALL, phase-1-security-rollback.sql kiểm trigger/function
+-- thừa bằng đếm so với post-snapshot nên guard BẮT BUỘC phải gỡ trước.
 -- ============================================================================
 -- BEGIN;
 -- DROP TRIGGER trg_last_owner_roles ON public.user_roles;
