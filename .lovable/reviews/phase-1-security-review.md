@@ -380,3 +380,21 @@ audit_logs không bao giờ bị xóa. Vì `BOOTSTRAP_OWNER` còn trong audit_lo
 - Chưa xác nhận trigger nghiệp vụ Đợt 1 (`assert_active_writer`) cho postgres không JWT DELETE user_roles trong reset.
 - Ca 5 (hai phiên) phải làm tay; ca 6 là quy trình.
 - Ca 8 cần `guard_profile` cho postgres đổi is_active; chưa xác minh.
+
+## 18. Quy trình triển khai Staging (chuẩn, thay cho các thứ tự rải rác ở trên)
+
+Trạng thái: **READY FOR STAGING**. Chưa READY FOR PRODUCTION: chưa có bằng chứng chạy thật.
+
+```text
+1. phase-1-security-migration.sql        (postgres, một transaction)
+2. phase-1-bootstrap-owner.sql           (một lần, tạo Owner đầu tiên)
+3. phase-1-last-owner-guard.sql
+4. phase-1-last-owner-tests.sql          (psql -f; kỳ vọng 1 PASS pre + 15 PASS ca, 0 FAIL)
+5. phase-1-service-role-privileges.sql   CHỈ Part A (READ-ONLY)
+```
+- Bước 4 phải chạy trước mọi thay đổi quyền service_role, để ca 9 kiểm đúng quyền hiện tại.
+- File test: sửa 5 biến `\set` ở đầu; biến được nạp vào GUC `brewsip.t_*`; mỗi ca là `BEGIN; DO; ROLLBACK;`, lỗi được bắt và in `PASS`/`FAIL`, nên một ca lỗi không bỏ qua ca sau. Ca 5 (hai phiên) và ca 6 (quy trình) làm tay.
+
+Công việc riêng, **chưa triển khai trong lượt này**: service-role Part B (thu hồi quyền), `phase-1-staging-archive.sql`, `phase-1-staging-reset.sql`, `phase-1-security-rollback.sql` (thứ tự khi cần: mục 17.2).
+
+Chưa kiểm thử: file test mới chỉ qua kiểm tra cú pháp SQL và PL/pgSQL; chưa chạy trên Staging.
