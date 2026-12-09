@@ -85,15 +85,23 @@ export function hasPendingInvite(userId: string | null | undefined): boolean {
   return !!userId && readFlags()[userId] === 1;
 }
 
+let captured: AuthLinkType | undefined;
+
+// Mark the one-time link as consumed only after the invite flow fully succeeds.
+// null means "captured, no active auth link"; undefined means "not captured yet".
+export function clearCapturedAuthLink() {
+  captured = null;
+  store("sessionStorage")?.removeItem(INVITE_LINK);
+}
+
 // Call only after the password update and sign-out both succeeded.
 export function clearPendingInvite(userId: string) {
   const flags = readFlags();
   delete flags[userId];
   writeFlags(flags);
-  store("sessionStorage")?.removeItem(INVITE_LINK);
+  clearCapturedAuthLink();
 }
 
-let captured: AuthLinkType | undefined;
 // Read once, at first call, before the SDK can clear the fragment.
 export function captureAuthLink(): AuthLinkType {
   if (captured !== undefined) return captured;

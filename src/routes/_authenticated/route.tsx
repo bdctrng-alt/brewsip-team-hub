@@ -10,11 +10,19 @@ import { AppShell } from "@/components/AppShell";
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async () => {
-    // Invite emails may land on the Site URL: keep the fragment for the SDK.
-    if (captureAuthLink() === "invite")
-      throw redirect({ to: "/accept-invite", hash: window.location.hash.slice(1), replace: true });
+    // Captured before the SDK consumes the fragment; bindPendingInvite preserves it
+    // after the hash is gone. A stale in-memory invite never overrides a verified user.
+    const link = captureAuthLink();
     const user = await getVerifiedUser();
-    if (!user) throw redirect({ to: "/login" });
+    if (!user) {
+      if (link === "invite")
+        throw redirect({
+          to: "/accept-invite",
+          hash: window.location.hash.slice(1),
+          replace: true,
+        });
+      throw redirect({ to: "/login" });
+    }
     bindPendingInvite(user.id);
     // An invited user who has not set a password yet never reaches the dashboard, in any tab.
     if (hasPendingInvite(user.id)) throw redirect({ to: "/accept-invite", replace: true });

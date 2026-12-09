@@ -57,6 +57,39 @@ describe("invite flag lifecycle", () => {
     m.clearPendingInvite(B);
     expect(localStorage.getItem("brewsip.invite-pending")).toBeNull();
   });
+  it("keeps a captured invite after the SDK removes the hash until completion", async () => {
+    sessionStorage.clear();
+    localStorage.clear();
+    const m = await load("/#access_token=a&refresh_token=b&type=invite");
+    expect(m.captureAuthLink()).toBe("invite");
+    window.history.replaceState(null, "", "/?from=email");
+    m.bindPendingInvite(A);
+    expect(m.captureAuthLink()).toBe("invite");
+    expect(m.hasPendingInvite(A)).toBe(true);
+  });
+  it("completion clears the captured invite and cannot reactivate it without a reload", async () => {
+    sessionStorage.clear();
+    localStorage.clear();
+    const m = await load("/?from=email#access_token=a&refresh_token=b&type=invite");
+    expect(m.captureAuthLink()).toBe("invite");
+    m.bindPendingInvite(A);
+    window.history.replaceState(null, "", "/?from=email");
+    m.clearPendingInvite(A);
+    expect(m.captureAuthLink()).toBeNull();
+    expect(m.hasPendingInvite(A)).toBe(false);
+    expect(sessionStorage.getItem("brewsip.invite-link")).toBeNull();
+    expect(window.location.search).toBe("?from=email");
+  });
+  it("clearing the captured link alone does not clear a pending invite", async () => {
+    sessionStorage.clear();
+    localStorage.clear();
+    const m = await load("/#access_token=a&refresh_token=b&type=invite");
+    m.captureAuthLink();
+    m.bindPendingInvite(A);
+    m.clearCapturedAuthLink();
+    expect(m.captureAuthLink()).toBeNull();
+    expect(m.hasPendingInvite(A)).toBe(true);
+  });
   it("a recovery link never creates an invite flag", async () => {
     sessionStorage.clear();
     localStorage.clear();

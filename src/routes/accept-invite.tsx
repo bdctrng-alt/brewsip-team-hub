@@ -67,6 +67,13 @@ function AcceptInvite() {
       }
       // Cleared only after both the password update and sign-out succeeded.
       clearPendingInvite(userId);
+      // Remove any unconsumed fragment without dropping the path or query string.
+      if (window.location.hash)
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${window.location.search}`,
+        );
       setDone(true);
     } catch {
       setError(authError());
