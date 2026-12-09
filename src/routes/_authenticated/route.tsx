@@ -1,10 +1,13 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { getVerifiedUser } from "@/lib/supabase-access";
+import { captureAuthLink, getVerifiedUser } from "@/lib/supabase-access";
 import { AppShell } from "@/components/AppShell";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async () => {
+    // Invite emails may land on the Site URL: keep the fragment for the SDK.
+    if (captureAuthLink() === "invite")
+      throw redirect({ to: "/accept-invite", hash: window.location.hash.slice(1), replace: true });
     const user = await getVerifiedUser();
     if (!user) throw redirect({ to: "/login" });
   },

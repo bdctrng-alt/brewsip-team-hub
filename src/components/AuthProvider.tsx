@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
-import { getSupabase, getVerifiedUser } from "@/lib/supabase-access";
+import { captureAuthLink, getSupabase, getVerifiedUser } from "@/lib/supabase-access";
 
 type Profile = { full_name: string | null; phone: string | null; is_active: boolean };
 type AuthState = {
@@ -11,6 +11,7 @@ type AuthState = {
   loading: boolean;
   profileError: string;
   recovery: boolean;
+  invite: boolean;
 };
 const AuthContext = createContext<AuthState | null>(null);
 
@@ -20,17 +21,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [profileError, setProfileError] = useState("");
   const [recovery, setRecovery] = useState(false);
+  const [invite, setInvite] = useState(false);
   const router = useRouter();
   const queryClient = useQueryClient();
 
   useEffect(() => {
     let alive = true;
     let revision = 0;
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
-    const recoveryLink =
-      fragment.get("type") === "recovery" &&
-      !!fragment.get("access_token") &&
-      !!fragment.get("refresh_token");
+    // Captured before the SDK loads; invite and recovery are kept separate.
+    const link = captureAuthLink();
+    const recoveryLink = link === "recovery";
+    const inviteLink = link === "invite";
     let unsubscribe = () => {};
     const verify = async () => {
       const current = ++revision;
@@ -38,6 +39,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const verifiedUser = await getVerifiedUser();
         if (alive && current === revision) {
           setUser(verifiedUser);
+          if (verifiedUser && inviteLink) {
+            setInvite(true);
+            if (window.location.pathname !== "/accept-invite")
+              void router.navigate({ to: "/accept-invite", replace: true });
+          }
           setLoading(false);
         }
       } catch {
@@ -60,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUser(null);
             setProfile(null);
             setRecovery(false);
+            setInvite(false);
             setLoading(false);
             queryClient.clear();
           }
@@ -118,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, profileError, recovery }}>
+    <AuthContext.Provider value={{ user, profile, loading, profileError, recovery, invite }}>
       {children}
     </AuthContext.Provider>
   );
