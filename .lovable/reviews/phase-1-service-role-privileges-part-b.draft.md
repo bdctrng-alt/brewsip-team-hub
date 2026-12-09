@@ -7,6 +7,7 @@
 ## 1. Rủi ro còn lại khi giữ quyền hiện tại
 - Nếu `service_role` vẫn giữ INSERT/UPDATE trên `user_store_access`, backend có thể đổi role cửa hàng và cờ `can_view_compensation` của bất kỳ ai. BYPASSRLS nên RLS không chặn; chỉ trigger (ví dụ `guard_store_permission`) có thể chặn, tùy nhánh xử lý khi không có JWT người dùng.
 - Nếu `service_role` vẫn giữ SELECT/INSERT/UPDATE trên `employee_compensation`, backend đọc và ghi được dữ liệu lương.
+- **SQL đề xuất bên dưới VẪN GIỮ** SELECT/INSERT/UPDATE của `service_role` trên `employee_compensation` (chỉ thu hồi DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN). Không có lệnh nào tự thu hồi quyền đọc/ghi lương khi backend không cần; muốn thu hồi phải thêm lệnh riêng và duyệt riêng.
 - Cần đọc và rà soát mọi Edge Function/mã backend dùng key `service_role`, xác minh từng thao tác đều kiểm tra quyền người gọi (JWT đã xác thực, role tại đúng cửa hàng). **Chưa đọc mã backend nên không được khẳng định là an toàn.** Hiện repository chưa có Edge Function nào; kết luận này phải làm lại khi có.
 
 ## 2. Tác động tới rollback Phase 1
@@ -57,8 +58,10 @@ DO $$ DECLARE t text; BEGIN
   IF has_table_privilege('service_role','public.audit_logs','INSERT,UPDATE,DELETE')
   OR has_table_privilege('service_role','public.user_roles','INSERT,UPDATE,DELETE')
   THEN RAISE EXCEPTION 'service_role còn quyền ghi audit/role'; END IF;
-  IF NOT has_table_privilege('service_role','public.employees','SELECT,INSERT,UPDATE') THEN
-    RAISE EXCEPTION 'Backend thiếu quyền cần thiết trên employees'; END IF;
+  FOREACH t IN ARRAY ARRAY['SELECT','INSERT','UPDATE'] LOOP
+    IF NOT has_table_privilege('service_role','public.employees', t) THEN
+      RAISE EXCEPTION 'Backend thiếu quyền % trên employees', t; END IF;
+  END LOOP;
 END $$;
 COMMIT;
 

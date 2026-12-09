@@ -69,9 +69,11 @@ ORDER BY 1,2;
 -- A6. Default privileges của mọi role tạo object (không chỉ postgres).
 SELECT d.defaclrole::regrole AS creator,
        coalesce(d.defaclnamespace::regnamespace::text,'global') AS schema,
-       d.defaclobjtype, x.grantee::regrole AS grantee, x.privilege_type, x.is_grantable
+       d.defaclobjtype,
+       CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END AS grantee,
+       x.privilege_type, x.is_grantable
 FROM pg_catalog.pg_default_acl d, LATERAL aclexplode(d.defaclacl) x
-WHERE x.grantee <> 0
+-- Không lọc grantee 0: quyền cấp cho PUBLIC phải hiện trong báo cáo.
 ORDER BY 1,2,3,4,5;
 
 COMMIT;

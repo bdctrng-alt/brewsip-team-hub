@@ -424,7 +424,9 @@ Không thuộc quy trình này: `phase-1-service-role-privileges-part-b.draft.md
 
 ### 19.3 Chuẩn bị 5 tài khoản thử trên Staging
 - Owner A, Owner B, Partner, Manager, Other: tài khoản Auth thật **trên Staging**, do người vận hành tạo qua lời mời; không dùng UUID giả, không dùng tài khoản Production, agent không tạo tài khoản hay dữ liệu.
-- Partner và Manager phải có dòng `user_store_access` với role tương ứng. Các dòng này phải có trong `brewsip_role_mapping` **trước khi chạy migration**, để snapshot và rollback phản ánh đúng.
+- Trước migration, `user_store_access` **chưa có cột `role`**: bảng cũ chỉ gán `(user_id, store_id)`. Partner và Manager cần một dòng gán cửa hàng ở bảng cũ; role của từng dòng được khai báo riêng trong mapping.
+- `brewsip_role_mapping` là `TEMP TABLE` do migration tạo, **không tự nhận dữ liệu** từ script hay bảng nào khác. Người vận hành chèn các dòng mapping đã duyệt vào bản Migration dành riêng cho Staging, ngay **sau** `CREATE TEMP TABLE brewsip_role_mapping` và **trước** precheck mapping.
+- **Không chạy Migration nguyên bản** khi `user_store_access` đã có dữ liệu mà chưa điền mapping: precheck sẽ dừng; không được nới precheck.
 - Mọi thay đổi mapping/quyền **sau** migration (kể cả gán quyền thử, Part B) làm dữ liệu lệch snapshot, khiến rollback dừng (fail-closed). Đó là hành vi đúng, không được nới điều kiện.
 
 ### 19.4 Lưu ý vận hành
@@ -432,6 +434,7 @@ Không thuộc quy trình này: `phase-1-service-role-privileges-part-b.draft.md
 - Giữ nguyên các cảnh báo: backup độc lập ba lớp và PITR (15.5), không expose schema `private`, Auth lifecycle (GoTrue `supabase_auth_admin`), ACL thừa trên 8 bảng hiện có (rủi ro 1), giới hạn và BYPASSRLS của service_role.
 
 ### 19.5 Chưa kiểm chứng runtime
+- Rollback default privileges phải được đối chiếu với snapshot global default ACL thực tế trên Staging; chưa kiểm chứng nên **không** khẳng định khôi phục chính xác.
 - Toàn bộ test harness, Part A và guard chưa chạy trên database thật; mới qua kiểm tra cú pháp.
 - Mã SQLSTATE thực tế của từng ca (đặc biệt 7a/7b: guard hay RLS trả `42501`; ca 3: thứ tự `trg_guard_profile` và `trg_last_owner_profiles`).
 - Ca 8: postgres không JWT đổi `is_active` có qua được `guard_profile` không; nếu không, script dừng với lỗi thật.

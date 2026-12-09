@@ -1,5 +1,6 @@
 -- BREWSIP — KIỂM THỬ LAST-OWNER GUARD TRÊN STAGING. BẢN NHÁP, KHÔNG CHẠY PRODUCTION.
 -- Cách chạy (user postgres, dùng biến kết nối Staging đang có, không tạo/gửi lại mật khẩu):
+--   set -o pipefail   # để mã thoát của pipeline phản ánh lỗi psql, không phải của tee
 --   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f phase-1-last-owner-tests.sql 2>&1 | tee last-owner.log
 --   Trước khi chạy: xác minh $SUPABASE_DB_URL trỏ tới host/ref Staging (tosgmbcoylnkkktkqtwp).
 -- THỨ TỰ: Migration -> Bootstrap -> Last-Owner Guard -> FILE NÀY -> Service-role Part A.
@@ -63,11 +64,19 @@ BEGIN
           AND t.tgfoid = 'private.guard_last_owner()'::regprocedure AND t.tgenabled = 'O') THEN
       RAISE EXCEPTION 'FAIL pre: trigger % thiếu/sai bảng/sai function/không bật', r.tg; END IF;
   END LOOP;
-  IF NOT has_table_privilege('authenticated','public.user_roles','INSERT,UPDATE,DELETE')
-     OR NOT has_table_privilege('service_role','public.user_roles','INSERT,UPDATE,DELETE')
-     OR NOT has_table_privilege('authenticated','public.user_store_access','UPDATE')
-     OR NOT has_table_privilege('authenticated','public.profiles','UPDATE') THEN
-    RAISE EXCEPTION 'FAIL pre: thiếu quyền bảng cần cho test (ca bị chặn sẽ PASS giả)'; END IF;
+  -- Kiểm riêng từng quyền: has_table_privilege với chuỗi nhiều quyền trả true khi có BẤT KỲ quyền nào.
+  -- SELECT cần cho UPDATE/DELETE có WHERE; thiếu quyền -> ca bị chặn có thể PASS giả.
+  FOR r IN SELECT * FROM (VALUES
+      ('authenticated','public.user_roles','SELECT'),('authenticated','public.user_roles','INSERT'),
+      ('authenticated','public.user_roles','UPDATE'),('authenticated','public.user_roles','DELETE'),
+      ('service_role','public.user_roles','SELECT'),('service_role','public.user_roles','INSERT'),
+      ('service_role','public.user_roles','UPDATE'),('service_role','public.user_roles','DELETE'),
+      ('authenticated','public.user_store_access','SELECT'),('authenticated','public.user_store_access','UPDATE'),
+      ('authenticated','public.profiles','SELECT'),('authenticated','public.profiles','UPDATE')
+    ) v(rl, tbl, pv) LOOP
+    IF NOT has_table_privilege(r.rl, r.tbl, r.pv) THEN
+      RAISE EXCEPTION 'FAIL pre: % thiếu quyền % trên % (ca bị chặn sẽ PASS giả)', r.rl, r.pv, r.tbl; END IF;
+  END LOOP;
   IF NOT (SELECT rolbypassrls FROM pg_catalog.pg_roles WHERE rolname='service_role') THEN
     RAISE EXCEPTION 'FAIL pre: service_role không có BYPASSRLS'; END IF;
   -- Mô phỏng JWT phải được auth.uid()/auth.role() đọc đúng.
