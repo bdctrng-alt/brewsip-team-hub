@@ -10,290 +10,90 @@ BEGIN;
 -- 1. KIỂM TRA ĐIỀU KIỆN ĐẦU VÀO VÀ TẠO SNAPSHOT TẠM
 -- ============================================================================
 
--- Không tự đoán khi một người có nhiều global role: cần mapping thủ công trước.
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM public.user_roles ur
-    JOIN public.user_store_access usa ON usa.user_id = ur.user_id
-    WHERE ur.role <> 'owner'
-    GROUP BY ur.user_id
-    HAVING count(DISTINCT ur.role) > 1
-  ) THEN
-    RAISE EXCEPTION 'Không thể tự chuyển role: có người dùng mang nhiều role toàn hệ thống. Hãy gán role cho từng cửa hàng trước.';
-  END IF;
+-- Khóa dữ liệu trong thời gian chuyển đổi; tránh thay đổi giữa snapshot/đối chiếu.
+LOCK TABLE public.stores, public.profiles, public.user_roles,
+  public.user_store_access, public.employees, public.violation_rules,
+  public.violation_records, public.audit_logs IN ACCESS EXCLUSIVE MODE;
 
-  -- Mỗi dòng quyền cửa hàng phải có đúng một global role cũ để chuyển đổi.
-  IF EXISTS (
-    SELECT 1
-    FROM public.user_store_access usa
-    WHERE NOT EXISTS (
-      SELECT 1 FROM public.user_roles ur
-      WHERE ur.user_id = usa.user_id AND ur.role <> 'owner'
-    )
-  ) THEN
-    RAISE EXCEPTION 'Có quyền cửa hàng không có role cũ để chuyển đổi. Hãy bổ sung mapping trước.';
-  END IF;
+CREATE SCHEMA private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC, anon;
+GRANT USAGE ON SCHEMA private TO authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA private REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
-  -- Không xóa một global role chưa thể gắn với ít nhất một cửa hàng.
-  IF EXISTS (
-    SELECT 1
-    FROM public.user_roles ur
-    WHERE ur.role <> 'owner'
-      AND NOT EXISTS (
-        SELECT 1 FROM public.user_store_access usa
-        WHERE usa.user_id = ur.user_id
-      )
-  ) THEN
-    RAISE EXCEPTION 'Có role toàn hệ thống chưa gắn cửa hàng. Hãy gán cửa hàng trước khi chuyển đổi.';
+-- Không được tiếp tục nếu private có trong cấu hình expose đọc được từ Postgres.
+-- Giá trị NULL KHÔNG xác nhận cấu hình dashboard; phải kiểm tra API Settings riêng.
+DO $$ BEGIN
+  IF 'private' = ANY(string_to_array(replace(
+    coalesce(current_setting('pgrst.db_schemas', true), ''), ' ', ''), ',')) THEN
+    RAISE EXCEPTION 'Schema private đang được expose qua Data API';
   END IF;
 END $$;
 
-CREATE TEMP TABLE brewsip_store_snapshot ON COMMIT DROP AS
-SELECT id, store_code, store_name, address, is_active, created_at
-FROM public.stores;
+-- Snapshot bền vững: không ON COMMIT DROP, không cấp quyền client/service_role.
+-- Không có FK để giữ bản sao kể cả khi bản ghi nguồn bị xóa sau này.
+CREATE TABLE private.phase1_store_snapshot AS TABLE public.stores;
+CREATE TABLE private.phase1_compensation_snapshot AS
+SELECT id AS employee_id, base_salary, hourly_rate FROM public.employees;
+CREATE TABLE private.phase1_roles_snapshot AS TABLE public.user_roles;
+CREATE TABLE private.phase1_access_snapshot AS TABLE public.user_store_access;
+CREATE TABLE private.phase1_function_snapshot AS
+SELECT p.oid::regprocedure::text AS signature, pg_get_functiondef(p.oid) AS definition,
+       p.proacl::text AS original_acl
+FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public' AND p.prokind = 'f';
+CREATE TABLE private.phase1_policy_snapshot AS
+SELECT * FROM pg_catalog.pg_policies WHERE schemaname = 'public';
+REVOKE ALL ON ALL TABLES IN SCHEMA private FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE TEMP TABLE brewsip_compensation_snapshot ON COMMIT DROP AS
-SELECT id AS employee_id, base_salary, hourly_rate
-FROM public.employees
-WHERE base_salary IS NOT NULL OR hourly_rate IS NOT NULL;
+-- MAPPING BẮT BUỘC: điền từng user_id + store_id từ quyết định được duyệt.
+-- Không tự suy luận từ global role. Không có dữ liệu giả hoặc gán Owner.
+CREATE TEMP TABLE brewsip_role_mapping (
+  user_id uuid NOT NULL, store_id uuid NOT NULL,
+  role public.app_role NOT NULL CHECK (role IN ('partner','manager','shift_leader','staff')),
+  can_view_compensation boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (user_id, store_id),
+  CHECK (NOT can_view_compensation OR role = 'manager')
+) ON COMMIT DROP;
+-- Điền INSERT với mapping THẬT đã được Owner xác nhận trước khi chạy.
+-- Nếu hệ thống không có role/quyền cũ, mapping rỗng là hợp lệ.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.user_store_access a LEFT JOIN brewsip_role_mapping m
+    ON m.user_id=a.user_id AND m.store_id=a.store_id WHERE m.user_id IS NULL)
+  OR EXISTS (SELECT 1 FROM brewsip_role_mapping m LEFT JOIN public.user_store_access a
+    ON m.user_id=a.user_id AND m.store_id=a.store_id WHERE a.user_id IS NULL)
+  THEN RAISE EXCEPTION 'Mapping phải khớp đầy đủ từng user_id + store_id hiện có'; END IF;
+  IF EXISTS (SELECT 1 FROM public.user_roles r WHERE r.role <> 'owner'
+    AND NOT EXISTS (SELECT 1 FROM brewsip_role_mapping m WHERE m.user_id=r.user_id))
+  THEN RAISE EXCEPTION 'Role cũ chưa có mapping cửa hàng được duyệt; không xóa role'; END IF;
+END $$;
 
--- ============================================================================
--- 2. ROLE THEO TỪNG CỬA HÀNG
--- ============================================================================
+CREATE TABLE private.phase1_mapping_snapshot AS TABLE brewsip_role_mapping;
+REVOKE ALL ON private.phase1_mapping_snapshot FROM PUBLIC, anon, authenticated, service_role;
 
 ALTER TABLE public.user_store_access
   ADD COLUMN role public.app_role,
   ADD COLUMN can_view_compensation boolean NOT NULL DEFAULT false;
-
-UPDATE public.user_store_access usa
-SET role = (
-  SELECT ur.role
-  FROM public.user_roles ur
-  WHERE ur.user_id = usa.user_id AND ur.role <> 'owner'
-  LIMIT 1
-);
-
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM public.user_store_access WHERE role IS NULL) THEN
-    RAISE EXCEPTION 'Chuyển role theo cửa hàng thất bại: còn dòng chưa có role.';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-    FROM public.user_roles ur
-    WHERE ur.role <> 'owner'
-      AND NOT EXISTS (
-        SELECT 1 FROM public.user_store_access usa
-        WHERE usa.user_id = ur.user_id AND usa.role = ur.role
-      )
-  ) THEN
-    RAISE EXCEPTION 'Chưa sao chép đầy đủ role cũ sang quyền cửa hàng; migration sẽ hoàn tác.';
-  END IF;
+UPDATE public.user_store_access a SET role=m.role, can_view_compensation=m.can_view_compensation
+FROM brewsip_role_mapping m WHERE a.user_id=m.user_id AND a.store_id=m.store_id;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.user_store_access a LEFT JOIN brewsip_role_mapping m
+    ON a.user_id=m.user_id AND a.store_id=m.store_id
+    WHERE a.role IS DISTINCT FROM m.role OR a.can_view_compensation IS DISTINCT FROM m.can_view_compensation)
+  THEN RAISE EXCEPTION 'Mapping sau sao chép không khớp'; END IF;
 END $$;
-
 ALTER TABLE public.user_store_access
   ALTER COLUMN role SET NOT NULL,
-  ADD CONSTRAINT user_store_access_role_check
-    CHECK (role IN ('partner', 'manager', 'shift_leader', 'staff'));
-
+  ADD CONSTRAINT user_store_access_role_check CHECK (role IN ('partner','manager','shift_leader','staff')),
+  ADD CONSTRAINT usa_compensation_manager_only CHECK (NOT can_view_compensation OR role='manager');
 CREATE INDEX idx_usa_store_role ON public.user_store_access(store_id, role);
-
--- Chỉ xóa role global sau khi đã xác minh chúng có bản sao theo cửa hàng.
--- Trigger audit hiện có ghi lại từng role cũ bị loại khỏi bảng này.
+-- Snapshot và mapping đã xác minh trước khi loại role global không phải Owner.
 DELETE FROM public.user_roles WHERE role <> 'owner';
-
-ALTER TABLE public.user_roles
-  ADD CONSTRAINT user_roles_owner_only CHECK (role = 'owner');
+ALTER TABLE public.user_roles ADD CONSTRAINT user_roles_owner_only CHECK (role='owner');
 
 -- ============================================================================
 -- 3. TÁCH DỮ LIỆU LƯƠNG, KHÔNG BỎ CỘT CŨ TRƯỚC KHI ĐỐI CHIẾU
 -- ============================================================================
 
-CREATE TABLE public.employee_compensation (
-  employee_id uuid PRIMARY KEY
-    REFERENCES public.employees(id) ON DELETE RESTRICT,
-  base_salary numeric(12,0) CHECK (base_salary >= 0),
-  hourly_rate numeric(12,0) CHECK (hourly_rate >= 0),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-GRANT SELECT, INSERT, UPDATE ON public.employee_compensation TO authenticated;
-GRANT ALL ON public.employee_compensation TO service_role;
-ALTER TABLE public.employee_compensation ENABLE ROW LEVEL SECURITY;
-
-INSERT INTO public.employee_compensation(employee_id, base_salary, hourly_rate)
-SELECT employee_id, base_salary, hourly_rate
-FROM brewsip_compensation_snapshot;
-
-DO $$
-BEGIN
-  IF (SELECT count(*) FROM brewsip_compensation_snapshot)
-     <> (SELECT count(*) FROM public.employee_compensation) THEN
-    RAISE EXCEPTION 'Số dòng lương sau chuyển không khớp; migration sẽ hoàn tác.';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-    FROM brewsip_compensation_snapshot source
-    LEFT JOIN public.employee_compensation target
-      ON target.employee_id = source.employee_id
-    WHERE target.employee_id IS NULL
-       OR target.base_salary IS DISTINCT FROM source.base_salary
-       OR target.hourly_rate IS DISTINCT FROM source.hourly_rate
-  ) THEN
-    RAISE EXCEPTION 'Dữ liệu lương sau chuyển không khớp; migration sẽ hoàn tác.';
-  END IF;
-END $$;
-
-ALTER TABLE public.employees
-  DROP COLUMN base_salary,
-  DROP COLUMN hourly_rate;
-
-CREATE TRIGGER trg_comp_updated
-BEFORE UPDATE ON public.employee_compensation
-FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-
--- ============================================================================
--- 4. HELPER PRIVATE: ACTIVE ACCOUNT + OWNER GLOBAL + ROLE THEO CỬA HÀNG
--- Schema private không được Supabase Data API expose. RLS vẫn cần EXECUTE cho
--- authenticated; không revoke quyền này vì sẽ làm policy lỗi.
--- ============================================================================
-
-CREATE SCHEMA private;
-REVOKE ALL ON SCHEMA private FROM PUBLIC, anon;
-GRANT USAGE ON SCHEMA private TO authenticated, service_role;
-
-CREATE FUNCTION private.is_active_user(_user_id uuid)
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM public.profiles
-    WHERE id = _user_id AND is_active = true
-  );
-$$;
-
-CREATE FUNCTION private.is_owner(_user_id uuid)
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT private.is_active_user(_user_id)
-     AND EXISTS (
-       SELECT 1 FROM public.user_roles
-       WHERE user_id = _user_id AND role = 'owner'
-     );
-$$;
-
-CREATE FUNCTION private.has_store_access(_user_id uuid, _store_id uuid)
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT private.is_owner(_user_id)
-     OR (
-       private.is_active_user(_user_id)
-       AND EXISTS (
-         SELECT 1 FROM public.user_store_access
-         WHERE user_id = _user_id AND store_id = _store_id
-       )
-     );
-$$;
-
-CREATE FUNCTION private.has_store_role(
-  _user_id uuid,
-  _store_id uuid,
-  _roles public.app_role[]
-)
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT private.is_owner(_user_id)
-     OR (
-       private.is_active_user(_user_id)
-       AND EXISTS (
-         SELECT 1 FROM public.user_store_access
-         WHERE user_id = _user_id
-           AND store_id = _store_id
-           AND role = ANY(_roles)
-       )
-     );
-$$;
-
-CREATE FUNCTION private.has_any_access(_user_id uuid)
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT private.is_owner(_user_id)
-     OR (
-       private.is_active_user(_user_id)
-       AND EXISTS (
-         SELECT 1 FROM public.user_store_access WHERE user_id = _user_id
-       )
-     );
-$$;
-
-CREATE FUNCTION private.is_own_employee(_user_id uuid, _employee_id uuid)
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT private.is_active_user(_user_id)
-     AND EXISTS (
-       SELECT 1 FROM public.employees
-       WHERE id = _employee_id AND user_id = _user_id
-     );
-$$;
-
-CREATE FUNCTION private.can_view_compensation(_user_id uuid, _employee_id uuid)
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT private.is_owner(_user_id)
-     OR (
-       private.is_active_user(_user_id)
-       AND EXISTS (
-         SELECT 1
-         FROM public.employees e
-         JOIN public.user_store_access usa ON usa.store_id = e.store_id
-         WHERE e.id = _employee_id
-           AND usa.user_id = _user_id
-           AND usa.role = 'manager'
-           AND usa.can_view_compensation = true
-       )
-     );
-$$;
-
-REVOKE ALL ON FUNCTION private.is_active_user(uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.is_owner(uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.has_store_access(uuid, uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.has_store_role(uuid, uuid, public.app_role[]) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.has_any_access(uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.is_own_employee(uuid, uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.can_view_compensation(uuid, uuid) FROM PUBLIC, anon;
-
-GRANT EXECUTE ON FUNCTION private.is_active_user(uuid) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.is_owner(uuid) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.has_store_access(uuid, uuid) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.has_store_role(uuid, uuid, public.app_role[]) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.has_any_access(uuid) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.is_own_employee(uuid, uuid) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.can_view_compensation(uuid, uuid) TO authenticated, service_role;
-
--- ============================================================================
--- 5. CẬP NHẬT TRIGGER CÓ DÙNG HELPER CŨ VÀ AUDIT CHO BẢNG LƯƠNG
--- ============================================================================
-
--- employee_compensation dùng employee_id làm khóa chính; audit phải lấy được
--- record_id từ employee_id thay vì cố cast chuỗi rỗng thành uuid.
 CREATE OR REPLACE FUNCTION public.write_audit_log()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -321,9 +121,265 @@ BEGIN
   RETURN NEW;
 END $$;
 
+
+CREATE TABLE public.employee_compensation (
+  employee_id uuid PRIMARY KEY
+    REFERENCES public.employees(id) ON DELETE RESTRICT,
+  base_salary numeric(12,0) CHECK (base_salary >= 0),
+  hourly_rate numeric(12,0) CHECK (hourly_rate >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+GRANT SELECT, INSERT, UPDATE ON public.employee_compensation TO authenticated;
+GRANT ALL ON public.employee_compensation TO service_role;
+ALTER TABLE public.employee_compensation ENABLE ROW LEVEL SECURITY;
 CREATE TRIGGER trg_audit_employee_compensation
 AFTER INSERT OR UPDATE OR DELETE ON public.employee_compensation
 FOR EACH ROW EXECUTE FUNCTION public.write_audit_log();
+
+
+
+INSERT INTO public.employee_compensation(employee_id, base_salary, hourly_rate)
+SELECT employee_id, base_salary, hourly_rate
+FROM private.phase1_compensation_snapshot;
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM private.phase1_compensation_snapshot)
+     <> (SELECT count(*) FROM public.employee_compensation) THEN
+    RAISE EXCEPTION 'Số dòng lương sau chuyển không khớp; migration sẽ hoàn tác.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM private.phase1_compensation_snapshot source
+    LEFT JOIN public.employee_compensation target
+      ON target.employee_id = source.employee_id
+    WHERE target.employee_id IS NULL
+       OR target.base_salary IS DISTINCT FROM source.base_salary
+       OR target.hourly_rate IS DISTINCT FROM source.hourly_rate
+  ) THEN
+    RAISE EXCEPTION 'Dữ liệu lương sau chuyển không khớp; migration sẽ hoàn tác.';
+  END IF;
+END $$;
+
+ALTER TABLE public.employees
+  DROP COLUMN base_salary,
+  DROP COLUMN hourly_rate;
+
+CREATE TRIGGER trg_comp_updated
+BEFORE UPDATE ON public.employee_compensation
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================================
+-- 4. HELPER PRIVATE: ACTIVE ACCOUNT + OWNER GLOBAL + ROLE THEO CỬA HÀNG
+-- Schema private PHẢI được xác minh không expose trong API Settings trước khi chạy. RLS vẫn cần EXECUTE cho
+-- authenticated; không revoke quyền này vì sẽ làm policy lỗi.
+-- ============================================================================
+
+CREATE FUNCTION private.is_active_user()
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND is_active = true
+  );
+$$;
+
+CREATE FUNCTION private.is_owner()
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT private.is_active_user()
+     AND EXISTS (
+       SELECT 1 FROM public.user_roles
+       WHERE user_id = auth.uid() AND role = 'owner'
+     );
+$$;
+
+CREATE FUNCTION private.has_store_access(_store_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT private.is_owner()
+     OR (
+       private.is_active_user()
+       AND EXISTS (
+         SELECT 1 FROM public.user_store_access
+         WHERE user_id = auth.uid() AND store_id = _store_id
+       )
+     );
+$$;
+
+CREATE FUNCTION private.has_store_role(
+  _store_id uuid,
+  _roles public.app_role[]
+)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT private.is_owner()
+     OR (
+       private.is_active_user()
+       AND EXISTS (
+         SELECT 1 FROM public.user_store_access
+         WHERE user_id = auth.uid()
+           AND store_id = _store_id
+           AND role = ANY(_roles)
+       )
+     );
+$$;
+
+CREATE FUNCTION private.has_any_access()
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT private.is_owner()
+     OR (
+       private.is_active_user()
+       AND EXISTS (
+         SELECT 1 FROM public.user_store_access WHERE user_id = auth.uid()
+       )
+     );
+$$;
+
+CREATE FUNCTION private.is_own_employee(_employee_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT private.is_active_user()
+     AND EXISTS (
+       SELECT 1 FROM public.employees
+       WHERE id = _employee_id AND user_id = auth.uid()
+     );
+$$;
+
+CREATE FUNCTION private.can_view_compensation(_employee_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT private.is_owner()
+     OR (
+       private.is_active_user()
+       AND EXISTS (
+         SELECT 1
+         FROM public.employees e
+         JOIN public.user_store_access usa ON usa.store_id = e.store_id
+         WHERE e.id = _employee_id
+           AND usa.user_id = auth.uid()
+           AND usa.role = 'manager'
+           AND usa.can_view_compensation = true
+       )
+     );
+$$;
+
+REVOKE ALL ON FUNCTION private.is_active_user() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.is_owner() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.has_store_access(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.has_store_role(uuid, public.app_role[]) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.has_any_access() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.is_own_employee(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.can_view_compensation(uuid) FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION private.is_active_user() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.is_owner() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.has_store_access(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.has_store_role(uuid, public.app_role[]) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.has_any_access() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.is_own_employee(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.can_view_compensation(uuid) TO authenticated, service_role;
+
+-- ============================================================================
+-- 5. CẬP NHẬT TRIGGER CÓ DÙNG HELPER CŨ VÀ AUDIT CHO BẢNG LƯƠNG
+-- ============================================================================
+
+-- employee_compensation dùng employee_id làm khóa chính; audit phải lấy được
+-- record_id từ employee_id thay vì cố cast chuỗi rỗng thành uuid.
+-- Kiểm tra uid thật, không tin current_user bên trong SECURITY DEFINER.
+-- service_role không có uid là đường backend đặc quyền; backend phải tự xác thực
+-- và phân quyền caller trước khi dùng nó. Không coi uid NULL tự động là admin.
+CREATE FUNCTION private.assert_active_writer() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL THEN
+    IF NOT private.is_active_user() THEN RAISE EXCEPTION 'Tài khoản bị khóa'; END IF;
+  ELSIF auth.role() = 'service_role' THEN
+    RETURN;
+  ELSIF auth.role() IS NULL AND session_user IN ('postgres','supabase_admin') THEN
+    RETURN; -- migration/DB admin trực tiếp, không phải authenticated client
+  ELSE
+    RAISE EXCEPTION 'Không có người dùng hoặc backend hợp lệ';
+  END IF;
+END $$;
+REVOKE ALL ON FUNCTION private.assert_active_writer() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.assert_active_writer() TO service_role;
+
+CREATE FUNCTION private.guard_business_write() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM private.assert_active_writer();
+  IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION private.guard_business_write() FROM PUBLIC, anon, authenticated;
+DO $$ DECLARE t text; BEGIN
+  FOREACH t IN ARRAY ARRAY['stores','profiles','user_roles','user_store_access',
+    'employees','employee_compensation','violation_rules','violation_records'] LOOP
+    EXECUTE format('CREATE TRIGGER trg_phase1_active_writer BEFORE INSERT OR UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION private.guard_business_write()',t);
+  END LOOP;
+END $$;
+
+CREATE FUNCTION private.guard_employee_identity() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM private.assert_active_writer();
+  IF auth.uid() IS NOT NULL AND NOT private.is_owner() THEN
+    IF TG_OP='INSERT' AND NEW.user_id IS NOT NULL THEN
+      RAISE EXCEPTION 'Chỉ Owner được liên kết tài khoản nhân viên';
+    ELSIF TG_OP='UPDATE' AND (NEW.user_id IS DISTINCT FROM OLD.user_id
+      OR NEW.store_id IS DISTINCT FROM OLD.store_id) THEN
+      RAISE EXCEPTION 'Chỉ Owner được đổi liên kết tài khoản hoặc cửa hàng';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION private.guard_employee_identity() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER trg_phase1_employee_identity BEFORE INSERT OR UPDATE ON public.employees
+FOR EACH ROW EXECUTE FUNCTION private.guard_employee_identity();
+
+-- RLS usa_owner_all là đường cấp/thu hồi cờ duy nhất của authenticated.
+CREATE FUNCTION private.guard_store_permission() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM private.assert_active_writer();
+  IF auth.uid() IS NOT NULL AND NOT private.is_owner() THEN
+    RAISE EXCEPTION 'Chỉ Owner được cấp hoặc thu hồi quyền cửa hàng/lương';
+  END IF;
+  IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION private.guard_store_permission() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER trg_phase1_store_permission BEFORE INSERT OR UPDATE OR DELETE ON public.user_store_access
+FOR EACH ROW EXECUTE FUNCTION private.guard_store_permission();
+
+-- Danh sách vận hành: không phone, user_id, start_date, employment_type hay lương.
+CREATE FUNCTION public.list_store_employees(_store_id uuid)
+RETURNS TABLE (id uuid, employee_code text, full_name text, "position" text,
+              status public.employee_status, store_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT e.id, e.employee_code, e.full_name, e.position, e.status, e.store_id
+  FROM public.employees e WHERE e.store_id=_store_id
+    AND private.has_store_role(_store_id, ARRAY['manager','shift_leader']::public.app_role[]);
+$$;
+REVOKE ALL ON FUNCTION public.list_store_employees(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.list_store_employees(uuid) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.guard_profile()
 RETURNS trigger
@@ -331,8 +387,9 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
+  PERFORM private.assert_active_writer();
   IF auth.uid() IS NOT NULL
-     AND NOT private.is_owner(auth.uid())
+     AND NOT private.is_owner()
      AND NEW.is_active IS DISTINCT FROM OLD.is_active THEN
     RAISE EXCEPTION 'Không có quyền đổi trạng thái tài khoản';
   END IF;
@@ -350,6 +407,7 @@ DECLARE
   uid uuid := auth.uid();
   is_mgr boolean;
 BEGIN
+  PERFORM private.assert_active_writer();
   IF uid IS NULL THEN
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
@@ -377,13 +435,12 @@ BEGIN
     RETURN OLD;
   END IF;
 
-  is_mgr := private.has_store_role(
-    uid, OLD.store_id, ARRAY['manager']::public.app_role[]
+  is_mgr := private.has_store_role(OLD.store_id, ARRAY['manager']::public.app_role[]
   );
 
   IF NOT is_mgr THEN
     IF OLD.status <> 'pending'
-       OR NOT private.is_own_employee(uid, OLD.employee_id) THEN
+       OR NOT private.is_own_employee(OLD.employee_id) THEN
       RAISE EXCEPTION 'Không có quyền sửa biên bản này';
     END IF;
     IF (to_jsonb(NEW) - 'employee_explanation' - 'updated_at')
@@ -394,7 +451,7 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF OLD.status = 'approved' AND NOT private.is_owner(uid) THEN
+  IF OLD.status = 'approved' AND NOT private.is_owner() THEN
     RAISE EXCEPTION 'Biên bản đã duyệt chỉ chủ thương hiệu được điều chỉnh';
   END IF;
   IF NEW.store_id <> OLD.store_id
@@ -447,138 +504,132 @@ DROP FUNCTION public.has_role(uuid, public.app_role);
 -- Stores: Owner toàn quyền; người dùng active chỉ thấy cửa hàng được gán.
 CREATE POLICY stores_select ON public.stores
 FOR SELECT TO authenticated
-USING (private.has_store_access(auth.uid(), id));
+USING (private.has_store_access(id));
 
 CREATE POLICY stores_owner_all ON public.stores
 FOR ALL TO authenticated
-USING (private.is_owner(auth.uid()))
-WITH CHECK (private.is_owner(auth.uid()));
+USING (private.is_owner())
+WITH CHECK (private.is_owner());
 
 -- Profiles: tài khoản bị khóa không đọc/sửa hồ sơ nghiệp vụ, kể cả của mình.
 CREATE POLICY profiles_select ON public.profiles
 FOR SELECT TO authenticated
 USING (
-  (id = auth.uid() AND private.is_active_user(auth.uid()))
-  OR private.is_owner(auth.uid())
+  (id = auth.uid() AND private.is_active_user())
+  OR private.is_owner()
 );
 
 CREATE POLICY profiles_update ON public.profiles
 FOR UPDATE TO authenticated
 USING (
-  (id = auth.uid() AND private.is_active_user(auth.uid()))
-  OR private.is_owner(auth.uid())
+  (id = auth.uid() AND private.is_active_user())
+  OR private.is_owner()
 )
 WITH CHECK (
-  (id = auth.uid() AND private.is_active_user(auth.uid()))
-  OR private.is_owner(auth.uid())
+  (id = auth.uid() AND private.is_active_user())
+  OR private.is_owner()
 );
 
 -- Global roles: chỉ còn Owner; không cho tự cấp quyền.
 CREATE POLICY roles_select ON public.user_roles
 FOR SELECT TO authenticated
 USING (
-  (user_id = auth.uid() AND private.is_active_user(auth.uid()))
-  OR private.is_owner(auth.uid())
+  (user_id = auth.uid() AND private.is_active_user())
+  OR private.is_owner()
 );
 
 CREATE POLICY roles_owner_all ON public.user_roles
 FOR ALL TO authenticated
-USING (private.is_owner(auth.uid()))
-WITH CHECK (private.is_owner(auth.uid()));
+USING (private.is_owner())
+WITH CHECK (private.is_owner());
 
 -- Quyền theo cửa hàng: người dùng active đọc quyền của mình; Owner quản lý.
 CREATE POLICY usa_select ON public.user_store_access
 FOR SELECT TO authenticated
 USING (
-  (user_id = auth.uid() AND private.is_active_user(auth.uid()))
-  OR private.is_owner(auth.uid())
+  (user_id = auth.uid() AND private.is_active_user())
+  OR private.is_owner()
 );
 
 CREATE POLICY usa_owner_all ON public.user_store_access
 FOR ALL TO authenticated
-USING (private.is_owner(auth.uid()))
-WITH CHECK (private.is_owner(auth.uid()));
+USING (private.is_owner())
+WITH CHECK (private.is_owner());
 
--- Employees: staff chỉ đọc hồ sơ của mình; partner/manager/shift_leader theo store.
+-- Employees: Staff đọc bản thân; Partner/Manager theo store; Shift Leader dùng RPC tối thiểu.
 CREATE POLICY emp_select ON public.employees
 FOR SELECT TO authenticated
 USING (
-  private.is_own_employee(auth.uid(), id)
-  OR private.has_store_role(
-    auth.uid(), store_id,
-    ARRAY['partner', 'manager', 'shift_leader']::public.app_role[]
+  private.is_own_employee(id)
+  OR private.has_store_role(store_id,
+    ARRAY['partner', 'manager']::public.app_role[]
   )
 );
 
 CREATE POLICY emp_insert ON public.employees
 FOR INSERT TO authenticated
 WITH CHECK (
-  private.has_store_role(
-    auth.uid(), store_id, ARRAY['manager']::public.app_role[]
+  private.has_store_role(store_id, ARRAY['manager']::public.app_role[]
   )
 );
 
 CREATE POLICY emp_update ON public.employees
 FOR UPDATE TO authenticated
 USING (
-  private.has_store_role(
-    auth.uid(), store_id, ARRAY['manager']::public.app_role[]
+  private.has_store_role(store_id, ARRAY['manager']::public.app_role[]
   )
 )
 WITH CHECK (
-  private.has_store_role(
-    auth.uid(), store_id, ARRAY['manager']::public.app_role[]
+  private.has_store_role(store_id, ARRAY['manager']::public.app_role[]
   )
 );
 
 CREATE POLICY emp_delete ON public.employees
 FOR DELETE TO authenticated
-USING (private.is_owner(auth.uid()));
+USING (private.is_owner());
 
--- Compensation: mặc định Staff không xem cả lương của chính mình.
--- Nếu Brewsip cho phép xem lương cá nhân, chỉ mở SELECT bằng
--- private.is_own_employee(auth.uid(), employee_id), không mở quyền ghi.
+-- Compensation: Owner active ghi; Manager được cấp cờ chỉ đọc đúng store.
+-- Staff, Partner, Shift Leader không có đường đọc lương (kể cả lương bản thân).
+REVOKE DELETE ON public.employee_compensation FROM authenticated;
 CREATE POLICY comp_select ON public.employee_compensation
 FOR SELECT TO authenticated
-USING (private.can_view_compensation(auth.uid(), employee_id));
+USING (private.can_view_compensation(employee_id));
 
 CREATE POLICY comp_insert ON public.employee_compensation
 FOR INSERT TO authenticated
-WITH CHECK (private.can_view_compensation(auth.uid(), employee_id));
+WITH CHECK (private.is_owner());
 
 CREATE POLICY comp_update ON public.employee_compensation
 FOR UPDATE TO authenticated
-USING (private.can_view_compensation(auth.uid(), employee_id))
-WITH CHECK (private.can_view_compensation(auth.uid(), employee_id));
+USING (private.is_owner())
+WITH CHECK (private.is_owner());
 
 -- Không có policy DELETE cho compensation; authenticated cũng không có grant DELETE.
 
 -- Violation rules: chỉ tài khoản active có Owner hoặc quyền tại một cửa hàng.
 CREATE POLICY vrules_select ON public.violation_rules
 FOR SELECT TO authenticated
-USING (private.has_any_access(auth.uid()));
+USING (private.has_any_access());
 
 CREATE POLICY vrules_owner_all ON public.violation_rules
 FOR ALL TO authenticated
-USING (private.is_owner(auth.uid()))
-WITH CHECK (private.is_owner(auth.uid()));
+USING (private.is_owner())
+WITH CHECK (private.is_owner());
 
 -- Violation records: giữ phạm vi cũ nhưng role lấy từ đúng cửa hàng.
 CREATE POLICY vrec_select ON public.violation_records
 FOR SELECT TO authenticated
 USING (
-  private.has_store_role(
-    auth.uid(), store_id,
+  private.has_store_role(store_id,
     ARRAY['partner', 'manager', 'shift_leader']::public.app_role[]
   )
-  OR private.is_own_employee(auth.uid(), employee_id)
+  OR private.is_own_employee(employee_id)
 );
 
 CREATE POLICY vrec_insert ON public.violation_records
 FOR INSERT TO authenticated
 WITH CHECK (
-  private.has_store_role(
-    auth.uid(), store_id,
+  private.has_store_role(store_id,
     ARRAY['manager', 'shift_leader']::public.app_role[]
   )
 );
@@ -586,29 +637,36 @@ WITH CHECK (
 CREATE POLICY vrec_update ON public.violation_records
 FOR UPDATE TO authenticated
 USING (
-  private.has_store_role(
-    auth.uid(), store_id, ARRAY['manager']::public.app_role[]
+  private.has_store_role(store_id, ARRAY['manager']::public.app_role[]
   )
-  OR private.is_own_employee(auth.uid(), employee_id)
+  OR private.is_own_employee(employee_id)
 )
 WITH CHECK (
-  private.has_store_role(
-    auth.uid(), store_id, ARRAY['manager']::public.app_role[]
+  private.has_store_role(store_id, ARRAY['manager']::public.app_role[]
   )
-  OR private.is_own_employee(auth.uid(), employee_id)
+  OR private.is_own_employee(employee_id)
 );
 
 CREATE POLICY vrec_delete ON public.violation_records
 FOR DELETE TO authenticated
 USING (
-  private.has_store_role(
-    auth.uid(), store_id, ARRAY['manager']::public.app_role[]
+  private.has_store_role(store_id, ARRAY['manager']::public.app_role[]
   )
 );
 
 CREATE POLICY audit_owner_select ON public.audit_logs
 FOR SELECT TO authenticated
-USING (private.is_owner(auth.uid()));
+USING (private.is_owner());
+
+CREATE OR REPLACE FUNCTION public.handle_new_user() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  INSERT INTO public.profiles(id, full_name) VALUES (NEW.id, NEW.raw_user_meta_data->>'full_name')
+  ON CONFLICT (id) DO NOTHING;
+  RETURN NEW; -- không tạo role/Owner; auth lifecycle duy nhất
+END $$;
+ALTER FUNCTION public.set_updated_at() SET search_path = '';
+REVOKE EXECUTE ON FUNCTION public.set_updated_at() FROM PUBLIC, anon, authenticated;
 
 -- Trigger function không được gọi trực tiếp từ client.
 REVOKE EXECUTE ON FUNCTION public.write_audit_log() FROM PUBLIC, anon, authenticated;
@@ -635,14 +693,14 @@ BEGIN
     RAISE EXCEPTION 'Role theo cửa hàng không hợp lệ.';
   END IF;
 
-  IF (SELECT count(*) FROM brewsip_compensation_snapshot)
+  IF (SELECT count(*) FROM private.phase1_compensation_snapshot)
      <> (SELECT count(*) FROM public.employee_compensation) THEN
     RAISE EXCEPTION 'Đối chiếu cuối: số dòng lương không khớp.';
   END IF;
 
   IF EXISTS (
     SELECT 1
-    FROM brewsip_compensation_snapshot source
+    FROM private.phase1_compensation_snapshot source
     LEFT JOIN public.employee_compensation target
       ON target.employee_id = source.employee_id
     WHERE target.employee_id IS NULL
@@ -653,13 +711,13 @@ BEGIN
   END IF;
 
   IF EXISTS (
-    (SELECT id, store_code, store_name, address, is_active, created_at FROM brewsip_store_snapshot
+    (SELECT id, store_code, store_name, address, is_active, created_at FROM private.phase1_store_snapshot
      EXCEPT
      SELECT id, store_code, store_name, address, is_active, created_at FROM public.stores)
     UNION ALL
     (SELECT id, store_code, store_name, address, is_active, created_at FROM public.stores
      EXCEPT
-     SELECT id, store_code, store_name, address, is_active, created_at FROM brewsip_store_snapshot)
+     SELECT id, store_code, store_name, address, is_active, created_at FROM private.phase1_store_snapshot)
   ) THEN
     RAISE EXCEPTION 'Dữ liệu cửa hàng đã thay đổi ngoài dự kiến; migration sẽ hoàn tác.';
   END IF;
@@ -673,11 +731,16 @@ COMMIT;
 -- 1. Owner active: đọc mọi cửa hàng và mọi employee_compensation.
 -- 2. Manager tại Thái Phiên + can_view_compensation=true: chỉ đọc lương nhân sự
 --    Thái Phiên; nếu tại Cát Linh role=staff thì không có quyền Manager tại đây.
--- 3. Manager có can_view_compensation=false, Partner, Shift Leader: 0 dòng lương.
--- 4. Staff: chỉ hồ sơ/biên bản của mình; 0 dòng lương theo chính sách mặc định.
+-- 3. Manager có cờ=true cũng không INSERT/UPDATE lương; cờ=false: 0 dòng.
+--    Partner, Shift Leader, Staff: 0 dòng lương, không INSERT/UPDATE.
+-- 4. Shift Leader không đọc trực tiếp hồ sơ đồng nghiệp; RPC chỉ trả cột vận hành.
+--    Staff chỉ hồ sơ/biên bản của mình; không xem cả lương bản thân.
 -- 5. Tài khoản is_active=false: mọi bảng nghiệp vụ trả 0 dòng và ghi bị từ chối,
 --    kể cả khi access token cũ chưa hết hạn.
--- 6. Thử RPC public.has_role/has_store_access/has_store_role: function không còn.
+-- 6. Thử RPC helper public cũ: function không còn; private không expose.
 -- 7. Kiểm tra audit_logs: insert/update compensation có record_id=employee_id,
 --    old_data/new_data đầy đủ; lịch sử audit cũ vẫn còn.
 -- 8. Kiểm tra FK employee_compensation.employee_id và RLS enabled trên mọi bảng.
+
+-- Snapshot private.phase1_* giữ nguyên sau COMMIT và sau rollback.
+-- Chỉ DB admin được đọc; không xóa trước khi đối chiếu và kết thúc thời hạn lưu.

@@ -1,3 +1,5 @@
+> **BẢN THẢO CŨ — KHÔNG ÁP DỤNG.** Nội dung dưới đây thuộc đề xuất rộng hơn trước Đợt 1 và còn quyền Manager sửa lương, rollback thiếu definition, cơ chế cấp Owner và thay đổi biên bản không nằm trong yêu cầu hiện tại. Bản Đợt 1 đang được rà soát tại `phase-1-security-migration.sql`; báo cáo mới tại `phase-1-security-review.md`, rollback riêng tại `phase-1-security-rollback.sql`. Không chạy kết hợp hai bản.
+
 # Proposed migration: Brewsip security & structure fixes
 
 ## Breaking changes
