@@ -16,6 +16,22 @@ DO $$ BEGIN
    EXCEPT SELECT user_id,role FROM public.user_roles))
  THEN RAISE EXCEPTION 'Quyền đã thay đổi sau Đợt 1; cần mapping rollback riêng được duyệt'; END IF;
 END $$;
+-- Dừng an toàn nếu archive đã tồn tại (rollback từng chạy/commit một phần thủ công);
+-- không ghi đè. Rollback là một transaction: lỗi giữa chừng hoàn tác cả archive, nên
+-- có thể chạy lại sau khi sửa nguyên nhân mà không mất dữ liệu.
+DO $$ BEGIN
+ IF to_regclass('private.phase1_rollback_compensation_archive') IS NOT NULL
+ OR to_regclass('private.phase1_rollback_roles_archive') IS NOT NULL
+ OR to_regclass('private.phase1_rollback_access_archive') IS NOT NULL
+ THEN RAISE EXCEPTION 'Archive rollback đã tồn tại; DB admin phải xem xét trước khi chạy lại'; END IF;
+ IF EXISTS (SELECT 1 FROM private.phase1_policy_snapshot WHERE schemaname<>'public' OR tablename NOT IN
+   ('stores','profiles','user_roles','user_store_access','employees','violation_rules','violation_records','audit_logs'))
+ THEN RAISE EXCEPTION 'Policy snapshot chứa bảng ngoài phạm vi Đợt 1'; END IF;
+ IF EXISTS (SELECT 1 FROM private.phase1_function_snapshot WHERE split_part(regexp_replace(signature,'^public\.',''),'(',1) NOT IN
+   ('has_role','has_store_access','has_store_role','guard_profile','guard_violation_record',
+    'handle_new_user','set_updated_at','write_audit_log'))
+ THEN RAISE EXCEPTION 'Function snapshot có hàm ngoài danh sách đã audit'; END IF;
+END $$;
 -- Archive trước mọi thay đổi, giữ sau COMMIT; không ghi đè archive có sẵn.
 CREATE TABLE private.phase1_rollback_compensation_archive AS TABLE public.employee_compensation;
 CREATE TABLE private.phase1_rollback_roles_archive AS TABLE public.user_roles;
@@ -100,7 +116,8 @@ END $$;
 DROP FUNCTION private.guard_employee_identity();
 DROP FUNCTION private.guard_store_permission();
 DROP FUNCTION private.guard_business_write();
-DROP FUNCTION private.assert_active_writer();
+DROP FUNCTION private.assert_active_writer(text,text);
+DROP FUNCTION private.is_auth_lifecycle(text,text);
 DROP FUNCTION private.can_view_compensation(uuid);
 DROP FUNCTION private.is_own_employee(uuid);
 DROP FUNCTION private.has_store_role(uuid,public.app_role[]);
@@ -108,6 +125,16 @@ DROP FUNCTION private.has_store_access(uuid);
 DROP FUNCTION private.has_any_access();
 DROP FUNCTION private.is_owner();
 DROP FUNCTION private.is_active_user();
+-- Hậu kiểm: đúng 19 policy gốc, trigger Auth vẫn gọi handle_new_user.
+DO $$ BEGIN
+ IF (SELECT count(*) FROM pg_catalog.pg_policies WHERE schemaname='public'
+     AND tablename IN ('stores','profiles','user_roles','user_store_access','employees',
+       'violation_rules','violation_records','audit_logs'))
+   <> (SELECT count(*) FROM private.phase1_policy_snapshot)
+ OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid='auth.users'::regclass
+     AND tgname='on_auth_user_created' AND tgfoid='public.handle_new_user()'::regprocedure)
+ THEN RAISE EXCEPTION 'Rollback không khôi phục đủ policy/trigger Auth'; END IF;
+END $$;
 COMMIT;
 -- Giữ private.phase1_* + archive; helper của Đợt 1 đã loại, không DROP SCHEMA.
 -- Rollback tái lập cả rủi ro lương/role cũ. Không phải phương án an toàn để dùng lâu dài.

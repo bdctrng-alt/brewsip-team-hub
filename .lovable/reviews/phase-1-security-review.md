@@ -139,3 +139,42 @@ Checklist staging, chỉ thực hiện khi được duyệt môi trường/fixtu
 Quy trình biên bản vẫn như trước: Manager có thể xóa pending/rejected; approved không xóa qua authenticated guard, Owner có thể sửa và được audit nhưng chưa bắt nhập lý do. Chưa bổ sung cancelled/cancellation_reason hoặc KPI snapshot. Service-role/DB admin vẫn đặc quyền. Store inactive chưa được khóa ghi riêng trong Đợt 1. Owner cuối cùng vẫn có thể tự khóa/xóa role; chưa có cơ chế chống mất Owner cuối cùng. Không có signup/login được bổ sung trong lượt này.
 
 **Kết luận:** đã hoàn thiện bản nháp để xem xét và chỉ ra điều kiện chặn triển khai. Chưa đủ cơ sở tuyên bố migration an toàn hoặc các quyền mới hoạt động cho đến khi kiểm thử RLS và rollback trên môi trường riêng.
+
+## 13. Rà soát bổ sung (lần 3, 09/12/2026) — vẫn REVIEW ONLY
+
+Bằng chứng đọc từ database thực tế (chỉ SELECT metadata): ACL 8 bảng, default privileges, owner/proconfig/ACL hàm, 19 policy, trigger trên auth.users, thuộc tính role.
+
+### Đã sửa trong bản nháp
+| # | Vấn đề | Hiện trạng thực tế | Sửa trong nháp |
+|---|---|---|---|
+| 1 | Quyền bảng `employee_compensation` | Default privileges của `postgres` trong `public` cấp **anon và authenticated = TRUNCATE, REFERENCES, TRIGGER, MAINTAIN** cho mọi bảng mới; bản nháp cũ chỉ GRANT thêm nên bảng lương sẽ thừa hưởng các quyền này | `REVOKE ALL` khỏi PUBLIC/anon/authenticated trước; chỉ GRANT SELECT/INSERT/UPDATE cho authenticated, ALL cho service_role; khối kiểm tra `has_table_privilege` + không có ACL cột, sai thì hủy transaction |
+| 2 | Signup bị chặn | GoTrue chạy bằng `supabase_auth_admin` (không bypass RLS), không có JWT → `auth.uid()`/`auth.role()` NULL; `assert_active_writer` cũ sẽ **raise** và làm hỏng đăng ký/mời người dùng | Helper `private.is_auth_lifecycle(table, op)`: chỉ khi uid NULL **và** `session_user='supabase_auth_admin'`, chỉ cho INSERT/DELETE profiles, DELETE user_roles/user_store_access dây chuyền và UPDATE employees chỉ gỡ `user_id` (trigger kiểm tra không đổi cột khác). Client qua Data API luôn có session_user=`authenticator`, không giả danh được. Không mở INSERT profile cho anon/authenticated |
+| 3 | handle_new_user | Một trigger `on_auth_user_created` → `handle_new_user` (chỉ tạo profile, ON CONFLICT DO NOTHING) | Preflight dừng nếu có trigger khác trên auth.users hoặc md5 thân hàm khác `d3e5d788…` đã audit; bản mới giữ nguyên hành vi, chỉ đổi `search_path=''` |
+| 4 | Policy lạ | 19 policy, tất cả PERMISSIVE `{authenticated}` | Preflight dừng nếu tập policy khác đúng 19 tên đã audit; hậu kiểm: mọi policy chỉ `{authenticated}`, bảng lương đúng 3 policy `comp_*` |
+| 5 | Đường đọc lương khác | — | Hậu kiểm dừng nếu còn cột `base_salary/hourly_rate` ngoài bảng lương hoặc hàm public nào chứa tên cột/bảng lương |
+| 6 | SECURITY DEFINER | Hàm public hiện tại owner `postgres` (bypass RLS, không superuser), `search_path=public` | Hậu kiểm mọi definer mới: owner `postgres`, `search_path=""`, anon không EXECUTE; guard nội bộ không cấp cho authenticated/service_role. `list_store_employees` thêm `auth.uid() IS NOT NULL`, bỏ EXECUTE của service_role |
+| 7 | Rollback | Snapshot policy lấy cả schema public | Snapshot giới hạn 8 bảng Đợt 1; rollback dừng nếu snapshot có bảng/hàm ngoài danh sách, nếu archive đã tồn tại; hậu kiểm số policy và trigger Auth. Một transaction → lỗi giữa chừng hoàn tác toàn bộ, chạy lại được |
+| 8 | Chạy lại migration | — | Dừng nếu `employee_compensation` đã tồn tại (CREATE SCHEMA private cũng tự lỗi) |
+
+### Chưa xử lý (báo cáo, không tự sửa)
+- **Bảng hiện có** cũng mang `anon=Dxtm`, `authenticated=arwdDxtm`. Data API không phát lệnh TRUNCATE, nhưng TRUNCATE bỏ qua RLS và trigger hàng; nên thu hồi `TRUNCATE, REFERENCES, TRIGGER` của anon/authenticated trên 8 bảng và sửa default privileges ở một đợt riêng.
+- **Owner cuối cùng:** chưa có chặn. Owner có thể tự `is_active=false` hoặc xóa dòng role owner của mình (policy `roles_owner_all`), làm hệ thống không còn ai quản trị. Đề xuất đợt sau: trigger trên `user_roles`/`profiles` từ chối thao tác nếu sau đó không còn Owner active nào.
+- **Phục hồi Owner bằng DB admin** (SQL Editor, chạy với quyền postgres; uid NULL, session_user không phải authenticator nên trigger cho phép, audit ghi actor NULL — cần ghi log thủ công người thực hiện):
+  ```sql
+  BEGIN;
+  UPDATE public.profiles SET is_active = true WHERE id = '<uuid owner>';
+  INSERT INTO public.user_roles(user_id, role) VALUES ('<uuid owner>','owner')
+  ON CONFLICT (user_id, role) DO NOTHING;
+  COMMIT;
+  ```
+  Lấy uuid từ trang Users của Supabase Auth; không tạo tài khoản mới.
+- `assert_active_writer` chấp nhận `session_user IN ('postgres','supabase_admin')`: dashboard SQL Editor và migration là đường admin có chủ đích.
+- Chưa xác nhận schema `private` không nằm trong Exposed schemas (giá trị `pgrst.db_schemas` đọc được là NULL).
+- Chưa xác nhận thực tế `session_user` của GoTrue trên project này: thiết kế dựa trên cấu hình Supabase chuẩn. Phải thử signup + xóa user trên staging; nếu khác, migration sẽ làm signup lỗi.
+
+### Kiểm tra đã chạy
+Parser PostgreSQL: migration 132 câu lệnh, rollback 40 câu lệnh, thân hàm LANGUAGE sql đều hợp lệ. Thân PL/pgSQL và phụ thuộc object **chưa** kiểm chứng bằng database thật. Không chạy SQL ghi, không tạo tài khoản/dữ liệu.
+
+Checklist staging bổ sung: signup email + mời user tạo profile; xóa user dây chuyền profile/role/access và gỡ `employees.user_id`; authenticated gọi trực tiếp `private.is_auth_lifecycle`/`assert_active_writer` bị từ chối; `list_store_employees` với anon, không uid, inactive, store khác đều rỗng/từ chối; authenticated DELETE/TRUNCATE bảng lương bị từ chối; chạy rollback hai lần (lần 2 phải dừng ở kiểm tra archive).
+
+**Kết luận không đổi:** chưa đủ cơ sở tuyên bố RLS hoặc rollback an toàn cho đến khi kiểm thử staging.

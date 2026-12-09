@@ -29,6 +29,48 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- PREFLIGHT POLICY: chỉ chạy khi tập policy khớp đúng 19 policy đã audit.
+-- Policy lạ (permissive) có thể cấp quyền rộng hơn policy mới, nên dừng thay vì bỏ sót.
+DO $$ BEGIN
+  IF EXISTS (
+    (SELECT tablename||'.'||policyname FROM pg_catalog.pg_policies
+      WHERE schemaname='public' AND tablename IN ('stores','profiles','user_roles','user_store_access','employees','violation_rules','violation_records','audit_logs','employee_compensation')
+     EXCEPT SELECT unnest(ARRAY['stores.stores_select','stores.stores_owner_all',
+      'profiles.profiles_select','profiles.profiles_update','user_roles.roles_select',
+      'user_roles.roles_owner_all','user_store_access.usa_select','user_store_access.usa_owner_all',
+      'employees.emp_select','employees.emp_insert','employees.emp_update','employees.emp_delete',
+      'violation_rules.vrules_select','violation_rules.vrules_owner_all',
+      'violation_records.vrec_select','violation_records.vrec_insert','violation_records.vrec_update',
+      'violation_records.vrec_delete','audit_logs.audit_owner_select']))
+    UNION ALL
+    (SELECT unnest(ARRAY['stores.stores_select','stores.stores_owner_all',
+      'profiles.profiles_select','profiles.profiles_update','user_roles.roles_select',
+      'user_roles.roles_owner_all','user_store_access.usa_select','user_store_access.usa_owner_all',
+      'employees.emp_select','employees.emp_insert','employees.emp_update','employees.emp_delete',
+      'violation_rules.vrules_select','violation_rules.vrules_owner_all',
+      'violation_records.vrec_select','violation_records.vrec_insert','violation_records.vrec_update',
+      'violation_records.vrec_delete','audit_logs.audit_owner_select'])
+     EXCEPT SELECT tablename||'.'||policyname FROM pg_catalog.pg_policies
+      WHERE schemaname='public' AND tablename IN ('stores','profiles','user_roles','user_store_access','employees','violation_rules','violation_records','audit_logs'))
+  ) THEN RAISE EXCEPTION 'Tập policy hiện tại khác danh sách đã audit; rà soát lại trước khi chạy'; END IF;
+  IF to_regclass('public.employee_compensation') IS NOT NULL THEN
+    RAISE EXCEPTION 'employee_compensation đã tồn tại; không chạy lại Đợt 1';
+  END IF;
+END $$;
+
+-- PREFLIGHT AUTH: chỉ một trigger app trên auth.users và handle_new_user khớp bản đã audit
+-- (md5 của prosrc lấy từ database ngày 09/12/2026). Khác thì dừng, không ghi đè.
+DO $$ BEGIN
+  IF (SELECT array_agg(t.tgname::text ORDER BY t.tgname) FROM pg_catalog.pg_trigger t
+      WHERE t.tgrelid='auth.users'::regclass AND NOT t.tgisinternal) IS DISTINCT FROM ARRAY['on_auth_user_created']
+  OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid
+      WHERE t.tgrelid='auth.users'::regclass AND t.tgname='on_auth_user_created'
+        AND p.oid='public.handle_new_user()'::regprocedure)
+  OR (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='public.handle_new_user()'::regprocedure)
+      <> 'd3e5d78820104ec7b2749592ce72d8be'
+  THEN RAISE EXCEPTION 'Luồng Auth tạo profile khác bản đã audit; dừng để rà soát'; END IF;
+END $$;
+
 -- Snapshot bền vững: không ON COMMIT DROP, không cấp quyền client/service_role.
 -- Không có FK để giữ bản sao kể cả khi bản ghi nguồn bị xóa sau này.
 CREATE TABLE private.phase1_store_snapshot AS TABLE public.stores;
@@ -42,7 +84,8 @@ SELECT p.oid::regprocedure::text AS signature, pg_get_functiondef(p.oid) AS defi
 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'public' AND p.prokind = 'f';
 CREATE TABLE private.phase1_policy_snapshot AS
-SELECT * FROM pg_catalog.pg_policies WHERE schemaname = 'public';
+SELECT * FROM pg_catalog.pg_policies WHERE schemaname = 'public'
+  AND tablename IN ('stores','profiles','user_roles','user_store_access','employees','violation_rules','violation_records','audit_logs');
 REVOKE ALL ON ALL TABLES IN SCHEMA private FROM PUBLIC, anon, authenticated, service_role;
 
 -- MAPPING BẮT BUỘC: điền từng user_id + store_id từ quyết định được duyệt.
@@ -131,8 +174,22 @@ CREATE TABLE public.employee_compensation (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Default privileges thực tế của postgres trong public cấp anon/authenticated = Dxtm
+-- (TRUNCATE, REFERENCES, TRIGGER, MAINTAIN) cho bảng mới: phải REVOKE ALL trước.
+REVOKE ALL PRIVILEGES ON public.employee_compensation FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.employee_compensation TO authenticated;
 GRANT ALL ON public.employee_compensation TO service_role;
+DO $$ BEGIN
+  IF has_table_privilege('anon','public.employee_compensation',
+       'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+  OR has_table_privilege('authenticated','public.employee_compensation','DELETE,TRUNCATE,REFERENCES,TRIGGER')
+  OR NOT has_table_privilege('authenticated','public.employee_compensation','SELECT')
+  OR NOT has_table_privilege('authenticated','public.employee_compensation','INSERT')
+  OR NOT has_table_privilege('authenticated','public.employee_compensation','UPDATE')
+  OR EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid='public.employee_compensation'::regclass
+      AND a.attnum>0 AND a.attacl IS NOT NULL)
+  THEN RAISE EXCEPTION 'ACL employee_compensation không đúng thiết kế'; END IF;
+END $$;
 ALTER TABLE public.employee_compensation ENABLE ROW LEVEL SECURITY;
 CREATE TRIGGER trg_audit_employee_compensation
 AFTER INSERT OR UPDATE OR DELETE ON public.employee_compensation
@@ -307,10 +364,25 @@ GRANT EXECUTE ON FUNCTION private.can_view_compensation(uuid) TO authenticated, 
 -- Kiểm tra uid thật, không tin current_user bên trong SECURITY DEFINER.
 -- service_role không có uid là đường backend đặc quyền; backend phải tự xác thực
 -- và phân quyền caller trước khi dùng nó. Không coi uid NULL tự động là admin.
-CREATE FUNCTION private.assert_active_writer() RETURNS void
+-- Đường Auth backend riêng: GoTrue kết nối bằng session_user supabase_auth_admin,
+-- không có JWT nên auth.uid()/auth.role() NULL. Client qua Data API luôn có
+-- session_user=authenticator và không đổi được session_user, nên không giả danh được.
+-- Chỉ cho đúng thao tác vòng đời tài khoản: tạo profile, xóa dây chuyền khi xóa user.
+CREATE FUNCTION private.is_auth_lifecycle(_table text, _op text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT auth.uid() IS NULL AND session_user = 'supabase_auth_admin'
+    AND ((_table='profiles' AND _op IN ('INSERT','DELETE'))
+      OR (_table IN ('user_roles','user_store_access') AND _op='DELETE')
+      OR (_table='employees' AND _op='UPDATE')); -- FK ON DELETE SET NULL user_id
+$$;
+REVOKE ALL ON FUNCTION private.is_auth_lifecycle(text,text) FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION private.assert_active_writer(_table text DEFAULT NULL, _op text DEFAULT NULL) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  IF auth.uid() IS NOT NULL THEN
+  IF private.is_auth_lifecycle(_table, _op) THEN
+    RETURN;
+  ELSIF auth.uid() IS NOT NULL THEN
     IF NOT private.is_active_user() THEN RAISE EXCEPTION 'Tài khoản bị khóa'; END IF;
   ELSIF auth.role() = 'service_role' THEN
     RETURN;
@@ -320,13 +392,12 @@ BEGIN
     RAISE EXCEPTION 'Không có người dùng hoặc backend hợp lệ';
   END IF;
 END $$;
-REVOKE ALL ON FUNCTION private.assert_active_writer() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION private.assert_active_writer() TO service_role;
+REVOKE ALL ON FUNCTION private.assert_active_writer(text,text) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE FUNCTION private.guard_business_write() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  PERFORM private.assert_active_writer();
+  PERFORM private.assert_active_writer(TG_TABLE_NAME, TG_OP);
   IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION private.guard_business_write() FROM PUBLIC, anon, authenticated;
@@ -340,7 +411,14 @@ END $$;
 CREATE FUNCTION private.guard_employee_identity() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  PERFORM private.assert_active_writer();
+  IF private.is_auth_lifecycle('employees', TG_OP) THEN
+    IF NEW.user_id IS NOT NULL
+       OR (to_jsonb(NEW) - 'user_id' - 'updated_at') <> (to_jsonb(OLD) - 'user_id' - 'updated_at') THEN
+      RAISE EXCEPTION 'Auth backend chỉ được gỡ liên kết login khi xóa tài khoản';
+    END IF;
+    RETURN NEW;
+  END IF;
+  PERFORM private.assert_active_writer(TG_TABLE_NAME, TG_OP);
   IF auth.uid() IS NOT NULL AND NOT private.is_owner() THEN
     IF TG_OP='INSERT' AND NEW.user_id IS NOT NULL THEN
       RAISE EXCEPTION 'Chỉ Owner được liên kết tài khoản nhân viên';
@@ -359,7 +437,7 @@ FOR EACH ROW EXECUTE FUNCTION private.guard_employee_identity();
 CREATE FUNCTION private.guard_store_permission() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  PERFORM private.assert_active_writer();
+  PERFORM private.assert_active_writer(TG_TABLE_NAME, TG_OP);
   IF auth.uid() IS NOT NULL AND NOT private.is_owner() THEN
     RAISE EXCEPTION 'Chỉ Owner được cấp hoặc thu hồi quyền cửa hàng/lương';
   END IF;
@@ -376,9 +454,10 @@ RETURNS TABLE (id uuid, employee_code text, full_name text, "position" text,
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT e.id, e.employee_code, e.full_name, e.position, e.status, e.store_id
   FROM public.employees e WHERE e.store_id=_store_id
+    AND auth.uid() IS NOT NULL
     AND private.has_store_role(_store_id, ARRAY['manager','shift_leader']::public.app_role[]);
 $$;
-REVOKE ALL ON FUNCTION public.list_store_employees(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.list_store_employees(uuid) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.list_store_employees(uuid) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.guard_profile()
@@ -387,7 +466,7 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  PERFORM private.assert_active_writer();
+  PERFORM private.assert_active_writer(TG_TABLE_NAME, TG_OP);
   IF auth.uid() IS NOT NULL
      AND NOT private.is_owner()
      AND NEW.is_active IS DISTINCT FROM OLD.is_active THEN
@@ -407,7 +486,7 @@ DECLARE
   uid uuid := auth.uid();
   is_mgr boolean;
 BEGIN
-  PERFORM private.assert_active_writer();
+  PERFORM private.assert_active_writer(TG_TABLE_NAME, TG_OP);
   IF uid IS NULL THEN
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
@@ -590,7 +669,6 @@ USING (private.is_owner());
 
 -- Compensation: Owner active ghi; Manager được cấp cờ chỉ đọc đúng store.
 -- Staff, Partner, Shift Leader không có đường đọc lương (kể cả lương bản thân).
-REVOKE DELETE ON public.employee_compensation FROM authenticated;
 CREATE POLICY comp_select ON public.employee_compensation
 FOR SELECT TO authenticated
 USING (private.can_view_compensation(employee_id));
@@ -721,6 +799,34 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Dữ liệu cửa hàng đã thay đổi ngoài dự kiến; migration sẽ hoàn tác.';
   END IF;
+END $$;
+
+-- Hậu kiểm policy, cột lương và SECURITY DEFINER.
+DO $$ DECLARE bad text; BEGIN
+  SELECT string_agg(tablename||'.'||policyname, ', ') INTO bad FROM pg_catalog.pg_policies
+  WHERE schemaname='public' AND tablename IN ('stores','profiles','user_roles','user_store_access','employees','violation_rules','violation_records','audit_logs','employee_compensation')
+    AND (roles <> ARRAY['authenticated']::name[] OR permissive <> 'PERMISSIVE'
+      OR (tablename='employee_compensation' AND policyname NOT IN ('comp_select','comp_insert','comp_update')));
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'Policy ngoài thiết kế: %', bad; END IF;
+  IF (SELECT count(*) FROM pg_catalog.pg_policies WHERE schemaname='public'
+      AND tablename='employee_compensation') <> 3 THEN
+    RAISE EXCEPTION 'employee_compensation phải có đúng 3 policy comp_*'; END IF;
+  -- Không còn đường đọc lương nào khác: không cột/view/function public chứa tên cột lương.
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+      AND column_name IN ('base_salary','hourly_rate') AND table_name <> 'employee_compensation')
+  OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.pronamespace='public'::regnamespace
+      AND p.prosrc ~ '(base_salary|hourly_rate|employee_compensation)')
+  THEN RAISE EXCEPTION 'Còn đường truy cập lương ngoài employee_compensation'; END IF;
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO bad FROM pg_catalog.pg_proc p
+  WHERE p.prosecdef AND (p.pronamespace='private'::regnamespace
+     OR p.oid='public.list_store_employees(uuid)'::regprocedure)
+    AND (pg_catalog.pg_get_userbyid(p.proowner) <> 'postgres'
+      OR p.proconfig IS DISTINCT FROM ARRAY['search_path=""']
+      OR has_function_privilege('anon', p.oid, 'EXECUTE'));
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'SECURITY DEFINER sai owner/search_path/ACL: %', bad; END IF;
+  IF has_function_privilege('authenticated','private.assert_active_writer(text,text)','EXECUTE')
+  OR has_function_privilege('authenticated','private.is_auth_lifecycle(text,text)','EXECUTE')
+  THEN RAISE EXCEPTION 'Client không được gọi guard nội bộ'; END IF;
 END $$;
 
 COMMIT;
