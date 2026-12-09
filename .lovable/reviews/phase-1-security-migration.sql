@@ -19,7 +19,40 @@ LOCK TABLE public.stores, public.profiles, public.user_roles,
 CREATE SCHEMA private;
 REVOKE ALL ON SCHEMA private FROM PUBLIC, anon;
 GRANT USAGE ON SCHEMA private TO authenticated, service_role;
-ALTER DEFAULT PRIVILEGES IN SCHEMA private REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+-- ---------------------------------------------------------------------------
+-- DEFAULT PRIVILEGES (PostgreSQL ALTER DEFAULT PRIVILEGES):
+-- * Chỉ áp dụng cho object do ROLE được nêu tạo ra. Migration bắt buộc chạy bằng
+--   postgres; postgres KHÔNG phải thành viên supabase_admin nên không được phép
+--   ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin -> không đưa lệnh đó vào đây.
+--   Quy tắc vận hành thay thế: không tạo object nghiệp vụ bằng supabase_admin;
+--   hậu kiểm owner của mọi object Đợt 1 phải là postgres.
+-- * Quyền EXECUTE của PUBLIC trên function là mặc định GLOBAL (built-in). Lệnh
+--   per-schema (IN SCHEMA) chỉ thêm/bớt mục riêng của schema, không thu hồi được
+--   quyền global -> lệnh cũ "IN SCHEMA private REVOKE EXECUTE ... FROM PUBLIC"
+--   không có tác dụng và đã được thay bằng lệnh global bên dưới.
+-- * Mục per-schema public của postgres đang cấp anon/authenticated Dxtm cho TABLES.
+-- ---------------------------------------------------------------------------
+DO $$ BEGIN
+  IF session_user <> 'postgres' OR current_user <> 'postgres' THEN
+    RAISE EXCEPTION 'Migration phải chạy bằng postgres (session_user=%, current_user=%)',
+      session_user, current_user;
+  END IF;
+END $$;
+CREATE TABLE private.phase1_default_acl_snapshot AS
+SELECT d.defaclnamespace AS namespace_oid,
+       CASE WHEN d.defaclnamespace=0 THEN '' ELSE d.defaclnamespace::regnamespace::text END AS schema_name,
+       d.defaclobjtype::text AS objtype, d.defaclacl::text AS acl
+FROM pg_catalog.pg_default_acl d WHERE d.defaclrole='postgres'::regrole;
+REVOKE ALL ON private.phase1_default_acl_snapshot FROM PUBLIC, anon, authenticated, service_role;
+
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA private REVOKE ALL ON TABLES FROM PUBLIC, anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA private REVOKE ALL ON SEQUENCES FROM PUBLIC, anon, authenticated, service_role;
+-- Hệ quả: bảng/sequence/function mới do postgres tạo sau Đợt 1 KHÔNG tự có quyền
+-- cho client; mỗi migration sau phải GRANT tường minh đúng quyền cần thiết.
 
 -- Không được tiếp tục nếu private có trong cấu hình expose đọc được từ Postgres.
 -- Giá trị NULL KHÔNG xác nhận cấu hình dashboard; phải kiểm tra API Settings riêng.
@@ -547,22 +580,31 @@ AS $$
      );
 $$;
 
-REVOKE ALL ON FUNCTION private.is_active_user() FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.is_owner() FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.has_store_access(uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.has_store_role(uuid, public.app_role[]) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.has_any_access() FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.is_own_employee(uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION private.can_view_compensation(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.is_active_user() FROM PUBLIC, anon, service_role;
+REVOKE ALL ON FUNCTION private.is_owner() FROM PUBLIC, anon, service_role;
+REVOKE ALL ON FUNCTION private.has_store_access(uuid) FROM PUBLIC, anon, service_role;
+REVOKE ALL ON FUNCTION private.has_store_role(uuid, public.app_role[]) FROM PUBLIC, anon, service_role;
+REVOKE ALL ON FUNCTION private.has_any_access() FROM PUBLIC, anon, service_role;
+REVOKE ALL ON FUNCTION private.is_own_employee(uuid) FROM PUBLIC, anon, service_role;
+REVOKE ALL ON FUNCTION private.can_view_compensation(uuid) FROM PUBLIC, anon, service_role;
 
-GRANT EXECUTE ON FUNCTION private.is_active_user() TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.is_owner() TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.has_store_access(uuid) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.has_store_role(uuid, public.app_role[]) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.has_any_access() TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.is_own_employee(uuid) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.can_view_compensation(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.is_active_user() TO authenticated;
+GRANT EXECUTE ON FUNCTION private.is_owner() TO authenticated;
+GRANT EXECUTE ON FUNCTION private.has_store_access(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.has_store_role(uuid, public.app_role[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.has_any_access() TO authenticated;
+GRANT EXECUTE ON FUNCTION private.is_own_employee(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.can_view_compensation(uuid) TO authenticated;
 
+-- Phân loại function Đợt 1:
+--  (1) RLS helper — 7 hàm trên: EXECUTE chỉ authenticated (policy cần gọi được).
+--  (2) Guard nội bộ (is_auth_lifecycle, assert_active_writer, guard_* trigger):
+--      không cấp EXECUTE cho bất kỳ client role nào.
+--  (3) RPC nghiệp vụ: public.list_store_employees — EXECUTE chỉ authenticated,
+--      tự kiểm tra auth.uid() + role tại đúng cửa hàng; không nhận user_id.
+--  (4) RPC quản trị: KHÔNG có trong Đợt 1.
+--  (5) Bootstrap Owner: KHÔNG là function; là script riêng
+--      phase-1-bootstrap-owner.sql chỉ chạy bằng postgres.
 -- ============================================================================
 -- 5. CẬP NHẬT TRIGGER CÓ DÙNG HELPER CŨ VÀ AUDIT CHO BẢNG LƯƠNG
 -- ============================================================================
@@ -1122,6 +1164,79 @@ DO $$ DECLARE bad text; BEGIN
   OR has_function_privilege('authenticated','private.is_auth_lifecycle(text,text)','EXECUTE')
   THEN RAISE EXCEPTION 'Client không được gọi guard nội bộ'; END IF;
 END $$;
+
+
+-- ============================================================================
+-- HẬU KIỂM DEFAULT PRIVILEGES, ACL FUNCTION VÀ OBJECT MỚI TẠO THỰC TẾ
+-- ============================================================================
+DO $$ DECLARE bad text; BEGIN
+  -- Mục default của postgres không còn cấp quyền cho PUBLIC/anon/authenticated
+  -- trong public/private, và có mục global functions không chứa PUBLIC.
+  SELECT string_agg(coalesce(d.defaclnamespace::regnamespace::text,'global')||':'||d.defaclobjtype||':'||d.defaclacl::text,'; ')
+  INTO bad FROM pg_catalog.pg_default_acl d, LATERAL pg_catalog.aclexplode(d.defaclacl) a
+  WHERE d.defaclrole='postgres'::regrole
+    AND (d.defaclnamespace=0 OR d.defaclnamespace IN ('public'::regnamespace,'private'::regnamespace))
+    AND d.defaclobjtype IN ('r','S','f')
+    AND (a.grantee=0 OR a.grantee IN ('anon'::regrole,'authenticated'::regrole)
+      OR (d.defaclnamespace='private'::regnamespace AND a.grantee='service_role'::regrole AND d.defaclobjtype IN ('r','S')));
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'Default privileges còn cấp quyền: %', bad; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_default_acl WHERE defaclrole='postgres'::regrole
+      AND defaclnamespace=0 AND defaclobjtype='f') THEN
+    RAISE EXCEPTION 'Thiếu mục global thu hồi EXECUTE của PUBLIC trên function'; END IF;
+
+  -- Mọi function private: không ACL mặc định (NULL = PUBLIC EXECUTE), không PUBLIC/anon/service_role.
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO bad FROM pg_catalog.pg_proc p
+  WHERE p.pronamespace='private'::regnamespace AND (p.proacl IS NULL
+    OR EXISTS (SELECT 1 FROM pg_catalog.aclexplode(p.proacl) a
+      WHERE a.grantee=0 OR a.grantee IN ('anon'::regrole,'service_role'::regrole)));
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'Function private còn quyền PUBLIC/anon/service_role: %', bad; END IF;
+  -- RLS helper bắt buộc vẫn gọi được bởi authenticated (tránh policy lỗi).
+  SELECT string_agg(f, ', ') INTO bad FROM unnest(ARRAY[
+    'private.is_active_user()','private.is_owner()','private.has_store_access(uuid)',
+    'private.has_store_role(uuid,public.app_role[])','private.has_any_access()',
+    'private.is_own_employee(uuid)','private.can_view_compensation(uuid)',
+    'public.list_store_employees(uuid)']) f
+  WHERE NOT has_function_privilege('authenticated', f::regprocedure, 'EXECUTE');
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'authenticated thiếu EXECUTE cần cho RLS/RPC: %', bad; END IF;
+  -- Guard nội bộ: authenticated không gọi được, kể cả qua PUBLIC.
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO bad FROM pg_catalog.pg_proc p
+  WHERE p.pronamespace='private'::regnamespace
+    AND p.proname IN ('is_auth_lifecycle','assert_active_writer','guard_business_write',
+      'guard_employee_identity','guard_store_permission')
+    AND has_function_privilege('authenticated', p.oid, 'EXECUTE');
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'Client gọi được guard nội bộ: %', bad; END IF;
+  -- Owner mọi function/bảng Đợt 1 là postgres (default privileges chỉ kiểm soát được postgres).
+  SELECT string_agg(c.oid::regclass::text, ', ') INTO bad FROM pg_catalog.pg_class c
+  WHERE c.relnamespace IN ('public'::regnamespace,'private'::regnamespace)
+    AND c.relkind IN ('r','v','m','S','p') AND pg_catalog.pg_get_userbyid(c.relowner) <> 'postgres';
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'Object không thuộc postgres: %', bad; END IF;
+END $$;
+
+-- Probe: tạo object thật trong transaction, kiểm ACL thực tế, rồi xóa.
+CREATE TABLE public.phase1_acl_probe (id int);
+CREATE SEQUENCE public.phase1_acl_probe_seq;
+CREATE FUNCTION public.phase1_acl_probe_fn() RETURNS int LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION private.phase1_acl_probe_fn() RETURNS int LANGUAGE sql AS 'SELECT 1';
+DO $$ DECLARE r text; BEGIN
+  FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+    IF has_table_privilege(r,'public.phase1_acl_probe','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+    OR has_sequence_privilege(r,'public.phase1_acl_probe_seq','USAGE,SELECT,UPDATE')
+    OR has_function_privilege(r,'public.phase1_acl_probe_fn()','EXECUTE')
+    OR has_function_privilege(r,'private.phase1_acl_probe_fn()','EXECUTE')
+    THEN RAISE EXCEPTION 'Object mới tạo vẫn tự nhận quyền cho %', r; END IF;
+  END LOOP;
+  IF current_setting('server_version_num')::int >= 170000 THEN
+    EXECUTE $q$SELECT has_table_privilege('anon','public.phase1_acl_probe','MAINTAIN')
+      OR has_table_privilege('authenticated','public.phase1_acl_probe','MAINTAIN')$q$ INTO STRICT r;
+    IF r::boolean THEN RAISE EXCEPTION 'Bảng mới còn MAINTAIN cho client'; END IF;
+  END IF;
+  IF has_function_privilege('service_role','private.phase1_acl_probe_fn()','EXECUTE') THEN
+    RAISE EXCEPTION 'Function private mới vẫn cho service_role qua PUBLIC'; END IF;
+END $$;
+DROP FUNCTION private.phase1_acl_probe_fn();
+DROP FUNCTION public.phase1_acl_probe_fn();
+DROP SEQUENCE public.phase1_acl_probe_seq;
+DROP TABLE public.phase1_acl_probe;
 
 COMMIT;
 

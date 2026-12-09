@@ -278,3 +278,62 @@ Chỉ thực hiện sau khi người phụ trách duyệt môi trường staging
 **Enum nghỉ việc:** migration lịch sử định nghĩa `CREATE TYPE public.employee_status AS ENUM ('active','inactive','resigned')`; metadata DB đã audit cũng liệt kê `resigned`. Giữ thiết kế; migration vẫn kiểm `pg_enum` và dừng nếu thiếu (không tự thêm giá trị).
 
 **Chưa thể xác minh tĩnh:** chuỗi `pg_get_triggerdef` thực tế (thứ tự `INSERT OR DELETE OR UPDATE`, cách in tên schema) được suy ra từ quy tắc PostgreSQL, chưa đọc từ DB; nếu khác, preflight dừng fail-closed — DB admin phải đối chiếu bằng truy vấn read-only trên staging rồi mới chỉnh baseline có duyệt.
+
+---
+
+# 15. Bổ sung theo yêu cầu hoàn thiện bộ tài liệu (chưa chạy SQL)
+
+Bộ file: `phase-1-security-migration.sql`, `phase-1-security-rollback.sql`, `phase-1-staging-archive.sql` (mới), `phase-1-bootstrap-owner.sql` (mới), file này. Kiểm tra tĩnh bằng pglast (cú pháp SQL + PL/pgSQL của mọi khối DO). Kiểm tra tĩnh **không** chứng minh migration an toàn.
+
+## 15.1 Default privileges
+- Đã bỏ lệnh cũ `ALTER DEFAULT PRIVILEGES IN SCHEMA private REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`: theo tài liệu PostgreSQL, mục per-schema không thu hồi được quyền global, nên lệnh này không có tác dụng.
+- Không dùng `FOR ROLE supabase_admin`: postgres không phải thành viên role này nên PostgreSQL từ chối. Thay vào đó migration bắt buộc `session_user = current_user = postgres` và hậu kiểm mọi bảng/sequence/view trong `public`/`private` thuộc postgres.
+- Thêm (role postgres): global `REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`; trong `public` thu hồi TABLES/SEQUENCES/FUNCTIONS khỏi anon, authenticated (bỏ `Dxtm` thực tế); trong `private` thu hồi TABLES/SEQUENCES khỏi PUBLIC, anon, authenticated, service_role.
+- Snapshot `private.phase1_default_acl_snapshot` lấy trước khi đổi; rollback khôi phục và so khớp hai chiều.
+- Hậu kiểm: đọc `pg_default_acl`, rồi tạo object thử thật (bảng, sequence, function trong public và private), kiểm quyền anon/authenticated (kể cả MAINTAIN trên PG17) và service_role trên function private, sau đó xóa object thử.
+- Hệ quả: các migration sau phải GRANT tường minh cho từng bảng/function mới.
+
+## 15.2 Phân loại function và EXECUTE
+| Nhóm | Function | EXECUTE |
+|---|---|---|
+| RLS helper | 7 hàm `private.is_active_user/is_owner/has_store_access/has_store_role/has_any_access/is_own_employee/can_view_compensation` | chỉ authenticated (đã bỏ service_role vì role này bỏ qua RLS) |
+| Guard nội bộ | `is_auth_lifecycle`, `assert_active_writer`, `guard_*` | không client nào |
+| RPC nghiệp vụ | `public.list_store_employees(uuid)` | chỉ authenticated; dùng `auth.uid()`, không nhận user_id |
+| RPC quản trị | không có | — |
+| Bootstrap | script, không phải function | chỉ postgres |
+
+Hậu kiểm: function private không được có ACL NULL (NULL nghĩa là PUBLIC được EXECUTE) và không cấp cho PUBLIC/anon/service_role; authenticated vẫn phải gọi được 7 helper và RPC, để RLS không bị lỗi.
+
+## 15.3 Bootstrap Owner
+- Chính sách đang áp dụng (chờ xác nhận): cho phép **nhiều Owner**; bootstrap chỉ tạo Owner đầu tiên, một lần duy nhất.
+- Chống chạy đồng thời bằng `pg_advisory_xact_lock` + `LOCK user_roles SHARE ROW EXCLUSIVE`; dừng nếu đã có Owner hoặc đã có audit `BOOTSTRAP_OWNER`.
+- Không có function để gọi lại, nên service_role, authenticated và client đều không có đường cấp Owner. Script chặn ngữ cảnh JWT và mọi role khác postgres.
+- Audit: `actor_id = NULL` (không giả mạo người nhận); `new_data` ghi `executed_by_db_role` và `target_user_id` riêng.
+
+## 15.4 Rollback và archive
+| Trường hợp | Kết quả |
+|---|---|
+| Ngay sau migration, đã chạy archive, không có ghi mới | Rollback tự động |
+| Đã có nhân viên/lương thử, archive sau cùng khớp, mapping role không đổi | Rollback tự động; lương mới được chép lại vào `employees` |
+| Chưa chạy archive, hoặc có ghi sau archive | Dừng fail-closed, không thay đổi gì |
+| Role/quyền cửa hàng đổi so với mapping (ví dụ đã cấp quyền thử) | Dừng fail-closed: không thể gộp role theo cửa hàng về role global mà không mất/cấp nhầm quyền; cần mapping rollback riêng được duyệt |
+| Function/policy/trigger/ACL bị sửa sau migration | Dừng fail-closed |
+
+Archive dùng bảng thường trong `private` (không phải bảng tạm), có manifest số dòng + md5, kèm metadata `storage.objects`. Không xóa dữ liệu. Biên bản vi phạm và nhân viên không bị rollback xóa.
+
+## 15.5 Backup (ba lớp riêng)
+1. Database: `pg_dump` toàn bộ (schema + data) trước migration và trước rollback; bật PITR nếu gói hỗ trợ.
+2. Auth: `auth.users`/identities nằm trong database, nên dump phải bao gồm schema `auth` (chỉ DB admin giữ). Cấu hình Auth (Site URL, Redirect URLs, template email) phải ghi lại thủ công.
+3. Storage: database chỉ lưu metadata; ảnh bằng chứng phải được tải về bằng công cụ admin/S3-compatible sang kho riêng, đối chiếu số file và kích thước với `phase1_archive_storage_objects`.
+- `service_role` key và chuỗi kết nối database chỉ nằm trong máy chạy admin hoặc secrets; không đưa vào frontend, GitHub hay bundle ứng dụng.
+
+## 15.6 Kiểm thử bổ sung (Staging)
+Ma trận cửa hàng chéo: (A) Manager TP + Staff CL; (B) Staff TP + Manager CL. Với từng user: đọc/ghi/sửa/xóa `employees`, `employee_compensation`, `violation_records`, `user_store_access` ở cả hai cửa hàng; kỳ vọng chỉ có quyền đúng role tại đúng cửa hàng.
+Cùng các ca: user không role; user không được gán cửa hàng; user bị khóa nhưng JWT còn hạn; gọi `list_store_employees` cho cửa hàng khác; Staff xem lương bản thân (0 dòng); Partner xem lương (0 dòng); Manager có/không có `can_view_compensation`; authenticated gọi guard nội bộ (bị từ chối); RLS helper vẫn chạy sau khi giới hạn EXECUTE; bootstrap lần 1 thành công, lần 2 và chạy song song bị dừng; Storage upload/download/delete/signed URL theo cửa hàng (bucket và policy Storage **chưa có** trong Đợt 1, cần thiết kế riêng).
+
+## 15.7 Chưa xác nhận được nếu chưa có Staging
+- Default privileges thực tế sau khi chạy (đặc biệt mục global function) và hành vi của Supabase khi postgres không còn tự cấp quyền.
+- Trigger chạy dưới service_role có cần USAGE schema private hay không (đang giữ USAGE cho an toàn).
+- Mọi bảng production hiện thuộc postgres (hậu kiểm sẽ dừng nếu không).
+- `auth.role()` trả NULL trong SQL Editor; cột `deleted_at` có trên `auth.users` của phiên bản Auth đang dùng.
+- Hash archive ổn định giữa hai lần đọc khi có cột jsonb/array.

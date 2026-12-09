@@ -26,6 +26,7 @@ DO $$ BEGIN
  OR to_regclass('private.phase1_post_trigger_snapshot') IS NULL
  OR to_regclass('private.phase1_post_table_acl_snapshot') IS NULL
  OR to_regclass('private.phase1_column_acl_snapshot') IS NULL
+ OR to_regclass('private.phase1_default_acl_snapshot') IS NULL
  OR to_regclass('private.phase1_post_column_acl_snapshot') IS NULL
  THEN RAISE EXCEPTION 'Thiếu snapshot Đợt 1; không được suy đoán trạng thái rollback'; END IF;
  IF to_regclass('private.phase1_rollback_compensation_archive') IS NOT NULL
@@ -48,6 +49,25 @@ DO $$ BEGIN
  OR (SELECT count(*) FROM private.phase1_post_trigger_snapshot)<>24
  OR (SELECT count(*) FROM private.phase1_post_table_acl_snapshot)<>9
  THEN RAISE EXCEPTION 'Snapshot trước/sau migration không đúng số object đã audit'; END IF;
+END $$;
+
+
+-- ARCHIVE BẮT BUỘC: phase-1-staging-archive.sql phải chạy trước, đã verified, và
+-- dữ liệu không đổi kể từ lúc archive (số dòng + hash từng bảng khớp). Nếu có ghi
+-- mới sau archive -> dừng; chạy lại archive theo quy trình xử lý dữ liệu riêng.
+DO $$ DECLARE r record; n bigint; h text; BEGIN
+ IF to_regclass('private.phase1_archive_manifest') IS NULL THEN
+   RAISE EXCEPTION 'Chưa có archive đã xác minh (phase-1-staging-archive.sql)'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM private.phase1_archive_manifest)
+ OR EXISTS (SELECT 1 FROM private.phase1_archive_manifest WHERE NOT verified) THEN
+   RAISE EXCEPTION 'Archive chưa verified'; END IF;
+ FOR r IN SELECT * FROM private.phase1_archive_manifest LOOP
+   EXECUTE format('SELECT count(*), md5(coalesce(string_agg(to_jsonb(t)::text, %L ORDER BY to_jsonb(t)::text), %L)) FROM %s t',
+     '|', '', r.source_table) INTO n, h;
+   IF n <> r.row_count OR h <> r.row_hash THEN
+     RAISE EXCEPTION 'Dữ liệu % đã đổi sau archive; rollback dừng, không xóa dữ liệu mới', r.source_table;
+   END IF;
+ END LOOP;
 END $$;
 
 -- ============================================================================
@@ -278,6 +298,22 @@ DROP FUNCTION private.is_owner();
 DROP FUNCTION private.is_active_user();
 
 -- ============================================================================
+-- 4b. KHÔI PHỤC DEFAULT PRIVILEGES CỦA postgres TỪ SNAPSHOT
+-- ============================================================================
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
+DO $$ DECLARE s record; a record; kind text; BEGIN
+ FOR s IN SELECT * FROM private.phase1_default_acl_snapshot
+   WHERE schema_name IN ('public','private') AND objtype IN ('r','S','f') LOOP
+  kind := CASE s.objtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES' ELSE 'FUNCTIONS' END;
+  FOR a IN SELECT * FROM pg_catalog.aclexplode(s.acl::aclitem[]) WHERE grantee <> 'postgres'::regrole LOOP
+   EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA %I GRANT %s ON %s TO %s',
+     s.schema_name, a.privilege_type, kind,
+     CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_catalog.pg_get_userbyid(a.grantee)) END);
+  END LOOP;
+ END LOOP;
+END $$;
+
+-- ============================================================================
 -- 5. HẬU KIỂM ĐỐI CHIẾU VỚI SNAPSHOT GỐC — LỖI HOÀN TÁC CẢ ROLLBACK
 -- ============================================================================
 DO $$ BEGIN
@@ -353,6 +389,15 @@ DO $$ BEGIN
  OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid='auth.users'::regclass
    AND tgname='on_auth_user_created' AND tgfoid='public.handle_new_user()'::regprocedure)
  THEN RAISE EXCEPTION 'Object Đợt 1 chưa được loại bỏ đầy đủ hoặc Auth trigger sai'; END IF;
+END $$;
+DO $$ BEGIN
+ IF EXISTS ((SELECT namespace_oid, objtype, acl FROM private.phase1_default_acl_snapshot
+   EXCEPT SELECT d.defaclnamespace, d.defaclobjtype::text, d.defaclacl::text FROM pg_catalog.pg_default_acl d
+   WHERE d.defaclrole='postgres'::regrole)
+  UNION ALL (SELECT d.defaclnamespace, d.defaclobjtype::text, d.defaclacl::text FROM pg_catalog.pg_default_acl d
+   WHERE d.defaclrole='postgres'::regrole
+   EXCEPT SELECT namespace_oid, objtype, acl FROM private.phase1_default_acl_snapshot))
+ THEN RAISE EXCEPTION 'Default privileges postgres không khớp snapshot gốc'; END IF;
 END $$;
 COMMIT;
 
