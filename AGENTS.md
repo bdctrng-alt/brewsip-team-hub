@@ -41,3 +41,4 @@ use the editor.
 - AuthProvider owns the single auth subscription and verifies identity with getUser; account details read only existing profiles. Never grant roles or derive them from metadata.
 - Load the browser Supabase SDK through supabase-access after hydration; capture recovery fragments before initialization and authorize reset only after PASSWORD_RECOVERY and verified identity. This avoids lost recovery events.
 - Auth email links are classified once by captureAuthLink() before the SDK loads; invite (verified user + type=invite → /accept-invite) and recovery (PASSWORD_RECOVERY + type=recovery → /reset-password) never share a condition. Tokens are never stored or logged.
+- A pending invite survives reloads only as a sessionStorage flag (never tokens); the _authenticated guard sends flagged users to /accept-invite, and the flag clears on password set, sign-out or failed verification. getVerifiedUser times out to null so guards never hang.

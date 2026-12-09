@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getSupabase } from "@/lib/supabase-access";
+import { clearPendingInvite, getSupabase } from "@/lib/supabase-access";
 import { useAuth } from "@/components/AuthProvider";
 import { AuthCard } from "@/components/AuthCard";
 import { Button } from "@/components/ui/button";
@@ -57,6 +57,7 @@ function AcceptInvite() {
         setError(authError(result.error.code));
         return;
       }
+      clearPendingInvite();
       setDone(true);
       await queryClient.cancelQueries();
       queryClient.clear();

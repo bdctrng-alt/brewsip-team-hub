@@ -2,7 +2,13 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
-import { captureAuthLink, getSupabase, getVerifiedUser } from "@/lib/supabase-access";
+import {
+  captureAuthLink,
+  clearPendingInvite,
+  getSupabase,
+  getVerifiedUser,
+  hasPendingInvite,
+} from "@/lib/supabase-access";
 
 type Profile = { full_name: string | null; phone: string | null; is_active: boolean };
 type AuthState = {
@@ -31,7 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Captured before the SDK loads; invite and recovery are kept separate.
     const link = captureAuthLink();
     const recoveryLink = link === "recovery";
-    const inviteLink = link === "invite";
+    const inviteLink = link === "invite" || hasPendingInvite();
     let unsubscribe = () => {};
     const verify = async () => {
       const current = ++revision;
@@ -44,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (window.location.pathname !== "/accept-invite")
               void router.navigate({ to: "/accept-invite", replace: true });
           }
+          if (!verifiedUser) clearPendingInvite();
           setLoading(false);
         }
       } catch {
@@ -67,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setProfile(null);
             setRecovery(false);
             setInvite(false);
+            clearPendingInvite();
             setLoading(false);
             queryClient.clear();
           }

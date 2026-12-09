@@ -1,5 +1,10 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { captureAuthLink, getVerifiedUser } from "@/lib/supabase-access";
+import {
+  captureAuthLink,
+  clearPendingInvite,
+  getVerifiedUser,
+  hasPendingInvite,
+} from "@/lib/supabase-access";
 import { AppShell } from "@/components/AppShell";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -9,7 +14,12 @@ export const Route = createFileRoute("/_authenticated")({
     if (captureAuthLink() === "invite")
       throw redirect({ to: "/accept-invite", hash: window.location.hash.slice(1), replace: true });
     const user = await getVerifiedUser();
-    if (!user) throw redirect({ to: "/login" });
+    if (!user) {
+      clearPendingInvite();
+      throw redirect({ to: "/login" });
+    }
+    // An invited user who has not set a password yet never reaches the dashboard.
+    if (hasPendingInvite()) throw redirect({ to: "/accept-invite", replace: true });
   },
   pendingComponent: () => (
     <p role="status" className="p-8 text-center">
