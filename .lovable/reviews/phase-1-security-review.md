@@ -94,7 +94,7 @@ Migration tạo thêm snapshot sau khi mọi thay đổi và ACL cuối đã ho�
 | Trigger sau migration trên 9 bảng public + `auth.users` | 24 |
 | ACL/RLS bảng sau migration | 9 |
 
-18 hàm sau migration gồm 5 hàm public đã sửa, 1 RPC tối thiểu và 12 helper private. 21 policy gồm 18 policy trên 8 bảng cũ và 3 policy lương; `emp_delete` không được tạo lại. 24 trigger gồm 12 trigger gốc, 10 trigger phase-1 trên bảng cũ và 2 trigger của bảng lương.
+18 hàm sau migration gồm 5 hàm public đã sửa, 1 RPC tối thiểu và 12 helper private. 21 policy gồm 18 policy trên 8 bảng cũ và 3 policy lương; `emp_delete` không được tạo lại. 24 trigger gồm 12 trigger gốc, 9 trigger Đợt 1 trên bảng cũ (7 `trg_phase1_active_writer` + `trg_phase1_employee_identity` + `trg_phase1_store_permission`) và 3 trigger trên `employee_compensation` (`trg_audit_employee_compensation`, `trg_comp_updated`, `trg_phase1_active_writer`).
 
 OID được lưu để phát hiện drop/recreate cùng tên. Definition, body hash, identity arguments, ACL, owner và config được lưu để phát hiện sửa tại chỗ. Mọi bảng snapshot private đều bị revoke quyền từ PUBLIC/anon/authenticated/service_role sau khi tạo xong toàn bộ snapshot.
 
@@ -104,7 +104,9 @@ Rollback dừng trước archive và trước mọi DDL/DML nếu thiếu snapsh
 
 - **Function:** OID, full definition, body hash, identity arguments, ACL, owner, definer, config và số object trong scope.
 - **Policy:** so sánh hai chiều toàn bộ row `pg_policies`, gồm roles, command, permissive, USING và WITH CHECK.
-- **Trigger:** OID, definition, bảng, function OID và số trigger trong scope, gồm trigger Auth.
+- **Trigger:** OID, definition, tên, schema/bảng (tên + OID), function OID, `tgenabled`, `tgtype`, số/giá trị tham số, cột, constraint/deferrable, có điều kiện WHEN, và số trigger trong scope, gồm trigger Auth.
+- **ACL cột:** snapshot `pg_attribute.attacl` trước (8 bảng) và sau (9 bảng), so hai chiều; drift làm rollback dừng, không tự khôi phục.
+- **Owner bảng:** `relowner` trong snapshot ACL/RLS trước và sau.
 - **ACL/RLS:** OID bảng, `relacl`, `relrowsecurity`, `relforcerowsecurity` và số bảng trong scope.
 - **Quyền nghiệp vụ:** mapping user/store/role/cờ và Owner phải khớp snapshot đã duyệt.
 
@@ -139,7 +141,7 @@ Không tạo Owner hoặc suy luận mapping. Mapping tạm vẫn phải khớp 
 |---|---|---|
 | Schema `private`, snapshot gốc/post, mapping snapshot | Tạo mới | Giữ để truy vết; không giả vờ khôi phục trạng thái “chưa từng có schema”; revoke client/service_role |
 | Default privileges function trong `private` | Revoke EXECUTE PUBLIC mặc định | Giữ cấu hình an toàn cho snapshot/schema còn lại |
-| `employee_compensation` + 2 trigger + 3 policy | Tạo bảng lương, audit, timestamp, RLS | Archive toàn bộ dữ liệu, khôi phục hai cột lương, drop bảng; hai trigger mất cùng bảng |
+| `employee_compensation` + 3 trigger + 3 policy | Tạo bảng lương, audit, timestamp, RLS | Archive toàn bộ dữ liệu, khôi phục hai cột lương, drop bảng; ba trigger mất cùng bảng |
 | `employees.base_salary/hourly_rate` | Drop sau khi đối chiếu | Thêm lại; giá trị compensation hiện tại ưu tiên, snapshot gốc fallback |
 | `user_store_access.role/can_view_compensation`, 2 CHECK, index | Thêm role theo store và cờ | Archive quyền, drop cột/CHECK/index sau khi preflight mapping |
 | Role global không phải Owner + CHECK owner-only | Xóa role cũ sau mapping; thêm CHECK | Xóa CHECK và insert lại đúng các dòng từ snapshot |
@@ -147,7 +149,7 @@ Không tạo Owner hoặc suy luận mapping. Mapping tạm vẫn phải khớp 
 | 5 hàm public hiện hữu | Thay body hoặc search_path/ACL | `CREATE OR REPLACE` bằng definition gốc và phục hồi ACL |
 | 19 policy gốc | Drop; tạo 21 policy mới | Drop toàn bộ policy mới trong scope, tái tạo đúng 19 policy gốc |
 | 12 helper private + RPC tối thiểu | Tạo mới | Drop sau khi policy/function gốc không còn phụ thuộc |
-| 10 trigger phase-1 trên bảng cũ | Tạo mới | Drop tường minh |
+| 9 trigger Đợt 1 trên bảng cũ | Tạo mới | Drop tường minh |
 | Trigger gốc và `on_auth_user_created` | Không drop | Snapshot trước/post và hậu kiểm OID/definition/function OID |
 | `audit_logs` | Giữ và bổ sung audit lương | Không xóa lịch sử; archive/snapshot không thay thế backup |
 
@@ -262,3 +264,17 @@ Chỉ thực hiện sau khi người phụ trách duyệt môi trường staging
 **READY FOR STAGING:** ba file nháp đã có ACL lương đầy đủ theo phiên bản, preflight drift, snapshot đồng bộ, rollback fail-closed, bảo vệ xóa nhân sự và kiểm tra cú pháp tĩnh đạt.
 
 **Chưa READY FOR PRODUCTION REVIEW:** chưa có kiểm thử database/RLS/Auth/rollback thật, chưa xác nhận private exposure và session_user GoTrue, chưa scan schema mới, còn ACL bảng cũ và last-Owner là rủi ro riêng. Không được chạy production chỉ dựa trên kết quả parser hoặc báo cáo tĩnh này.
+
+
+## 14. Bổ sung từ eed3913 (trigger baseline, ACL cột, enum)
+
+**Đã sửa**
+- Preflight migration có baseline 12 trigger lấy từ migration lịch sử `20261208111537` (2 `set_updated_at`, `trg_guard_violation`, `trg_guard_profile`, 7 `trg_audit_*`, `on_auth_user_created`): so tên, schema/bảng, function signature trong schema public, definition (bỏ tiền tố `public.`), `tgenabled='O'`, không tham số/WHEN/constraint, và chặn trigger thừa. Kiểm tra riêng `trg_guard_violation` → `guard_violation_record()` trên `violation_records` và `trg_guard_profile` → `guard_profile()` trên `profiles` đang bật.
+- `phase1_trigger_snapshot` / `phase1_post_trigger_snapshot` thêm `table_oid`, `enabled`, `trigger_type`, `nargs`, `args_hex`, `attr`, `constraint_oid`, `deferrable`, `initdeferred`, `has_when`; preflight rollback so tất cả trước archive.
+- Snapshot ACL/RLS bảng thêm `table_owner`; thêm `phase1_column_acl_snapshot` và `phase1_post_column_acl_snapshot` (attacl). Rollback yêu cầu cả hai tồn tại, so hai chiều trước archive và hậu kiểm ACL cột gốc theo tên cột.
+- Ba lớp được tách: ACL bảng (`relacl`), ACL cột (`attacl`), default privileges (không snapshot, không khôi phục — vẫn là rủi ro #1).
+- Sửa số trigger: 12 gốc + 9 Đợt 1 trên bảng cũ + 3 trên `employee_compensation` = 24.
+
+**Enum nghỉ việc:** migration lịch sử định nghĩa `CREATE TYPE public.employee_status AS ENUM ('active','inactive','resigned')`; metadata DB đã audit cũng liệt kê `resigned`. Giữ thiết kế; migration vẫn kiểm `pg_enum` và dừng nếu thiếu (không tự thêm giá trị).
+
+**Chưa thể xác minh tĩnh:** chuỗi `pg_get_triggerdef` thực tế (thứ tự `INSERT OR DELETE OR UPDATE`, cách in tên schema) được suy ra từ quy tắc PostgreSQL, chưa đọc từ DB; nếu khác, preflight dừng fail-closed — DB admin phải đối chiếu bằng truy vấn read-only trên staging rồi mới chỉnh baseline có duyệt.

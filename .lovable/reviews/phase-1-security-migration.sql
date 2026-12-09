@@ -150,6 +150,66 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'Luồng Auth tạo profile khác bản đã audit; dừng để rà soát'; END IF;
 END $$;
 
+-- PREFLIGHT TRIGGER: đúng 12 trigger gốc lấy từ migration lịch sử 20261208111537.
+-- Đối chiếu tên, schema/bảng, function signature, tgenabled='O' (đang bật), tgtype,
+-- và definition (bỏ tiền tố "public." để không phụ thuộc search_path). Thiếu/thừa/disable → dừng.
+CREATE TEMP TABLE brewsip_trigger_baseline (
+  schema_name text, table_name text, trigger_name text, function_signature text, expected_definition text
+) ON COMMIT DROP;
+INSERT INTO brewsip_trigger_baseline VALUES
+('public','employees','trg_employees_updated','set_updated_at()',
+ 'CREATE TRIGGER trg_employees_updated BEFORE UPDATE ON employees FOR EACH ROW EXECUTE FUNCTION set_updated_at()'),
+('public','violation_rules','trg_vrules_updated','set_updated_at()',
+ 'CREATE TRIGGER trg_vrules_updated BEFORE UPDATE ON violation_rules FOR EACH ROW EXECUTE FUNCTION set_updated_at()'),
+('public','violation_records','trg_guard_violation','guard_violation_record()',
+ 'CREATE TRIGGER trg_guard_violation BEFORE INSERT OR DELETE OR UPDATE ON violation_records FOR EACH ROW EXECUTE FUNCTION guard_violation_record()'),
+('public','profiles','trg_guard_profile','guard_profile()',
+ 'CREATE TRIGGER trg_guard_profile BEFORE UPDATE ON profiles FOR EACH ROW EXECUTE FUNCTION guard_profile()'),
+('auth','users','on_auth_user_created','handle_new_user()',
+ 'CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION handle_new_user()');
+INSERT INTO brewsip_trigger_baseline
+SELECT 'public',t,'trg_audit_'||t,'write_audit_log()',
+ format('CREATE TRIGGER trg_audit_%1$s AFTER INSERT OR DELETE OR UPDATE ON %1$s FOR EACH ROW EXECUTE FUNCTION write_audit_log()',t)
+FROM unnest(ARRAY['stores','profiles','user_roles','user_store_access','employees','violation_rules','violation_records']) t;
+
+DO $$ BEGIN
+  IF (SELECT count(*) FROM brewsip_trigger_baseline)<>12 THEN
+    RAISE EXCEPTION 'Trigger baseline nội bộ không đủ 12 dòng'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM brewsip_trigger_baseline b
+    LEFT JOIN pg_catalog.pg_namespace n ON n.nspname=b.schema_name
+    LEFT JOIN pg_catalog.pg_class c ON c.relnamespace=n.oid AND c.relname=b.table_name
+    LEFT JOIN pg_catalog.pg_trigger t ON t.tgrelid=c.oid AND t.tgname=b.trigger_name AND NOT t.tgisinternal
+    WHERE t.oid IS NULL
+      OR t.tgenabled<>'O'
+      OR replace(t.tgfoid::regprocedure::text,'public.','') IS DISTINCT FROM b.function_signature
+      OR (SELECT pn.nspname FROM pg_catalog.pg_proc pp JOIN pg_catalog.pg_namespace pn ON pn.oid=pp.pronamespace
+          WHERE pp.oid=t.tgfoid)<>'public'
+      OR replace(pg_get_triggerdef(t.oid),'public.','') IS DISTINCT FROM b.expected_definition
+      OR t.tgnargs<>0 OR t.tgqual IS NOT NULL OR t.tgconstraint<>0
+  ) OR EXISTS (
+    SELECT 1 FROM pg_catalog.pg_trigger t
+    JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    LEFT JOIN brewsip_trigger_baseline b
+      ON b.schema_name=n.nspname AND b.table_name=c.relname AND b.trigger_name=t.tgname
+    WHERE NOT t.tgisinternal AND b.trigger_name IS NULL AND ((n.nspname='public' AND c.relname IN
+      ('stores','profiles','user_roles','user_store_access','employees',
+       'violation_rules','violation_records','audit_logs'))
+      OR (n.nspname='auth' AND c.relname='users'))
+  ) THEN RAISE EXCEPTION 'Trigger drift: tên/bảng/function/definition/tgenabled khác baseline 12 trigger; xác minh thủ công trước khi chạy'; END IF;
+  -- Hai trigger bảo vệ nghiệp vụ bắt buộc tồn tại và đang bật.
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid='public.violation_records'::regclass
+       AND tgname='trg_guard_violation' AND tgfoid='public.guard_violation_record()'::regprocedure AND tgenabled='O')
+  OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid='public.profiles'::regclass
+       AND tgname='trg_guard_profile' AND tgfoid='public.guard_profile()'::regprocedure AND tgenabled='O')
+  THEN RAISE EXCEPTION 'guard_violation_record/guard_profile không gắn đúng bảng hoặc bị disable'; END IF;
+  -- Enum nghỉ việc: migration lịch sử định nghĩa employee_status ('active','inactive','resigned').
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_enum e WHERE e.enumtypid='public.employee_status'::regtype
+       AND e.enumlabel='resigned')
+  THEN RAISE EXCEPTION 'employee_status thiếu resigned; cần Owner duyệt trước, không tự thêm'; END IF;
+END $$;
+
 -- Snapshot bền vững: không ON COMMIT DROP, không cấp quyền client/service_role.
 -- Không có FK để giữ bản sao kể cả khi bản ghi nguồn bị xóa sau này.
 CREATE TABLE private.phase1_store_snapshot AS TABLE public.stores;
@@ -173,7 +233,11 @@ CREATE TABLE private.phase1_trigger_snapshot AS
 SELECT t.oid AS trigger_oid, n.nspname AS schema_name, c.relname AS table_name,
        t.tgname AS trigger_name, t.tgfoid AS function_oid,
        t.tgfoid::regprocedure::text AS function_signature,
-       pg_get_triggerdef(t.oid) AS definition
+       pg_get_triggerdef(t.oid) AS definition,
+       t.tgrelid AS table_oid, t.tgenabled AS enabled, t.tgtype AS trigger_type,
+       t.tgnargs AS nargs, encode(t.tgargs,'hex') AS args_hex, t.tgattr::text AS attr,
+       t.tgconstraint AS constraint_oid, t.tgdeferrable AS deferrable, t.tginitdeferred AS initdeferred,
+       t.tgqual IS NOT NULL AS has_when
 FROM pg_catalog.pg_trigger t
 JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
 JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
@@ -183,10 +247,20 @@ WHERE NOT t.tgisinternal AND ((n.nspname='public' AND c.relname IN
   OR (n.nspname='auth' AND c.relname='users'));
 CREATE TABLE private.phase1_table_acl_snapshot AS
 SELECT c.oid AS table_oid, n.nspname AS schema_name, c.relname AS table_name,
-       c.relacl::text AS table_acl, c.relrowsecurity, c.relforcerowsecurity
+       c.relacl::text AS table_acl, c.relrowsecurity, c.relforcerowsecurity,
+       pg_get_userbyid(c.relowner) AS table_owner
 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
 WHERE n.nspname='public' AND c.relname IN
   ('stores','profiles','user_roles','user_store_access','employees',
+   'violation_rules','violation_records','audit_logs');
+-- ACL cấp cột (attacl), tách riêng ACL bảng (relacl) và default privileges (không snapshot ở đây).
+CREATE TABLE private.phase1_column_acl_snapshot AS
+SELECT c.oid AS table_oid, n.nspname AS schema_name, c.relname AS table_name,
+       a.attnum, a.attname::text AS column_name, a.attacl::text AS column_acl
+FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
+JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname='public' AND a.attnum>0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
+  AND c.relname IN ('stores','profiles','user_roles','user_store_access','employees',
    'violation_rules','violation_records','audit_logs');
 REVOKE ALL ON ALL TABLES IN SCHEMA private FROM PUBLIC, anon, authenticated, service_role;
 
@@ -917,7 +991,11 @@ CREATE TABLE private.phase1_post_trigger_snapshot AS
 SELECT t.oid AS trigger_oid, n.nspname AS schema_name, c.relname AS table_name,
        t.tgname AS trigger_name, t.tgfoid AS function_oid,
        t.tgfoid::regprocedure::text AS function_signature,
-       pg_get_triggerdef(t.oid) AS definition
+       pg_get_triggerdef(t.oid) AS definition,
+       t.tgrelid AS table_oid, t.tgenabled AS enabled, t.tgtype AS trigger_type,
+       t.tgnargs AS nargs, encode(t.tgargs,'hex') AS args_hex, t.tgattr::text AS attr,
+       t.tgconstraint AS constraint_oid, t.tgdeferrable AS deferrable, t.tginitdeferred AS initdeferred,
+       t.tgqual IS NOT NULL AS has_when
 FROM pg_catalog.pg_trigger t
 JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
 JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
@@ -927,10 +1005,19 @@ WHERE NOT t.tgisinternal AND ((n.nspname='public' AND c.relname IN
   OR (n.nspname='auth' AND c.relname='users'));
 CREATE TABLE private.phase1_post_table_acl_snapshot AS
 SELECT c.oid AS table_oid, n.nspname AS schema_name, c.relname AS table_name,
-       c.relacl::text AS table_acl, c.relrowsecurity, c.relforcerowsecurity
+       c.relacl::text AS table_acl, c.relrowsecurity, c.relforcerowsecurity,
+       pg_get_userbyid(c.relowner) AS table_owner
 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
 WHERE n.nspname='public' AND c.relname IN
   ('stores','profiles','user_roles','user_store_access','employees','employee_compensation',
+   'violation_rules','violation_records','audit_logs');
+CREATE TABLE private.phase1_post_column_acl_snapshot AS
+SELECT c.oid AS table_oid, n.nspname AS schema_name, c.relname AS table_name,
+       a.attnum, a.attname::text AS column_name, a.attacl::text AS column_acl
+FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
+JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname='public' AND a.attnum>0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
+  AND c.relname IN ('stores','profiles','user_roles','user_store_access','employees','employee_compensation',
    'violation_rules','violation_records','audit_logs');
 -- Áp dụng lại sau khi tạo mọi snapshot để không snapshot nào thừa hưởng grant ngoài ý muốn.
 REVOKE ALL ON ALL TABLES IN SCHEMA private FROM PUBLIC, anon, authenticated, service_role;

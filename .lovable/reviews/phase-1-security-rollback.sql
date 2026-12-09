@@ -25,6 +25,8 @@ DO $$ BEGIN
  OR to_regclass('private.phase1_post_policy_snapshot') IS NULL
  OR to_regclass('private.phase1_post_trigger_snapshot') IS NULL
  OR to_regclass('private.phase1_post_table_acl_snapshot') IS NULL
+ OR to_regclass('private.phase1_column_acl_snapshot') IS NULL
+ OR to_regclass('private.phase1_post_column_acl_snapshot') IS NULL
  THEN RAISE EXCEPTION 'Thiếu snapshot Đợt 1; không được suy đoán trạng thái rollback'; END IF;
  IF to_regclass('private.phase1_rollback_compensation_archive') IS NOT NULL
  OR to_regclass('private.phase1_rollback_roles_archive') IS NOT NULL
@@ -104,6 +106,11 @@ DO $$ BEGIN
    WHERE t.oid IS NULL OR pg_get_triggerdef(t.oid) IS DISTINCT FROM s.definition
      OR t.tgname IS DISTINCT FROM s.trigger_name OR t.tgfoid IS DISTINCT FROM s.function_oid
      OR n.nspname IS DISTINCT FROM s.schema_name OR c.relname IS DISTINCT FROM s.table_name
+     OR t.tgrelid IS DISTINCT FROM s.table_oid OR t.tgenabled IS DISTINCT FROM s.enabled
+     OR t.tgtype IS DISTINCT FROM s.trigger_type OR t.tgnargs IS DISTINCT FROM s.nargs
+     OR encode(t.tgargs,'hex') IS DISTINCT FROM s.args_hex OR t.tgattr::text IS DISTINCT FROM s.attr
+     OR t.tgconstraint IS DISTINCT FROM s.constraint_oid OR t.tgdeferrable IS DISTINCT FROM s.deferrable
+     OR t.tginitdeferred IS DISTINCT FROM s.initdeferred OR (t.tgqual IS NOT NULL) IS DISTINCT FROM s.has_when
  ) OR (SELECT count(*) FROM pg_catalog.pg_trigger t
    JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
@@ -125,6 +132,7 @@ DO $$ BEGIN
      OR c.relrowsecurity IS DISTINCT FROM s.relrowsecurity
      OR c.relforcerowsecurity IS DISTINCT FROM s.relforcerowsecurity
      OR n.nspname IS DISTINCT FROM s.schema_name OR c.relname IS DISTINCT FROM s.table_name
+     OR pg_get_userbyid(c.relowner) IS DISTINCT FROM s.table_owner
  ) OR (SELECT count(*) FROM pg_catalog.pg_class c
    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
    WHERE n.nspname='public' AND c.relname IN
@@ -132,6 +140,28 @@ DO $$ BEGIN
      'violation_rules','violation_records','audit_logs'))
    <> (SELECT count(*) FROM private.phase1_post_table_acl_snapshot)
  THEN RAISE EXCEPTION 'ACL/RLS bảng đã thay đổi sau Đợt 1; rollback dừng'; END IF;
+END $$;
+
+-- ACL cấp cột: so sánh hai chiều với post-snapshot; không tự khôi phục, chỉ dừng.
+DO $$ BEGIN
+  IF EXISTS (
+    (SELECT table_oid,schema_name::text,table_name::text,attnum,column_name,column_acl FROM private.phase1_post_column_acl_snapshot
+     EXCEPT (SELECT c.oid AS table_oid,n.nspname::text AS schema_name,c.relname::text AS table_name,a.attnum,
+      a.attname::text AS column_name,a.attacl::text AS column_acl
+    FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND a.attnum>0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
+      AND c.relname IN ('stores','profiles','user_roles','user_store_access','employees','employee_compensation',
+       'violation_rules','violation_records','audit_logs')))
+    UNION ALL
+    ((SELECT c.oid AS table_oid,n.nspname::text AS schema_name,c.relname::text AS table_name,a.attnum,
+      a.attname::text AS column_name,a.attacl::text AS column_acl
+    FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND a.attnum>0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
+      AND c.relname IN ('stores','profiles','user_roles','user_store_access','employees','employee_compensation',
+       'violation_rules','violation_records','audit_logs')) EXCEPT SELECT table_oid,schema_name::text,table_name::text,attnum,column_name,column_acl FROM private.phase1_post_column_acl_snapshot)
+  ) THEN RAISE EXCEPTION 'ACL cấp cột đã thay đổi sau Đợt 1; rollback dừng'; END IF;
 END $$;
 
 -- Không tự gộp role nhiều cửa hàng thành global role khi quyền đã thay đổi.
@@ -275,7 +305,8 @@ DO $$ BEGIN
    SELECT 1 FROM private.phase1_trigger_snapshot s
    LEFT JOIN pg_catalog.pg_trigger t ON t.oid=s.trigger_oid
    WHERE t.oid IS NULL OR pg_get_triggerdef(t.oid) IS DISTINCT FROM s.definition
-     OR t.tgfoid IS DISTINCT FROM s.function_oid
+     OR t.tgfoid IS DISTINCT FROM s.function_oid OR t.tgenabled IS DISTINCT FROM s.enabled
+     OR t.tgtype IS DISTINCT FROM s.trigger_type OR t.tgrelid IS DISTINCT FROM s.table_oid
  ) OR (SELECT count(*) FROM pg_catalog.pg_trigger t
    JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
@@ -291,7 +322,25 @@ DO $$ BEGIN
    WHERE c.oid IS NULL OR c.relacl::text IS DISTINCT FROM s.table_acl
      OR c.relrowsecurity IS DISTINCT FROM s.relrowsecurity
      OR c.relforcerowsecurity IS DISTINCT FROM s.relforcerowsecurity
+     OR pg_get_userbyid(c.relowner) IS DISTINCT FROM s.table_owner
  ) THEN RAISE EXCEPTION 'ACL/RLS bảng khôi phục không khớp snapshot gốc'; END IF;
+ -- Cột lương được ADD lại (attnum mới): so ACL cột gốc theo tên bảng/cột, hai chiều.
+ IF EXISTS (
+   (SELECT table_name::text,column_name,column_acl FROM private.phase1_column_acl_snapshot
+    EXCEPT (SELECT c.relname::text AS table_name,a.attname::text AS column_name,a.attacl::text AS column_acl
+    FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND a.attnum>0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
+      AND c.relname IN ('stores','profiles','user_roles','user_store_access','employees',
+       'violation_rules','violation_records','audit_logs')))
+   UNION ALL
+   ((SELECT c.relname::text AS table_name,a.attname::text AS column_name,a.attacl::text AS column_acl
+    FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND a.attnum>0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
+      AND c.relname IN ('stores','profiles','user_roles','user_store_access','employees',
+       'violation_rules','violation_records','audit_logs')) EXCEPT SELECT table_name::text,column_name,column_acl FROM private.phase1_column_acl_snapshot)
+ ) THEN RAISE EXCEPTION 'ACL cấp cột khôi phục không khớp snapshot gốc'; END IF;
  IF EXISTS ((SELECT id,user_id,role,created_at FROM public.user_roles
    EXCEPT SELECT id,user_id,role,created_at FROM private.phase1_roles_snapshot)
    UNION ALL (SELECT id,user_id,role,created_at FROM private.phase1_roles_snapshot
