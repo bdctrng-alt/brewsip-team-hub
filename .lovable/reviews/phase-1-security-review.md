@@ -337,3 +337,19 @@ Cùng các ca: user không role; user không được gán cửa hàng; user b�
 - Mọi bảng production hiện thuộc postgres (hậu kiểm sẽ dừng nếu không).
 - `auth.role()` trả NULL trong SQL Editor; cột `deleted_at` có trên `auth.users` của phiên bản Auth đang dùng.
 - Hash archive ổn định giữa hai lần đọc khi có cột jsonb/array.
+
+## 16. Last-Owner Guard và quyền service_role (bổ sung trước Staging)
+
+### 16.1 Last-Owner Guard — `phase-1-last-owner-guard.sql`
+- Chạy sau migration Đợt 1 và bootstrap; gỡ bằng khối UNINSTALL trước khi rollback Đợt 1 (rollback chặn trigger/function thừa).
+- `private.guard_last_owner()` gắn BEFORE trên `user_roles` (INSERT/UPDATE/DELETE) và `profiles` (UPDATE OF is_active, DELETE). Row trigger chạy cả khi FK CASCADE từ `auth.users`, nên xóa tài khoản Auth của Owner cuối cùng bị hủy.
+- Chống race: `pg_advisory_xact_lock('brewsip.owner_set')` + hàm đếm VOLATILE đọc lại sau lock; từ chối ở REPEATABLE READ/SERIALIZABLE.
+- INSERT Owner: chỉ Owner active (JWT) hoặc DB admin; service_role bị chặn. Partner/Manager bị chặn bởi RLS + trigger.
+- Audit: thao tác hợp lệ do `write_audit_log` ghi (actor_id = người cấp/thu hồi, record = dòng role người nhận). Thao tác bị chặn rollback nên không có dòng audit — hạn chế đã biết.
+- Kiểm thử: `phase-1-last-owner-tests.sql` (9 ca, mỗi ca BEGIN…ROLLBACK; ca đồng thời cần hai phiên psql).
+
+### 16.2 service_role — `phase-1-service-role-privileges.sql`
+- Phần A: truy vấn chỉ đọc quyền thực tế trên bảng, sequence, function, schema, default privileges và BYPASSRLS.
+- Phần B (chờ duyệt): thu hồi TRUNCATE/REFERENCES/TRIGGER/MAINTAIN, ghi `audit_logs`, ghi `user_roles`, DELETE trên bảng không cần xóa; giữ SELECT/INSERT/UPDATE nghiệp vụ. 7 helper private, guard và RPC giữ không có EXECUTE cho service_role (không cần vì BYPASSRLS).
+- Phần C: audit hiện chỉ phân biệt người dùng (uid) và "không phải người dùng" (NULL). Đề xuất cột `actor_kind` ở Đợt 2.
+- Không xác minh được khi chưa có Staging: Supabase có cấp lại quyền service_role sau nâng cấp nền tảng hay không; Edge Function thực tế cần những quyền nào.
