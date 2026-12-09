@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { NAV_ITEMS, STORES } from "@/lib/nav";
 import { StoreProvider, useStore } from "./StoreContext";
+import { AccountMenu } from "./AccountMenu";
 
 function AppSidebar() {
   const { state, setOpenMobile } = useSidebar();
@@ -84,7 +85,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="ml-auto flex items-center gap-2">
                 <StoreSwitcher />
                 <Button variant="ghost" size="icon" aria-label="Thông báo"><Bell className="size-4" /></Button>
-                <div className="flex size-8 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground">BS</div>
+                <AccountMenu />
               </div>
             </header>
             <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>

@@ -1,0 +1,84 @@
+import { createFileRoute, Link, useHydrated } from "@tanstack/react-router";
+import { useState, type FormEvent } from "react";
+import { getSupabase } from "@/lib/supabase-access";
+import { AuthCard } from "@/components/AuthCard";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { authError } from "@/lib/auth";
+export const Route = createFileRoute("/forgot-password")({
+  head: () => ({
+    meta: [
+      { title: "Quên mật khẩu — Brewsip" },
+      { name: "description", content: "Khôi phục tài khoản Brewsip." },
+      { property: "og:title", content: "Quên mật khẩu — Brewsip" },
+      { property: "og:description", content: "Khôi phục tài khoản Brewsip." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: ForgotPassword,
+});
+function ForgotPassword() {
+  const hydrated = useHydrated();
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const result = await (
+        await getSupabase()
+      ).auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (result.error) setError(authError(result.error.code));
+      else setSent(true);
+    } catch {
+      setError(authError());
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <AuthCard
+      title="Quên mật khẩu"
+      description="Nhập email của bạn để nhận liên kết đặt lại mật khẩu."
+    >
+      {sent ? (
+        <p role="status" className="rounded-lg bg-accent p-4 text-sm">
+          Nếu email có tài khoản, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu. Hãy kiểm tra cả thư
+          rác.
+        </p>
+      ) : (
+        <form onSubmit={submit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="email">Email</Label>
+            <Input
+              id="email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <Button type="submit" className="w-full" disabled={busy || !hydrated}>
+            {busy ? "Đang gửi…" : "Gửi liên kết"}
+          </Button>
+        </form>
+      )}
+      <Link to="/login" className="mt-5 block text-center text-sm text-primary">
+        Quay lại đăng nhập
+      </Link>
+    </AuthCard>
+  );
+}

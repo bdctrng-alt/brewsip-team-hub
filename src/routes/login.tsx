@@ -1,0 +1,92 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState, type FormEvent } from "react";
+import { getSupabase } from "@/lib/supabase-access";
+import { useAuth } from "@/components/AuthProvider";
+import { AuthCard } from "@/components/AuthCard";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { authError } from "@/lib/auth";
+
+export const Route = createFileRoute("/login")({
+  head: () => ({
+    meta: [
+      { title: "Đăng nhập — Brewsip" },
+      { name: "description", content: "Đăng nhập tài khoản Brewsip." },
+      { property: "og:title", content: "Đăng nhập — Brewsip" },
+      { property: "og:description", content: "Đăng nhập tài khoản Brewsip." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: Login,
+});
+function Login() {
+  const { user, loading, recovery } = useAuth();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!loading && user) void navigate({ to: recovery ? "/reset-password" : "/", replace: true });
+  }, [user, loading, recovery, navigate]);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const result = await (
+        await getSupabase()
+      ).auth.signInWithPassword({ email: email.trim(), password });
+      if (result.error) setError(authError(result.error.code));
+      else await navigate({ to: "/", replace: true });
+    } catch {
+      setError(authError());
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <AuthCard title="Đăng nhập" description="Chào mừng bạn đến với hệ thống quản lý Brewsip.">
+      <form onSubmit={submit} className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="email">Email</Label>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="password">Mật khẩu</Label>
+          <Input
+            id="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </div>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <Button type="submit" className="w-full" disabled={busy || loading}>
+          {busy ? "Đang đăng nhập…" : loading ? "Đang kiểm tra phiên…" : "Đăng nhập"}
+        </Button>
+        <Link to="/forgot-password" className="block text-center text-sm text-primary">
+          Quên mật khẩu?
+        </Link>
+      </form>
+      <p className="mt-6 text-xs text-muted-foreground">
+        Tài khoản do người quản lý cung cấp. Không hỗ trợ đăng ký công khai.
+      </p>
+    </AuthCard>
+  );
+}

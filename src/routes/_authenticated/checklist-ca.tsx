@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ComingSoon } from "@/components/ComingSoon";
 
-export const Route = createFileRoute("/checklist-ca")({
+export const Route = createFileRoute("/_authenticated/checklist-ca")({
   head: () => ({
     meta: [
       { title: "Checklist ca — Brewsip Staff" },

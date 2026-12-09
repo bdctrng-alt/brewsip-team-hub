@@ -30,9 +30,13 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
-- App shell (sidebar + store switcher) lives in src/components/AppShell.tsx, wrapped around <Outlet /> in __root.tsx; nav items and store/role lists in src/lib/nav.ts — single source for navigation.
+- App shell (sidebar + store switcher) lives in src/components/AppShell.tsx, wrapped around <Outlet /> in the _authenticated route layout; nav items and store/role lists in src/lib/nav.ts — single source for navigation.
 - Selected store is React context (StoreContext) for now; move to URL/DB-backed once Cloud is wired.
 - Roles live in public.user_roles (never on profiles) to prevent self-promotion; store scoping via user_store_access + has_store_role() SQL helper used by all RLS.
 - Violation approval/immutability and audit logging are enforced by DB triggers (guard_violation_record, write_audit_log), not app code — keep app writes going through them.
 
 - Phase 1 security SQL remains review-only under `.lovable/reviews/`; its helper design uses session identity, explicit store-role mapping and durable restricted snapshots so review never deploys database changes.
+
+- Existing business URLs live under the client-only _authenticated layout; its getUser check precedes rendering because Supabase sessions use browser storage. Public auth pages stay outside this gate.
+- AuthProvider owns the single auth subscription and verifies identity with getUser; account details read only existing profiles. Never grant roles or derive them from metadata.
+- Load the browser Supabase SDK through supabase-access after hydration; capture recovery fragments before initialization and authorize reset only after PASSWORD_RECOVERY and verified identity. This avoids lost recovery events.

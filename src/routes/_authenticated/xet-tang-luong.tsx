@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ComingSoon } from "@/components/ComingSoon";
 
-export const Route = createFileRoute("/xet-tang-luong")({
+export const Route = createFileRoute("/_authenticated/xet-tang-luong")({
   head: () => ({
     meta: [
       { title: "Xét tăng lương — Brewsip Staff" },

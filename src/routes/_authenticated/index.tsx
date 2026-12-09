@@ -5,7 +5,7 @@ import { useStore } from "@/components/StoreContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { STORES } from "@/lib/nav";
 
-export const Route = createFileRoute("/")({
+export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
     meta: [
       { title: "Tổng quan — Brewsip Staff Management System" },

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ComingSoon } from "@/components/ComingSoon";
 
-export const Route = createFileRoute("/kpi-thuong")({
+export const Route = createFileRoute("/_authenticated/kpi-thuong")({
   head: () => ({
     meta: [
       { title: "KPI & Thưởng — Brewsip Staff" },

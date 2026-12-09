@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/AppShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ROLES, STORES } from "@/lib/nav";
 
-export const Route = createFileRoute("/cai-dat")({
+export const Route = createFileRoute("/_authenticated/cai-dat")({
   head: () => ({
     meta: [
       { title: "Cài đặt — Brewsip Staff" },

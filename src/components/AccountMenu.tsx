@@ -1,0 +1,80 @@
+import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "./AuthProvider";
+import { getSupabase } from "@/lib/supabase-access";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+export function AccountMenu() {
+  const { user, profile, profileError } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const name = profile?.full_name?.trim() || user?.email || "Tài khoản";
+  async function logout() {
+    setBusy(true);
+    setError("");
+    try {
+      await queryClient.cancelQueries();
+      queryClient.clear();
+      const result = await (await getSupabase()).auth.signOut();
+      if (result.error) {
+        setError("Chưa đăng xuất được. Vui lòng thử lại.");
+        return;
+      }
+      await navigate({ to: "/login", replace: true });
+    } catch {
+      setError("Chưa đăng xuất được. Vui lòng thử lại.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          aria-label="Thông tin tài khoản"
+          className="max-w-48 gap-2 px-1 sm:px-2"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground">
+            {name.slice(0, 2).toUpperCase()}
+          </span>
+          <span className="hidden truncate sm:block">{name}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuLabel className="break-words">{name}</DropdownMenuLabel>
+        <div className="space-y-1 px-2 pb-2 text-xs text-muted-foreground">
+          <p className="break-words">{user?.email}</p>
+          {profile?.phone && <p>{profile.phone}</p>}
+          {profile?.is_active === false && <p>Tài khoản đang ngừng hoạt động.</p>}
+          {profileError && <p role="alert">{profileError}</p>}
+        </div>
+        <DropdownMenuSeparator />
+        <div className="p-2">
+          {error && (
+            <p role="alert" className="mb-2 text-xs text-destructive">
+              {error}
+            </p>
+          )}
+          <Button
+            variant="outline"
+            className="w-full"
+            disabled={busy}
+            onClick={() => void logout()}
+          >
+            {busy ? "Đang đăng xuất…" : "Đăng xuất"}
+          </Button>
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
