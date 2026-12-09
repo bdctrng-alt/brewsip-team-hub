@@ -305,7 +305,7 @@ Bộ file: `phase-1-security-migration.sql`, `phase-1-security-rollback.sql`, `p
 Hậu kiểm: function private không được có ACL NULL (NULL nghĩa là PUBLIC được EXECUTE) và không cấp cho PUBLIC/anon/service_role; authenticated vẫn phải gọi được 7 helper và RPC, để RLS không bị lỗi.
 
 ## 15.3 Bootstrap Owner
-- Chính sách đang áp dụng (chờ xác nhận): cho phép **nhiều Owner**; bootstrap chỉ tạo Owner đầu tiên, một lần duy nhất.
+- Chính sách đã xác nhận: cho phép **nhiều Owner**; bootstrap chỉ tạo Owner đầu tiên, một lần duy nhất.
 - Chống chạy đồng thời bằng `pg_advisory_xact_lock` + `LOCK user_roles SHARE ROW EXCLUSIVE`; dừng nếu đã có Owner hoặc đã có audit `BOOTSTRAP_OWNER`.
 - Không có function để gọi lại, nên service_role, authenticated và client đều không có đường cấp Owner. Script chặn ngữ cảnh JWT và mọi role khác postgres.
 - Audit: `actor_id = NULL` (không giả mạo người nhận); `new_data` ghi `executed_by_db_role` và `target_user_id` riêng.

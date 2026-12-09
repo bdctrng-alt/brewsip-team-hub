@@ -1,5 +1,5 @@
 -- BREWSIP ĐỢT 1 — BOOTSTRAP OWNER ĐẦU TIÊN. BẢN NHÁP, CHƯA CHẠY Ở ĐÂU CẢ.
--- Chính sách (đang áp dụng, chờ xác nhận): cho phép NHIỀU Owner. Script này chỉ tạo
+-- Chính sách (đã xác nhận): cho phép NHIỀU Owner. Script này chỉ tạo
 -- Owner ĐẦU TIÊN, đúng một lần. Owner tiếp theo do Owner đang active cấp qua
 -- user_roles (policy roles_owner_all), có audit trigger.
 -- Không phải function: không tồn tại object nào để client/service_role gọi lại.
