@@ -249,7 +249,7 @@ Chỉ thực hiện sau khi người phụ trách duyệt môi trường staging
 # 5. Rủi ro còn tồn tại
 
 1. **ACL 8 bảng hiện có chưa được siết trong Đợt 1.** Audit trước ghi nhận `anon=Dxtm`, `authenticated=arwdDxtm`; TRUNCATE bypass RLS và trigger hàng. Data API không phát lệnh TRUNCATE thông thường nhưng đây vẫn là quyền thừa cần một migration riêng, gồm sửa default privileges. Post-snapshot/rollback không làm biến mất rủi ro này.
-2. **Owner cuối cùng chưa được bảo vệ.** Owner vẫn có thể tự khóa profile hoặc xóa role Owner cuối cùng. Cần trigger/business rule riêng ở đợt sau.
+2. **Owner cuối cùng: đã có file triển khai riêng, chưa kiểm thử runtime.** `phase-1-last-owner-guard.sql` (mục 16–17) chặn xóa/khóa Owner active cuối cùng và chặn chuyển Owner qua UPDATE `user_id`. Chưa chạy trên database thật, nên rủi ro chỉ được coi là đã xử lý khi `phase-1-last-owner-tests.sql` đạt trên Staging.
 3. **Service-role/DB admin bypass RLS.** Backend phải xác thực caller và quyền trước khi dùng service key. Admin/service có thể xóa nhân sự không còn FK chặn; quy trình phải dùng `resigned`, giới hạn key và xem audit.
 4. **Rollback tái lập rủi ro cũ.** Nó khôi phục lương trong employees, global role, policy `emp_delete` và ACL cũ. Không dùng rollback như trạng thái vận hành lâu dài.
 5. **Dữ liệu nhạy cảm trong snapshot/archive.** Snapshot chứa lương/quyền, nằm cùng database, cần mã hóa backup, chính sách retention và xóa có duyệt sau thời hạn lưu. DB admin có thể sửa snapshot; phải giữ log triển khai ngoài database.
@@ -393,8 +393,47 @@ Trạng thái: **READY FOR STAGING**. Chưa READY FOR PRODUCTION: chưa có bằ
 5. phase-1-service-role-privileges.sql   CHỈ Part A (READ-ONLY)
 ```
 - Bước 4 phải chạy trước mọi thay đổi quyền service_role, để ca 9 kiểm đúng quyền hiện tại.
-- File test: sửa 5 biến `\set` ở đầu; biến được nạp vào GUC `brewsip.t_*`; mỗi ca là `BEGIN; DO; ROLLBACK;`, lỗi được bắt và in `PASS`/`FAIL`, nên một ca lỗi không bỏ qua ca sau. Ca 5 (hai phiên) và ca 6 (quy trình) làm tay.
+- File test: xem mục 19 (cơ chế đã đổi: dừng ngay khi có lỗi).
 
 Công việc riêng, **chưa triển khai trong lượt này**: service-role Part B (thu hồi quyền), `phase-1-staging-archive.sql`, `phase-1-staging-reset.sql`, `phase-1-security-rollback.sql` (thứ tự khi cần: mục 17.2).
 
 Chưa kiểm thử: file test mới chỉ qua kiểm tra cú pháp SQL và PL/pgSQL; chưa chạy trên Staging.
+
+## 19. Hoàn thiện test harness, tách Part A/Part B (lượt tổng hợp)
+
+Trạng thái: **bộ nháp sẵn sàng bước vào Staging sau khi chuẩn bị xong fixture (mục 19.3)**. Tuyệt đối **chưa READY FOR PRODUCTION**: chưa có bằng chứng chạy thật trên bất kỳ database nào.
+
+### 19.1 Quy trình Staging (thay mục 18)
+```text
+0. Xác minh $SUPABASE_DB_URL trỏ đúng host/ref Staging (tosgmbcoylnkkktkqtwp)
+1. Chuẩn bị 5 tài khoản thử + mapping (mục 19.3), TRƯỚC migration
+2. phase-1-security-migration.sql
+3. phase-1-bootstrap-owner.sql                 (Owner A, một lần)
+4. phase-1-last-owner-guard.sql
+5. phase-1-last-owner-tests.sql                (ON_ERROR_STOP on; 1 PASS pre, 15 PASS ca, 0 FAIL)
+6. phase-1-service-role-privileges.sql         Part A — READ-ONLY, chỉ SELECT
+```
+Không thuộc quy trình này: `phase-1-service-role-privileges-part-b.draft.md` (**NOT APPROVED — DO NOT RUN**), archive, reset, rollback.
+
+### 19.2 Thay đổi
+| File | Thay đổi |
+|---|---|
+| phase-1-last-owner-tests.sql | `ON_ERROR_STOP on`; precheck lỗi -> `RAISE EXCEPTION`, script dừng. Precheck kiểm: 5 user_id khác nhau; đúng 1 Owner active là owner_a; 4 tài khoản còn lại không có owner; 5 profile active; manager/partner có quyền tại ít nhất một cửa hàng; 2 trigger đúng tên, đúng bảng, đúng `private.guard_last_owner()`, `tgenabled='O'`; quyền INSERT/UPDATE/DELETE trên `user_roles` của authenticated và service_role; service_role BYPASSRLS; `auth.uid()`/`auth.role()` đọc đúng claims giả lập. Mỗi ca chỉ bắt đúng SQLSTATE kỳ vọng; mọi lỗi khác và mọi FAIL đều dừng script. Ca 1 kiểm audit theo `record_id` của dòng Owner bị thu hồi, `actor_id`=owner_a và `old_data.user_id`=owner_b. Ca 7c chỉ PASS với `P0001` + đúng thông điệp `guard_store_permission()`, hoặc 0 dòng khi Partner thực sự có dòng phân quyền. 5 biến mặc định là chuỗi giữ chỗ không phải UUID, nên chưa thay sẽ dừng ngay. Lệnh chạy dùng `$SUPABASE_DB_URL`. |
+| phase-1-service-role-privileges.sql | Chỉ còn Part A trong `BEGIN READ ONLY`. Thêm: MAINTAIN khi PG ≥ 17, ACL thô cấp bảng, ACL cấp cột của service_role, CREATE/USAGE schema public/private cho 3 role, default privileges của mọi role tạo object, thuộc tính role. |
+| phase-1-service-role-privileges-part-b.draft.md (mới) | Toàn bộ SQL Part B và đề xuất `actor_kind` chuyển sang đây, giữ nguyên nội dung. Ghi rõ rủi ro `user_store_access`/`can_view_compensation`, `employee_compensation`, cần rà soát backend, và tác động lên rollback. |
+
+### 19.3 Chuẩn bị 5 tài khoản thử trên Staging
+- Owner A, Owner B, Partner, Manager, Other: tài khoản Auth thật **trên Staging**, do người vận hành tạo qua lời mời; không dùng UUID giả, không dùng tài khoản Production, agent không tạo tài khoản hay dữ liệu.
+- Partner và Manager phải có dòng `user_store_access` với role tương ứng. Các dòng này phải có trong `brewsip_role_mapping` **trước khi chạy migration**, để snapshot và rollback phản ánh đúng.
+- Mọi thay đổi mapping/quyền **sau** migration (kể cả gán quyền thử, Part B) làm dữ liệu lệch snapshot, khiến rollback dừng (fail-closed). Đó là hành vi đúng, không được nới điều kiện.
+
+### 19.4 Lưu ý vận hành
+- `phase-1-staging-reset.sql` xác nhận project ref bằng giá trị nhập tay, không tự xác định database đang kết nối. Người chạy phải tự đối chiếu host/ref trước khi thực thi.
+- Giữ nguyên các cảnh báo: backup độc lập ba lớp và PITR (15.5), không expose schema `private`, Auth lifecycle (GoTrue `supabase_auth_admin`), ACL thừa trên 8 bảng hiện có (rủi ro 1), giới hạn và BYPASSRLS của service_role.
+
+### 19.5 Chưa kiểm chứng runtime
+- Toàn bộ test harness, Part A và guard chưa chạy trên database thật; mới qua kiểm tra cú pháp.
+- Mã SQLSTATE thực tế của từng ca (đặc biệt 7a/7b: guard hay RLS trả `42501`; ca 3: thứ tự `trg_guard_profile` và `trg_last_owner_profiles`).
+- Ca 8: postgres không JWT đổi `is_active` có qua được `guard_profile` không; nếu không, script dừng với lỗi thật.
+- `auth.role()` đọc được `request.jwt.claims` trên phiên bản Auth của Staging (precheck sẽ dừng nếu không).
+- Ca 5 và ca 6 vẫn làm tay.
