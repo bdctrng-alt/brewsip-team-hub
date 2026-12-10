@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -66,6 +66,7 @@ function Employees() {
   const [edit, setEdit] = useState<EmployeeInput | null | undefined>(undefined);
   const [detail, setDetail] = useState<EmployeeInput | null>(null);
   const [success, setSuccess] = useState("");
+  const [inviteName, setInviteName] = useState("");
   const writable = access?.stores.filter((s) => can(access, "employees.manage", s.id)) ?? [];
   return (
     <>
@@ -77,6 +78,7 @@ function Employees() {
             <Button
               onClick={() => {
                 setSuccess("");
+                setInviteName("");
                 setEdit(null);
               }}
             >
@@ -88,6 +90,18 @@ function Employees() {
       {success && (
         <p role="status" className="mb-4 rounded-lg bg-muted p-3 text-sm">
           {success}
+          {inviteName && access?.owner && (
+            <>
+              {" "}
+              <Link
+                to="/cai-dat"
+                search={{ tab: "accounts", q: inviteName }}
+                className="font-medium text-primary underline"
+              >
+                Mời nhân viên này đăng nhập →
+              </Link>
+            </>
+          )}
         </p>
       )}
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
@@ -249,9 +263,10 @@ function Employees() {
           onClose={() => {
             setEdit(undefined);
           }}
-          onSaved={() => {
+          onSaved={(saved) => {
             setEdit(undefined);
             setSuccess("Đã lưu hồ sơ nhân viên.");
+            setInviteName(saved.created ? saved.full_name : "");
           }}
         />
       )}

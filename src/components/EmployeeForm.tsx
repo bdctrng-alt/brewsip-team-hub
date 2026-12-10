@@ -18,7 +18,7 @@ export function EmployeeForm({
   employee: EmployeeInput | null;
   storeId: string;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (saved: { full_name: string; created: boolean }) => void;
 }) {
   const { access } = useAuth();
   const [form, setForm] = useState<EmployeeInput>(
@@ -63,7 +63,7 @@ export function EmployeeForm({
         client.invalidateQueries({ queryKey: ["v1-employees"] }),
         client.invalidateQueries({ queryKey: ["v1-dashboard"] }),
       ]);
-      onSaved();
+      onSaved({ full_name: form.full_name.trim(), created: !employee });
     },
   });
   function submit(event: FormEvent) {

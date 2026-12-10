@@ -70,6 +70,7 @@ describe("Employee create form", () => {
     expect(input.status).toBe("active");
     expect(input.position).toBe("Barista");
     expect(input.date_of_birth).toBe("2001-02-03");
+    expect(onSaved).toHaveBeenCalledWith({ full_name: "Test employee", created: true });
   });
   it("generates the staff code and starts as active, so neither is asked on create", () => {
     open();
