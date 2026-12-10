@@ -8,7 +8,14 @@ import {
   selfChange,
   storeInput,
 } from "@/lib/admin";
-import { isStagingTarget, projectRef, tokenIssuedByStaging } from "@/lib/access";
+import {
+  isStagingTarget,
+  projectRef,
+  tokenIssuedByStaging,
+  resolveTarget,
+  PRODUCTION_URL,
+} from "@/lib/access";
+import { isProductionServiceKey } from "@/lib/admin.server";
 
 const jwt = (iss: string) => `x.${btoa(JSON.stringify({ iss })).replace(/=+$/, "")}.y`;
 describe("Staging target is exact", () => {
@@ -74,5 +81,43 @@ describe("Account and role rules", () => {
     expect(selfChange("a", "a")).toBe(true);
     expect(ownerRevocable(1, true)).toBe(false);
     expect(ownerRevocable(2, true)).toBe(true);
+  });
+});
+describe("database is chosen from the session issuer", () => {
+  const tok = (iss: string) => `a.${btoa(JSON.stringify({ iss }))}.b`;
+  const staging = { url: "https://tosgmbcoylnkkktkqtwp.supabase.co", key: "sb_publishable_s" };
+  it("Production session → Production only", () => {
+    expect(resolveTarget(tok(`${PRODUCTION_URL}/auth/v1`), staging)?.url).toBe(PRODUCTION_URL);
+    expect(
+      resolveTarget(tok(`${PRODUCTION_URL}/auth/v1`), { url: undefined, key: undefined })?.name,
+    ).toBe("production");
+  });
+  it("Staging session → Staging only, and only with valid config", () => {
+    expect(
+      resolveTarget(tok("https://tosgmbcoylnkkktkqtwp.supabase.co/auth/v1"), staging)?.name,
+    ).toBe("staging");
+    expect(
+      resolveTarget(tok("https://tosgmbcoylnkkktkqtwp.supabase.co/auth/v1"), {
+        url: PRODUCTION_URL,
+        key: "sb_publishable_s",
+      }),
+    ).toBeNull();
+  });
+  it("unknown or broken tokens → nothing", () => {
+    expect(resolveTarget(tok("https://x.supabase.co/auth/v1"), staging)).toBeNull();
+    expect(resolveTarget("garbage", staging)).toBeNull();
+  });
+  it("Production service key must be a secret key for Production", () => {
+    const jwt = (p: object) => `h.${btoa(JSON.stringify(p))}.s`;
+    expect(isProductionServiceKey("sb_secret_x")).toBe(true);
+    expect(isProductionServiceKey(jwt({ role: "service_role", ref: "aisvhznkfeyvwtzeekzp" }))).toBe(
+      true,
+    );
+    expect(isProductionServiceKey(jwt({ role: "service_role", ref: "tosgmbcoylnkkktkqtwp" }))).toBe(
+      false,
+    );
+    expect(isProductionServiceKey(jwt({ role: "anon", ref: "aisvhznkfeyvwtzeekzp" }))).toBe(false);
+    expect(isProductionServiceKey("sb_publishable_x")).toBe(false);
+    expect(isProductionServiceKey(undefined)).toBe(false);
   });
 });

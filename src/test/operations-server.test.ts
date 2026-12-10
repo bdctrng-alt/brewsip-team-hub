@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const caller = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/v1.server", () => ({ stagingCaller: caller }));
+vi.mock("@/lib/v1.server", () => ({ v1Caller: caller }));
 import {
   startRun,
   writeMaterial,

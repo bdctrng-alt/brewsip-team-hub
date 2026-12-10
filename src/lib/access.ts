@@ -87,13 +87,39 @@ export const PRODUCTION_REF = "aisvhznkfeyvwtzeekzp";
 export function projectRef(url: string | undefined) {
   return /^https:\/\/([a-z0-9]{20})\.supabase\.co$/.exec(url ?? "")?.[1] ?? null;
 }
-/** The access token must be issued by the Staging Auth server, never Production. */
-export function tokenIssuedByStaging(token: string) {
+/** Reads the (not yet verified) issuer of a JWT. Only used to route; the issuing project verifies it. */
+export function tokenIssuer(token: string) {
   try {
     const part = token.split(".")[1] ?? "";
     const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as { iss?: unknown };
-    return json.iss === `${STAGING_URL}/auth/v1`;
+    return typeof json.iss === "string" ? json.iss : null;
   } catch {
-    return false;
+    return null;
   }
+}
+/** The access token must be issued by the Staging Auth server, never Production. */
+export function tokenIssuedByStaging(token: string) {
+  return tokenIssuer(token) === `${STAGING_URL}/auth/v1`;
+}
+/** Production project (live app). The publishable key is public and also in the generated client. */
+export const PRODUCTION_URL = `https://${PRODUCTION_REF}.supabase.co`;
+export const PRODUCTION_PUBLISHABLE_KEY = "sb_publishable_eKnO_sMdJfjIXlUNeUwsjA_rlqJnGaO";
+export type V1Target = { name: "staging" | "production"; url: string; key: string };
+/**
+ * Picks the database from the session's issuer, so a session is only ever sent back to the
+ * project that issued it (Staging token → Staging, Production token → Production). The chosen
+ * project then verifies the token with getUser. Staging also requires its server config.
+ */
+export function resolveTarget(
+  token: string,
+  staging: { url: string | undefined; key: string | undefined },
+): V1Target | null {
+  const iss = tokenIssuer(token);
+  if (iss === `${STAGING_URL}/auth/v1`)
+    return isStagingTarget(staging.url, staging.key)
+      ? { name: "staging", url: STAGING_URL, key: staging.key! }
+      : null;
+  if (iss === `${PRODUCTION_URL}/auth/v1`)
+    return { name: "production", url: PRODUCTION_URL, key: PRODUCTION_PUBLISHABLE_KEY };
+  return null;
 }

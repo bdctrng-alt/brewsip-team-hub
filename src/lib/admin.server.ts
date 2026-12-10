@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
-import { stagingCaller } from "./v1.server";
-import { isStagingTarget, STAGING_URL } from "./access";
+import { v1Caller } from "./v1.server";
+import { isStagingTarget, PRODUCTION_REF, PRODUCTION_URL, STAGING_URL } from "./access";
 import {
   ADMIN_CONTRACT,
   compensationFlagAllowed,
@@ -14,29 +14,66 @@ import {
 
 /**
  * Owner-only caller. Layers, none of which replaces another:
- * 1. stagingCaller: exact Staging URL/ref, Staging-issued token, getUser, active profile.
+ * 1. v1Caller: database chosen from the session issuer (Staging or Production), getUser, active profile.
  * 2. Capability probe (contract 4) only proves the schema exists — not permission.
  * 3. Active Owner check here, and again inside every SECURITY DEFINER RPC in the database.
  */
 export async function adminCaller() {
-  const ctx = await stagingCaller();
+  const ctx = await v1Caller();
   const contract = await ctx.supabase.rpc("brewsip_admin_contract");
   if (contract.error || contract.data !== ADMIN_CONTRACT)
-    throw new Error("Staging chưa có schema Trung tâm quản trị đã nghiệm thu.");
+    throw new Error("Cơ sở dữ liệu chưa có schema Trung tâm quản trị đã nghiệm thu.");
   if (!ctx.access.active || !ctx.access.owner)
     throw new Error("Chỉ Brand Owner đang hoạt động được dùng Trung tâm quản trị.");
   return ctx;
 }
 
-/** Service-role client for Auth Admin API only; server-only, Staging-only, never for table writes. */
-export function stagingAuthAdmin() {
-  const key = process.env["BREWSIP_STAGING_SERVICE_ROLE_KEY"];
-  const url = process.env["BREWSIP_STAGING_URL"];
-  if (!isStagingTarget(url, process.env["BREWSIP_STAGING_PUBLISHABLE_KEY"]) || url !== STAGING_URL)
-    throw new Error("Cấu hình Staging không hợp lệ. Lời mời đã bị chặn.");
-  if (!key?.startsWith("sb_secret_"))
-    throw new Error("Chưa cấu hình khóa quản trị Staging phía máy chủ. Không gửi lời mời.");
-  return createClient(url, key, {
+/** True when a server key is a secret/service-role key for the Production project. */
+export function isProductionServiceKey(key: string | undefined) {
+  if (!key) return false;
+  if (key.startsWith("sb_secret_")) return true;
+  try {
+    const part = key.split(".")[1] ?? "";
+    const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as {
+      role?: unknown;
+      ref?: unknown;
+    };
+    return json.role === "service_role" && json.ref === PRODUCTION_REF;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Service-role client for the Auth Admin API only (sending invitations); server-only and never
+ * used for table writes. It always belongs to the same project as the Owner's session:
+ * Staging uses BREWSIP_STAGING_SERVICE_ROLE_KEY, Production uses the server secret
+ * SUPABASE_SERVICE_ROLE_KEY that Lovable Cloud provides.
+ */
+export function authAdmin(target: "staging" | "production") {
+  let url: string;
+  let key: string | undefined;
+  if (target === "staging") {
+    key = process.env["BREWSIP_STAGING_SERVICE_ROLE_KEY"];
+    const configured = process.env["BREWSIP_STAGING_URL"];
+    if (
+      !isStagingTarget(configured, process.env["BREWSIP_STAGING_PUBLISHABLE_KEY"]) ||
+      configured !== STAGING_URL
+    )
+      throw new Error("Cấu hình Staging không hợp lệ. Lời mời đã bị chặn.");
+    if (!key?.startsWith("sb_secret_"))
+      throw new Error("Chưa cấu hình khóa quản trị Staging phía máy chủ. Không gửi lời mời.");
+    url = STAGING_URL;
+  } else {
+    key = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+    const configured = process.env["SUPABASE_URL"];
+    if (configured && configured.replace(/\/$/, "") !== PRODUCTION_URL)
+      throw new Error("Cấu hình máy chủ không khớp Production. Lời mời đã bị chặn.");
+    if (!isProductionServiceKey(key))
+      throw new Error("Chưa cấu hình khóa quản trị phía máy chủ. Không gửi lời mời.");
+    url = PRODUCTION_URL;
+  }
+  return createClient(url, key!, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: (i, init) => fetch(i, { ...init, signal: AbortSignal.timeout(10000) }) },
   }).auth.admin;
@@ -84,7 +121,7 @@ export async function writeStore(input: StoreInput) {
  * the invitation as link_failed for retry; no Auth user is ever deleted here.
  */
 export async function invite(input: { employee_id: string; email: string; role: StoreRoleName }) {
-  const { supabase } = await adminCaller();
+  const { supabase, target } = await adminCaller();
   const begin = await supabase.rpc("brewsip_admin_begin_invitation", {
     _employee: input.employee_id,
     _email: input.email,
@@ -92,20 +129,25 @@ export async function invite(input: { employee_id: string; email: string; role: 
   });
   if (begin.error) fail("Không tạo được lời mời.", begin.error);
   const row = begin.data as { id: string; auth_user_id: string | null; email: string };
-  return deliver(supabase, row);
+  return deliver(supabase, target, row);
 }
 export async function resend(input: { invitation_id: string }) {
-  const { supabase } = await adminCaller();
+  const { supabase, target } = await adminCaller();
   const r = await supabase.rpc("brewsip_admin_open_invitation", { _id: input.invitation_id });
   if (r.error) fail("Lời mời không còn hiệu lực để gửi lại.", r.error);
-  return deliver(supabase, r.data as { id: string; auth_user_id: string | null; email: string });
+  return deliver(
+    supabase,
+    target,
+    r.data as { id: string; auth_user_id: string | null; email: string },
+  );
 }
-type Caller = Awaited<ReturnType<typeof stagingCaller>>["supabase"];
+type Caller = Awaited<ReturnType<typeof v1Caller>>["supabase"];
 async function deliver(
   supabase: Caller,
+  target: "staging" | "production",
   row: { id: string; auth_user_id: string | null; email: string },
 ) {
-  const admin = stagingAuthAdmin();
+  const admin = authAdmin(target);
   let userId = row.auth_user_id;
   if (userId) {
     const existing = await admin.getUserById(userId);
@@ -253,7 +295,7 @@ export async function writeStoreScope(input: {
 }
 /** Display names for people the caller may already see (RLS-scoped RPC); any active role. */
 export async function readPeopleNames(ids: string[]) {
-  const { supabase } = await stagingCaller();
+  const { supabase } = await v1Caller();
   if (!ids.length) return {} as Record<string, string>;
   const r = await supabase.rpc("brewsip_person_names", { _ids: ids });
   if (r.error) throw new Error("Không tải được tên người thực hiện.");

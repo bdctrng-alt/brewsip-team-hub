@@ -1178,7 +1178,7 @@ END $$;
 DO $$ DECLARE bad text; BEGIN
   -- Mục default của postgres không còn cấp quyền cho PUBLIC/anon/authenticated
   -- trong public/private, và có mục global functions không chứa PUBLIC.
-  SELECT string_agg(coalesce(d.defaclnamespace::regnamespace::text,'global')||':'||d.defaclobjtype||':'||d.defaclacl::text,'; ')
+  SELECT string_agg(coalesce(d.defaclnamespace::regnamespace::text,'global')||':'||d.defaclobjtype::text||':'||d.defaclacl::text,'; ')
   INTO bad FROM pg_catalog.pg_default_acl d, LATERAL pg_catalog.aclexplode(d.defaclacl) a
   WHERE d.defaclrole='postgres'::regrole
     AND (d.defaclnamespace=0 OR d.defaclnamespace IN ('public'::regnamespace,'private'::regnamespace))

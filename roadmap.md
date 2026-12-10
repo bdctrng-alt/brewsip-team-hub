@@ -21,4 +21,6 @@
 - [x] Xét tăng lương: Manager proposes, Owner approves, violations excluded; SQL 07 applied on Staging, page + server paths + tests
 - [x] Staging build mode (`vite --mode staging`) signs in against Staging; Production client untouched
 - [ ] Host the Staging build for click-through testing (owner chose to postpone)
-- [ ] Production rollout of Phase 1 + V1 01–07 (needs owner approval and a Production backup)
+- [x] Production rollout of Phase 1 + V1 01–07 + private buckets (2026-12-10, owner-approved, backup first); Owner bdctrng; acceptance 103/103 on Production (`production-rls-acceptance.sql`, rolled back)
+- [x] App server functions route each session to the project that issued it, so the live (Production) app can use V1 screens
+- [ ] Click-through test of the live app as Owner (sign in, add a store manager, invite staff)

@@ -1,4 +1,4 @@
-import { stagingCaller } from "./v1.server";
+import { v1Caller } from "./v1.server";
 import { can } from "./access";
 import {
   completionReady,
@@ -13,11 +13,11 @@ import {
   type ItemResponse,
 } from "./operations";
 async function caller() {
-  const ctx = await stagingCaller();
+  const ctx = await v1Caller();
   const probe = await ctx.supabase.rpc("brewsip_operations_contract");
   if (probe.error || probe.data !== 2)
     throw new Error(
-      "Đào tạo và Checklist đang khóa: Staging chưa có bộ SQL và Storage đã nghiệm thu.",
+      "Đào tạo và Checklist đang khóa: cơ sở dữ liệu chưa có bộ SQL và Storage đã nghiệm thu.",
     );
   return ctx;
 }
@@ -340,7 +340,7 @@ export async function uploadFile(data: FormData) {
   const upload = await supabase.storage
     .from(kind === "materials" ? "brewsip-training" : "brewsip-checklists")
     .upload(path, file, { contentType: file.type, upsert: false });
-  failure(upload.error, "Không tải được tệp. Kiểm tra bucket private và quyền Staging.");
+  failure(upload.error, "Không tải được tệp. Kiểm tra bucket private và quyền truy cập.");
   return { path };
 }
 export async function signedFile(path: string) {

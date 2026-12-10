@@ -1,4 +1,4 @@
-import { stagingCaller } from "./v1.server";
+import { v1Caller } from "./v1.server";
 import { can } from "./access";
 import {
   canManageRule,
@@ -17,10 +17,12 @@ import {
 } from "./performance";
 import type { z } from "zod";
 async function caller() {
-  const ctx = await stagingCaller();
+  const ctx = await v1Caller();
   const p = await ctx.supabase.rpc("brewsip_performance_contract");
   if (p.error || p.data !== 3)
-    throw new Error("Vi phạm và KPI đang khóa: Staging chưa có SQL và Storage đã nghiệm thu.");
+    throw new Error(
+      "Vi phạm và KPI đang khóa: cơ sở dữ liệu chưa có SQL và Storage đã nghiệm thu.",
+    );
   return ctx;
 }
 function fail(error: unknown, message: string) {
@@ -250,10 +252,7 @@ export async function uploadEvidence(data: FormData) {
     .upload(path, f, { contentType: f.type, upsert: false });
   fail(u.error, "Không tải được ảnh. Kiểm tra quyền Storage.");
   const a = await supabase.rpc("brewsip_attach_violation_evidence", { _record: id, _path: path });
-  fail(
-    a.error,
-    "Ảnh đã tải nhưng chưa gắn vào biên bản; cần kiểm tra tệp chưa sử dụng trên Staging.",
-  );
+  fail(a.error, "Ảnh đã tải nhưng chưa gắn vào biên bản; cần kiểm tra tệp chưa sử dụng.");
   return { path };
 }
 export async function openEvidence(id: string) {
