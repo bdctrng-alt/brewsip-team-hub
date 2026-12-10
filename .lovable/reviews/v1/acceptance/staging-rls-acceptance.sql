@@ -134,5 +134,36 @@ SELECT pg_temp.t('read unattached draft file (staff)','MU',$$select count(*) fro
 SELECT pg_temp.t('read training file (other store)','S',$$select count(*) from storage.objects$$,'0');
 SELECT pg_temp.t('delete file','O',$$with x as (delete from storage.objects returning 1) select count(*) from x$$,'error');
 
-SELECT n, name, who, expect, got, pass FROM _r ORDER BY n;
+-- ===== Xét tăng lương (07) =====
+SELECT pg_temp.t('raise candidates (manager TP, not self)','M','select count(*) from brewsip_raise_candidates()','4');
+SELECT pg_temp.t('raise candidates pay hidden (no flag)','M','select bool_or(pay_visible)::text from brewsip_raise_candidates()','false');
+SELECT pg_temp.t('raise candidates pay shown (flag)','MU','select bool_and(pay_visible)::text from brewsip_raise_candidates()','true');
+SELECT pg_temp.t('raise candidates (staff)','S','select count(*) from brewsip_raise_candidates()','0');
+SELECT pg_temp.t('raise candidates (shift leader)','SL','select count(*) from brewsip_raise_candidates()','0');
+SELECT pg_temp.t('raise candidates (partner)','P','select count(*) from brewsip_raise_candidates()','0');
+SELECT pg_temp.t('raise facts exclude violations','O',$$select (facts ? 'points' or facts ? 'approved' or facts ? 'pending')::text from brewsip_raise_candidates() where employee_id='33333333-0000-4000-8000-000000000004'$$,'false');
+SELECT pg_temp.t('propose raise','M',$$select (brewsip_propose_raise('33333333-0000-4000-8000-000000000005',null,26000,'Làm tốt 6 tháng') is not null)::text$$,'true');
+SELECT pg_temp.t('propose twice','M',$$select brewsip_propose_raise('33333333-0000-4000-8000-000000000005',null,27000,'x')::text$$,'error');
+SELECT pg_temp.t('propose for self','M',$$select brewsip_propose_raise('33333333-0000-4000-8000-000000000003',null,99000,'x')::text$$,'error');
+SELECT pg_temp.t('propose other store','M',$$select brewsip_propose_raise('33333333-0000-4000-8000-000000000006',null,30000,'x')::text$$,'error');
+SELECT pg_temp.t('propose (staff)','S',$$select brewsip_propose_raise('33333333-0000-4000-8000-000000000006',null,30000,'x')::text$$,'error');
+SELECT pg_temp.t('propose (shift leader)','SL',$$select brewsip_propose_raise('33333333-0000-4000-8000-000000000005',null,30000,'x')::text$$,'error');
+SELECT pg_temp.t('propose (partner)','P',$$select brewsip_propose_raise('33333333-0000-4000-8000-000000000006',null,30000,'x')::text$$,'error');
+SELECT pg_temp.t('read proposals table directly','M','select count(*) from raise_proposals','error');
+SELECT pg_temp.t('proposals visible (manager TP)','M','select count(*) from brewsip_raise_proposals()','1');
+SELECT pg_temp.t('proposals visible (manager CL)','MU','select count(*) from brewsip_raise_proposals()','0');
+SELECT pg_temp.t('proposals visible (staff)','S','select count(*) from brewsip_raise_proposals()','0');
+SELECT pg_temp.t('current pay masked (no flag)','M','select coalesce(current_hourly_rate::text,$n$hidden$n$) from brewsip_raise_proposals()','hidden');
+SELECT pg_temp.t('current pay (owner)','O','select current_hourly_rate::text from brewsip_raise_proposals()','24000');
+SELECT pg_temp.t('approve (manager)','M',$$select 1 from brewsip_decide_raise((select id from brewsip_raise_proposals(null,'pending')),true,null,null)$$,'error');
+SELECT pg_temp.t('reject without reason','O',$$select 1 from brewsip_decide_raise((select id from brewsip_raise_proposals(null,'pending')),false,'',null)$$,'error');
+SELECT pg_temp.t('approve (owner)','O',$$select 1 from brewsip_decide_raise((select id from brewsip_raise_proposals(null,'pending')),true,'Đồng ý',null)$$,'1');
+SELECT pg_temp.t('salary updated after approval','O',$$select hourly_rate::text from employee_compensation where employee_id='33333333-0000-4000-8000-000000000005'$$,'26000');
+SELECT pg_temp.t('decide again','O',$$select 1 from brewsip_decide_raise((select id from brewsip_raise_proposals(null,'approved')),false,'x',null)$$,'error');
+SELECT pg_temp.t('last raise date in facts','O',$$select (facts->>'last_raise_date' is not null)::text from brewsip_raise_candidates() where employee_id='33333333-0000-4000-8000-000000000005'$$,'true');
+SELECT pg_temp.t('propose then cancel','M',$$select 1 from brewsip_cancel_raise(brewsip_propose_raise('33333333-0000-4000-8000-000000000002',null,25000,'Thử'))$$,'1');
+SELECT pg_temp.t('cancel someone else proposal','MU',$$select 1 from brewsip_cancel_raise((select id from brewsip_raise_proposals(null,'cancelled')))$$,'error');
+
+SELECT 0 AS n, format('PASSED %s / %s', count(*) FILTER (WHERE pass), count(*)) AS name, '' AS who, '' AS expect, '' AS got, bool_and(pass) AS pass FROM _r
+UNION ALL SELECT n, name, who, expect, got, pass FROM _r WHERE NOT pass ORDER BY 1;
 ROLLBACK;

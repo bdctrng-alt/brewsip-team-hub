@@ -123,3 +123,6 @@ Order: … → 05 → `06-admin-center.draft.sql`; inverse `06-admin-center.roll
 - Server needs `BREWSIP_STAGING_SERVICE_ROLE_KEY` (sb_secret_, server-only) solely for Auth Admin invite/getUserById; table writes stay caller-scoped RPC/RLS.
 ### Acceptance still required on Staging
 Two-session last-owner race, invite/resend/cancel with real email, link-failure retry, inactive-store refusal, policy rewrite result (list `pg_policies` before/after), five roles × two stores, locked account with live JWT, rollback on a copy.
+
+## Raise proposals tranche (07) — applied on Staging 2026-12-10
+Order: … → 06 → `07-raise-proposals.draft.sql`. Rule chosen by the Owner: a store Manager proposes a new hourly/monthly pay with a reason; the page shows seniority, last raise, training, 90-day checklist contributions and the latest monthly review, never violations. Only an active Owner approves (writes `employee_compensation` in the same transaction) or rejects with a reason; the proposer or Owner may cancel a pending one. One pending proposal per employee; no self-proposals; table has no client grants (RPC only), current pay is masked unless `private.can_view_compensation`. Contract 5. Staging acceptance: 28 checks in `acceptance/staging-rls-acceptance.sql` (total 103/103).
