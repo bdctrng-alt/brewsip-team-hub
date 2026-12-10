@@ -51,13 +51,30 @@ export const NAV_ITEMS = [
 ] as const satisfies readonly NavItem[];
 
 export const ROLES = [
-  { key: "owner", label: "Chủ thương hiệu", desc: "Toàn quyền hệ thống" },
-  { key: "partner", label: "Đối tác kinh doanh", desc: "Truy cập các cửa hàng được cấp quyền" },
+  { key: "owner", label: "Chủ thương hiệu", desc: "Quản trị và phê duyệt toàn hệ thống" },
+  {
+    key: "operating_partner",
+    label: "Operating Partner",
+    desc: "Tuyển dụng, điều hành và giám sát cửa hàng được giao; duyệt khi được Owner ủy quyền",
+  },
+  {
+    key: "partner",
+    label: "Đối tác giám sát",
+    desc: "Theo dõi báo cáo và kết quả kinh doanh; đề xuất KPI và tăng lương",
+  },
   {
     key: "manager",
     label: "Quản lý cửa hàng",
-    desc: "Quản lý nhân sự và hồ sơ cửa hàng được giao",
+    desc: "Quản lý nhân sự và vận hành cửa hàng; đề xuất cần cấp trên duyệt",
   },
-  { key: "shift_leader", label: "Trưởng ca", desc: "Tạo checklist ca và biên bản vi phạm" },
-  { key: "staff", label: "Nhân viên", desc: "Xem hồ sơ cá nhân, KPI và gửi giải trình" },
+  {
+    key: "shift_leader",
+    label: "Trưởng ca",
+    desc: "Điều hành ca, thực hiện và kiểm soát công việc",
+  },
+  {
+    key: "staff",
+    label: "Nhân viên",
+    desc: "Thực hiện công việc, học tập và theo dõi kết quả cá nhân",
+  },
 ];

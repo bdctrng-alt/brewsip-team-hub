@@ -30,7 +30,7 @@ export function RuleForm({
 }) {
   const { access } = useAuth();
   const [name, setName] = useState(rule?.violation_name ?? "");
-  const [code, setCode] = useState(rule?.violation_code ?? "");
+  const code = rule?.violation_code ?? "";
   const [category, setCategory] = useState(rule?.category ?? "");
   const [severity, setSeverity] = useState<"V1" | "V2" | "V3" | "V4">(rule?.severity ?? "V1");
   const [points, setPoints] = useState(rule?.point_deduction ?? 0);
@@ -66,14 +66,12 @@ export function RuleForm({
           : "Quy tắc chung · chỉ Owner quản lý"}
         . Lịch sử biên bản không đổi.
       </p>
-      <Label htmlFor="rule-code">Mã quy tắc</Label>
-      <Input
-        id="rule-code"
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        required
-        maxLength={50}
-      />
+      {rule && (
+        <>
+          <Label htmlFor="rule-code">Mã quy tắc</Label>
+          <Input id="rule-code" value={code} readOnly disabled />
+        </>
+      )}
       <Label htmlFor="rule-name">Tên quy tắc</Label>
       <Input
         id="rule-name"
@@ -248,6 +246,9 @@ export function ViolationDetail({
     () => setText(""),
   );
   const r = query.data?.record;
+  // Nobody approves a report they wrote themselves.
+  const approver =
+    !!r && can(access, "violations.approve", r.store_id) && r.reported_by !== access?.userId;
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5" aria-label="Chi tiết biên bản">
       <div className="flex justify-between gap-2">
@@ -269,7 +270,7 @@ export function ViolationDetail({
           </p>
           <p className="whitespace-pre-wrap text-sm">{r.description}</p>
           <p className="text-sm">Giải trình: {r.employee_explanation ?? "Chưa có"}</p>
-          {r.status === "pending" && (own || can(access, "violations.approve", r.store_id)) && (
+          {r.status === "pending" && (own || approver) && (
             <div className="space-y-2">
               <Label htmlFor="detail-text">{own ? "Nội dung giải trình" : "Lý do xử lý"}</Label>
               <Textarea
@@ -286,7 +287,7 @@ export function ViolationDetail({
                   Gửi giải trình
                 </Button>
               )}
-              {can(access, "violations.approve", r.store_id) && (
+              {approver && (
                 <div className="flex gap-2">
                   <Button
                     disabled={d.isPending || !text.trim()}

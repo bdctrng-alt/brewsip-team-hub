@@ -1,11 +1,20 @@
 import { z } from "zod";
 
-export const roleSchema = z.enum(["owner", "partner", "manager", "shift_leader", "staff"]);
+export const roleSchema = z.enum([
+  "owner",
+  "operating_partner",
+  "partner",
+  "manager",
+  "shift_leader",
+  "staff",
+]);
 export type Role = z.infer<typeof roleSchema>;
 export type StoreRole = {
   store_id: string;
   role: Exclude<Role, "owner">;
   can_view_compensation: boolean;
+  /** Operating Partner only: the Owner delegated approvals at this store. */
+  can_approve?: boolean;
 };
 export type Access = {
   userId: string;
@@ -19,33 +28,43 @@ export type Permission =
   | "employees.manage"
   | "colleagues.read"
   | "content.manage"
+  | "content.approve"
   | "checklist.perform"
   | "violations.report"
   | "violations.approve"
+  | "raises.propose"
   | "access.manage"
   | "compensation.read";
+// An Operating Partner works like a store Manager; it approves only where the Owner delegated.
 const grants: Record<Permission, readonly Role[]> = {
-  "employees.read": ["partner", "manager"],
-  "employees.manage": ["manager"],
-  "colleagues.read": ["partner", "manager", "shift_leader"],
-  "content.manage": ["manager"],
-  "checklist.perform": ["manager", "shift_leader", "staff"],
-  "violations.report": ["manager", "shift_leader"],
+  "employees.read": ["operating_partner", "partner", "manager"],
+  "employees.manage": ["operating_partner", "manager"],
+  "colleagues.read": ["operating_partner", "partner", "manager", "shift_leader"],
+  "content.manage": ["operating_partner", "manager"],
+  "content.approve": [],
+  "checklist.perform": ["operating_partner", "manager", "shift_leader", "staff"],
+  "violations.report": ["operating_partner", "manager", "shift_leader"],
   "violations.approve": ["manager"],
+  "raises.propose": ["operating_partner", "partner", "manager"],
   "access.manage": [],
   "compensation.read": [],
 };
+function granted(r: StoreRole, permission: Permission) {
+  if (permission === "compensation.read")
+    return (r.role === "manager" || r.role === "operating_partner") && r.can_view_compensation;
+  // Delegated approvals: training, violations, KPI target and bonus split.
+  if (
+    (permission === "content.approve" || permission === "violations.approve") &&
+    r.role === "operating_partner"
+  )
+    return r.can_approve === true;
+  return grants[permission].includes(r.role);
+}
 export function can(access: Access | null, permission: Permission, storeId?: string): boolean {
   if (!access?.active) return false;
   if (access.owner) return true;
   if (!storeId || !access.stores.some((s) => s.id === storeId && s.is_active)) return false;
-  return access.storeRoles.some(
-    (r) =>
-      r.store_id === storeId &&
-      (permission === "compensation.read"
-        ? r.role === "manager" && r.can_view_compensation
-        : grants[permission].includes(r.role)),
-  );
+  return access.storeRoles.some((r) => r.store_id === storeId && granted(r, permission));
 }
 export function hasOperationalAccess(access: Access | null) {
   return (

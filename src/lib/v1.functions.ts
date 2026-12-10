@@ -44,6 +44,10 @@ export const getDashboard = createServerFn({ method: "GET" })
   .inputValidator(z.object({ store: z.uuid().optional() }))
   .handler(async ({ data }) => (await import("./v1.server")).readDashboard(data.store));
 
+export const getMyPay = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .handler(async () => (await import("./v1.server")).readMyPay());
+
 export const getEmployeeHistory = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(z.object({ id: z.uuid() }))

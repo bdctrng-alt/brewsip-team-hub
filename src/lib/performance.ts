@@ -3,7 +3,8 @@ import { can, type Access } from "./access";
 export const ruleInput = z.object({
   id: z.uuid().optional(),
   store_id: z.uuid().nullable(),
-  violation_code: z.string().trim().min(1).max(50),
+  // Blank on create: the database assigns the next VP001-style code. Never changed afterwards.
+  violation_code: z.string().trim().max(50),
   violation_name: z.string().trim().min(1).max(200),
   category: z.string().trim().max(100),
   severity: z.enum(["V1", "V2", "V3", "V4"]),

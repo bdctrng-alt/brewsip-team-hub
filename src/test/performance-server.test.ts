@@ -80,13 +80,14 @@ describe("performance server paths (synthetic client, not live database)", () =>
   it("rule create never sets actor or history on client input", async () => {
     responses.push({ data: { id }, error: null });
     await writeRule(rule);
-    expect(chain["insert"]).toHaveBeenCalledWith(rule);
+    expect(chain["insert"]).toHaveBeenCalledWith({ ...rule, violation_code: "" });
   });
   it("rule edit uses expected timestamp", async () => {
     responses.push({ data: { store_id: store }, error: null }, { data: { id }, error: null });
     await writeRule({ ...rule, id, expected_updated_at: "stamp" });
     expect(chain["eq"]).toHaveBeenCalledWith("updated_at", "stamp");
     expect(chain["update"]?.mock.calls[0]?.[0]).not.toHaveProperty("expected_updated_at");
+    expect(chain["update"]?.mock.calls[0]?.[0]).not.toHaveProperty("violation_code");
   });
   it("manager cannot edit global or another store rule", async () => {
     responses.push({ data: { store_id: null }, error: null });

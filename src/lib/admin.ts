@@ -2,7 +2,13 @@ import { z } from "zod";
 import type { Role } from "./access";
 
 export const ADMIN_CONTRACT = 4;
-export const storeRoleSchema = z.enum(["partner", "manager", "shift_leader", "staff"]);
+export const storeRoleSchema = z.enum([
+  "operating_partner",
+  "partner",
+  "manager",
+  "shift_leader",
+  "staff",
+]);
 export type StoreRoleName = z.infer<typeof storeRoleSchema>;
 
 export const storeInput = z.object({
@@ -36,6 +42,8 @@ export const storeRoleInput = z.object({
   store_id: z.uuid(),
   role: storeRoleSchema.nullable(), // null revokes the store role
   can_view_compensation: z.boolean(),
+  /** "Ủy quyền phê duyệt": Operating Partner only. */
+  can_approve: z.boolean().default(false),
   reason: z.string().trim().min(3).max(500),
 });
 export const ownerInput = z.object({
@@ -69,7 +77,12 @@ export type AdminAccount = {
   employee_store_id: string | null;
   is_active: boolean | null;
   owner: boolean;
-  roles: { store_id: string; role: StoreRoleName; can_view_compensation: boolean }[];
+  roles: {
+    store_id: string;
+    role: StoreRoleName;
+    can_view_compensation: boolean;
+    can_approve?: boolean;
+  }[];
   invitation: { id: string; status: InvitationStatus; sent_at: string | null } | null;
 };
 export type AuditRow = {
@@ -105,9 +118,13 @@ export function canResend(status: InvitationStatus) {
   return status === "sent" || status === "link_failed" || status === "pending";
 }
 export const canCancel = canResend;
-/** Compensation visibility is a Manager-only flag. */
+/** Compensation visibility is a Manager / Operating Partner flag. */
 export function compensationFlagAllowed(role: StoreRoleName | null, flag: boolean) {
-  return !flag || role === "manager";
+  return !flag || role === "manager" || role === "operating_partner";
+}
+/** Approval delegation is only for an Operating Partner. */
+export function approveFlagAllowed(role: StoreRoleName | null, flag: boolean) {
+  return !flag || role === "operating_partner";
 }
 /** New assignments only target active stores; history stays readable. */
 export function assignableStore(store: { is_active: boolean } | undefined) {
@@ -122,6 +139,7 @@ export function ownerRevocable(activeOwnerCount: number, targetIsActiveOwner: bo
 }
 export const ROLE_LABEL: Record<Role, string> = {
   owner: "Brand Owner",
+  operating_partner: "Operating Partner",
   partner: "Business Partner",
   manager: "Store Manager",
   shift_leader: "Shift Leader",

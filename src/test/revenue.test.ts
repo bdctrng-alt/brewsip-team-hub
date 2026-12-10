@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const caller = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/v1.server", () => ({ v1Caller: caller }));
 import { decideSplit, decideTarget, readMonth, saveSplit, setTarget } from "@/lib/revenue.server";
-import { decisionInput, reachedTier, splitInput, targetInput } from "@/lib/revenue";
+import { decisionInput, dots, reachedTier, splitInput, targetInput } from "@/lib/revenue";
 
 const store = "67b75b42-99e8-40f2-91f2-22dca56a7e19",
   id = "7eb9b03f-9faa-44b3-ad41-de6d5eb3d640";
@@ -13,10 +13,10 @@ const tiers = [
 ];
 let rpc: ReturnType<typeof vi.fn>;
 let calls: Record<string, unknown>;
-let contract = 6;
+let contract = 7;
 beforeEach(() => {
   calls = {};
-  contract = 6;
+  contract = 7;
   rpc = vi.fn(async (name: string, args?: unknown) => {
     calls[name] = args;
     return name === "brewsip_kpi_contract"
@@ -27,6 +27,11 @@ beforeEach(() => {
 });
 
 describe("revenue tiers", () => {
+  it("shows money with dots between thousands", () => {
+    expect(dots("300000000")).toBe("300.000.000");
+    expect(dots("300.000.0001")).toBe("3.000.000.001");
+    expect(dots("")).toBe("");
+  });
   it("picks the highest tier reached", () => {
     expect(reachedTier(100_000_000, 105_000_000, tiers)).toEqual({
       percent_achieved: 105,
@@ -64,9 +69,9 @@ describe("revenue tiers", () => {
 });
 
 describe("revenue server", () => {
-  it("stays locked until SQL 09 is applied", async () => {
-    contract = 5;
-    await expect(readMonth({ month: "2026-12" })).rejects.toThrow(/SQL 09/);
+  it("stays locked until SQL 11b is applied", async () => {
+    contract = 6;
+    await expect(readMonth({ month: "2026-12" })).rejects.toThrow(/SQL 11b/);
   });
   it("passes the month and store to the database", async () => {
     await readMonth({ month: "2026-12", store });
@@ -83,15 +88,22 @@ describe("revenue server", () => {
     await saveSplit({ id, submit: true, shares: [{ employee_id: id, amount: 5, note: "" }] });
     expect(calls["brewsip_kpi_save_split"]).toMatchObject({ _id: id, _submit: true });
   });
-  it("only an Owner decides targets and splits", async () => {
-    await expect(decideTarget({ id, approve: true, note: "" })).rejects.toThrow(/Owner/);
-    await expect(decideSplit({ id, approve: true, note: "" })).rejects.toThrow(/Owner/);
-    expect(calls["brewsip_kpi_decide_target"]).toBeUndefined();
+  it("leaves approval rights to the database (Owner or delegated OP, never self)", async () => {
+    rpc.mockImplementation(async (name: string) =>
+      name === "brewsip_kpi_contract"
+        ? { data: 7, error: null }
+        : {
+            data: null,
+            error: { message: "Không được tự duyệt chỉ tiêu do chính mình đề xuất" },
+          },
+    );
+    await expect(decideTarget({ id, approve: true, note: "" })).rejects.toThrow(/tự duyệt/);
+    await expect(decideSplit({ id, approve: true, note: "" })).rejects.toThrow(/tự duyệt/);
   });
   it("keeps the database's Vietnamese message", async () => {
     rpc.mockImplementation(async (name: string) =>
       name === "brewsip_kpi_contract"
-        ? { data: 6, error: null }
+        ? { data: 7, error: null }
         : { data: null, error: { message: "Tổng chia (5) vượt quỹ thưởng (1)" } },
     );
     await expect(

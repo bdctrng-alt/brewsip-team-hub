@@ -76,7 +76,12 @@ describe("Employee create form", () => {
     open();
     expect(screen.queryByLabelText(/Mã nhân viên/)).toBeNull();
     expect(screen.queryByLabelText("Trạng thái")).toBeNull();
-    expect(screen.getByText(/Mã nhân viên sẽ được tạo tự động/)).toBeInTheDocument();
+    expect(screen.queryByText(/tự động/)).toBeNull();
+  });
+  it("shows the staff code read-only when editing", () => {
+    open(existing);
+    expect(screen.getByLabelText("Mã nhân viên")).toHaveValue("NV0007");
+    expect(screen.getByLabelText("Mã nhân viên")).toBeDisabled();
   });
   it("requires a phone number", async () => {
     open();

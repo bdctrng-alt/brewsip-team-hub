@@ -81,7 +81,13 @@ function Modal({
   );
 }
 const select = "h-9 w-full rounded-md border bg-background px-3 text-sm";
-export const STORE_ROLES: StoreRoleName[] = ["partner", "manager", "shift_leader", "staff"];
+export const STORE_ROLES: StoreRoleName[] = [
+  "operating_partner",
+  "partner",
+  "manager",
+  "shift_leader",
+  "staff",
+];
 
 export function StoreForm({ store, onClose }: { store: AdminStore | null; onClose: () => void }) {
   const save = useServerFn(saveStore);
@@ -438,6 +444,7 @@ export function AccountDetail({
     store_id: stores.find((s) => s.is_active)?.id ?? "",
     role: "staff" as StoreRoleName,
     comp: false,
+    approve: false,
   });
   const state = accountState(account);
   const self = account.user_id === selfId;
@@ -534,6 +541,7 @@ export function AccountDetail({
                   <span>
                     {storeName(r.store_id)} · {ROLE_LABEL[r.role]}
                     {r.can_view_compensation ? " · Xem lương" : ""}
+                    {r.can_approve ? " · Được ủy quyền phê duyệt" : ""}
                   </span>
                   <ReasonAction
                     label="Thu hồi"
@@ -575,7 +583,12 @@ export function AccountDetail({
                 className={select}
                 value={draft.role}
                 onChange={(e) =>
-                  setDraft({ ...draft, role: e.target.value as StoreRoleName, comp: false })
+                  setDraft({
+                    ...draft,
+                    role: e.target.value as StoreRoleName,
+                    comp: false,
+                    approve: false,
+                  })
                 }
               >
                 {STORE_ROLES.map((r) => (
@@ -584,14 +597,32 @@ export function AccountDetail({
                   </option>
                 ))}
               </select>
-              {draft.role === "manager" && (
+              {(draft.role === "manager" || draft.role === "operating_partner") && (
                 <label className="flex items-center gap-2 sm:col-span-2">
                   <input
                     type="checkbox"
                     checked={draft.comp}
                     onChange={(e) => setDraft({ ...draft, comp: e.target.checked })}
                   />
-                  Cho phép xem lương (can_view_compensation)
+                  Cho phép xem lương nhân viên cửa hàng này
+                </label>
+              )}
+              {draft.role === "operating_partner" && (
+                <label className="flex items-start gap-2 sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={draft.approve}
+                    onChange={(e) => setDraft({ ...draft, approve: e.target.checked })}
+                  />
+                  <span>
+                    Ủy quyền phê duyệt
+                    <span className="block text-xs text-muted-foreground">
+                      Được duyệt tài liệu đào tạo, biên bản vi phạm, chỉ tiêu KPI và bảng chia
+                      thưởng của cửa hàng này. Tăng lương vẫn chỉ Owner duyệt. Không ai được tự
+                      duyệt đề xuất của chính mình.
+                    </span>
+                  </span>
                 </label>
               )}
               <div className="sm:col-span-2">
@@ -605,6 +636,7 @@ export function AccountDetail({
                       store_id: draft.store_id,
                       role: draft.role,
                       can_view_compensation: draft.comp,
+                      can_approve: draft.approve,
                       reason,
                     })
                   }

@@ -26,7 +26,14 @@ function failure(
   message = "Không lưu được dữ liệu. Kiểm tra quyền, phiên bản và các hạng mục bắt buộc.",
 ) {
   if (error)
-    throw new Error(error.code === "23505" ? "Bản ghi đã tồn tại; vui lòng tải lại." : message);
+    throw new Error(
+      error.code === "23505"
+        ? "Bản ghi đã tồn tại; vui lòng tải lại."
+        : // Approval rules raised by the database carry a Vietnamese message for the user.
+          error.code === "P0001" && /duyệt/i.test(error.message ?? "")
+          ? error.message!
+          : message,
+    );
 }
 export async function readTraining(input: {
   store?: string | undefined;
@@ -93,6 +100,15 @@ export async function writeMaterial(input: MaterialInput) {
   const { supabase, access } = await caller();
   if (!can(access, "content.manage", input.store_id))
     throw new Error("Không có quyền quản lý tài liệu tại cửa hàng này.");
+  if (input.status === "published" && !can(access, "content.approve", input.store_id)) {
+    // Managers may keep an already published material published (e.g. reorder) — the database
+    // refuses any content change without approval.
+    const current = input.id
+      ? await supabase.from("training_materials").select("status").eq("id", input.id).single()
+      : null;
+    if (current?.data?.status !== "published")
+      throw new Error('Tài liệu cần Owner hoặc người được ủy quyền duyệt. Hãy chọn "Gửi duyệt".');
+  }
   const { id, expected_revision, ...fields } = input;
   const q = id
     ? supabase

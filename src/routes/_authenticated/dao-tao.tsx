@@ -7,10 +7,21 @@ import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { can } from "@/lib/access";
-import { listTraining } from "@/lib/operations.functions";
-import { statuses, currentCompletion, type Material, type Category } from "@/lib/operations";
+import { listTraining, saveMaterial } from "@/lib/operations.functions";
+import {
+  statuses,
+  canApproveMaterial,
+  currentCompletion,
+  type Material,
+  type Category,
+} from "@/lib/operations";
 import { MaterialForm, CategoryForm, MaterialDetails } from "@/components/TrainingForms";
-import { OperationError, Pagination, PrivateFile } from "@/components/OperationalUI";
+import {
+  OperationError,
+  Pagination,
+  PrivateFile,
+  useOperationalWrite,
+} from "@/components/OperationalUI";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 export const Route = createFileRoute("/_authenticated/dao-tao")({
@@ -43,7 +54,10 @@ function Training() {
   const data: Parameters<typeof fetch>[0]["data"] = {
     ...(store && store !== "all" ? { store } : {}),
     ...(search.q ? { q: search.q } : {}),
-    ...(search.status === "draft" || search.status === "published" || search.status === "archived"
+    ...(search.status === "draft" ||
+    search.status === "review" ||
+    search.status === "published" ||
+    search.status === "archived"
       ? { status: search.status }
       : {}),
     ...(z.uuid().safeParse(search.category).success ? { category: search.category! } : {}),
@@ -57,6 +71,10 @@ function Training() {
   });
   const manage = store !== "all" && can(access, "content.manage", store);
   const [edit, setEdit] = useState<Material | null | undefined>();
+  const save = useServerFn(saveMaterial);
+  const approve = useOperationalWrite((m: Material) =>
+    save({ data: { ...m, status: "published", expected_revision: m.revision } }),
+  );
   const [category, setCategory] = useState<Category | null | undefined>();
   const [detail, setDetail] = useState<Material | null>(null);
   const active = detail ? (rows.data?.materials.find((m) => m.id === detail.id) ?? detail) : null;
@@ -155,6 +173,7 @@ function Training() {
           )}
         </>
       )}
+      <OperationError error={approve.error} />
       {rows.isPending ? (
         <p role="status">Đang tải thư viện đào tạo…</p>
       ) : rows.error ? (
@@ -224,7 +243,17 @@ function Training() {
                       Chỉnh sửa
                     </Button>
                   )}
+                  {m.status === "review" && canApproveMaterial(access, m, m.store_id) && (
+                    <Button disabled={approve.isPending} onClick={() => approve.mutate(m)}>
+                      Duyệt và áp dụng
+                    </Button>
+                  )}
                 </div>
+                {m.status === "review" && (
+                  <p className="text-xs text-muted-foreground">
+                    Đang chờ Owner hoặc người được ủy quyền duyệt. Người soạn không tự duyệt được.
+                  </p>
+                )}
               </article>
             ))}
           </div>

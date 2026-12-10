@@ -51,13 +51,20 @@ export type RevenueKpi = {
   actual_revenue: number | null;
   split_status: "none" | "draft" | "submitted" | "approved";
   split_note: string | null;
+  /** Who proposed the target / the split: they may not approve it themselves. */
+  set_by?: string | null;
+  split_by?: string | null;
   reached: { percent_achieved: number; tier: Tier | null; pool: number } | null;
 };
 export type StoreMonth = {
   store_id: string;
   store_name: string;
+  /** full: Owner/OP/Partner/Manager · leader: Trưởng ca (store target, no money per person) · self: Nhân viên. */
+  view?: "full" | "leader" | "self";
   can_set: boolean;
   can_split: boolean;
+  /** Owner, or an Operating Partner the Owner delegated approvals to at this store. */
+  can_approve?: boolean;
   kpi: RevenueKpi | null;
   shares: {
     employee_id: string;
@@ -66,9 +73,19 @@ export type StoreMonth = {
     deduction: number;
     note: string | null;
   }[];
-  staff: { employee_id: string; full_name: string; position: string | null }[];
+  staff: {
+    employee_id: string;
+    full_name: string;
+    position: string | null;
+    birthday?: boolean;
+    birth_day?: number | null;
+  }[];
 };
 
+// "300000000" -> "300.000.000" while typing; digits only are kept.
+export const dots = (raw: string) => raw.replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+// Owner (2026-12-10): staff get 100.000 đ in their birthday month, on top of the revenue bonus.
+export const BIRTHDAY_BONUS = 100_000;
 export const vnd = (n: number | null | undefined) =>
   n === null || n === undefined ? "—" : `${new Intl.NumberFormat("vi-VN").format(n)} đ`;
 
