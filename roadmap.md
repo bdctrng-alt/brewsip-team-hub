@@ -17,4 +17,8 @@
 - [ ] Correct and rehearse Phase 1 effective/default ACL rollback plus feature rollback/backup restore — separate SQL review/approval required, no database execution in this request.
 - [ ] Real invitation/recovery email end-to-end verification — existing authorized account needed.
 - [x] Owner Admin Center (stores, accounts/invitations, roles, audit) — repository-only, SQL draft 06
-- [ ] Staging acceptance of drafts 01–06 (waits on Staging setup and approval)
+- [x] Staging: V1 01–06 + private buckets applied 2026-12-10; RLS/RPC acceptance matrix 103/103 (`.lovable/reviews/v1/acceptance/`)
+- [x] Xét tăng lương: Manager proposes, Owner approves, violations excluded; SQL 07 applied on Staging, page + server paths + tests
+- [x] Staging build mode (`vite --mode staging`) signs in against Staging; Production client untouched
+- [ ] Host the Staging build for click-through testing (owner chose to postpone)
+- [ ] Production rollout of Phase 1 + V1 01–07 (needs owner approval and a Production backup)
