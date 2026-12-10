@@ -35,6 +35,8 @@ export function EmployeeDetails({
           <dd>{access?.stores.find((s) => s.id === employee.store_id)?.store_name}</dd>
           <dt>Điện thoại</dt>
           <dd>{employee.phone || "—"}</dd>
+          <dt>Ngày sinh</dt>
+          <dd>{employee.date_of_birth || "—"}</dd>
           <dt>Vị trí</dt>
           <dd>{employee.position || "—"}</dd>
           <dt>Hợp đồng</dt>

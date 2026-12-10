@@ -68,7 +68,7 @@ export async function v1Caller() {
   return { supabase, access, target: target.name };
 }
 const employeeColumns =
-  "id,employee_code,full_name,phone,position,employment_type,store_id,user_id,start_date,status,created_at,updated_at";
+  "id,employee_code,full_name,phone,position,employment_type,store_id,user_id,start_date,date_of_birth,status,created_at,updated_at";
 export async function readEmployees(input: {
   store?: string | undefined;
   q?: string | undefined;
@@ -107,8 +107,15 @@ export async function writeEmployee(input: EmployeeInput) {
     if (current.data.store_id !== input.store_id && !access.owner)
       throw new Error("Chỉ Owner được chuyển nhân viên sang cửa hàng khác.");
   }
+  if (input.id && !input.employee_code) throw new Error("Mã nhân viên không được để trống.");
   const { id, ...fields } = input;
-  const payload = { ...fields, start_date: fields.start_date || null };
+  const payload = {
+    ...fields,
+    start_date: fields.start_date || null,
+    date_of_birth: fields.date_of_birth || null,
+    // New profiles always start as "Đang làm"; status changes happen when editing.
+    ...(id ? {} : { status: "active" as const }),
+  };
   const result = id
     ? await supabase.from("employees").update(payload).eq("id", id).select("id").single()
     : await supabase.from("employees").insert(payload).select("id").single();

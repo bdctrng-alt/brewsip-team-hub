@@ -6,6 +6,7 @@ import { getPerformance } from "@/lib/performance.functions";
 import { localDate, monthRange } from "@/lib/performance";
 import { PageHeader } from "@/components/AppShell";
 import { useStore } from "@/components/StoreContext";
+import { RevenueBonus } from "@/components/RevenueBonus";
 import { useAuth } from "@/components/AuthProvider";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -62,7 +63,7 @@ function Performance() {
     <>
       <PageHeader
         title="KPI & Thưởng"
-        desc="Theo dõi riêng checklist, đào tạo và vi phạm — chưa áp dụng công thức thưởng"
+        desc="Chỉ tiêu doanh thu, mốc thưởng theo tháng và số liệu checklist, đào tạo, vi phạm"
       />
       <div className="mb-5 grid gap-3 sm:grid-cols-4">
         <Input
@@ -93,10 +94,12 @@ function Performance() {
           onChange={(v) => navigate({ search: (p) => ({ ...p, employee: v, page: 1 }) })}
         />
       </div>
+      <RevenueBonus month={month} store={store} />
+      <h2 className="mb-3 text-lg font-semibold">Số liệu vận hành</h2>
       <div className="mb-5 rounded-xl border bg-muted p-4 text-sm">
         <p>
-          Không cộng điểm KPI tổng hợp, không tính tiền thưởng. Pending và rejected không tính điểm
-          trừ.
+          Số liệu vận hành chỉ để tham khảo khi chia thưởng. Vi phạm pending và rejected không tính
+          điểm trừ.
         </p>
         <p className="mt-2 text-muted-foreground">
           Checklist là phiên chung, chưa có phân công cá nhân: số được giao và tỷ lệ hoàn thành cá

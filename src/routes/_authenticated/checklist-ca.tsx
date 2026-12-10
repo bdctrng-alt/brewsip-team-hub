@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { z } from "zod";
 import { useAuth } from "@/components/AuthProvider";
-import { useStore } from "@/components/StoreContext";
+import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,9 +73,7 @@ function Checklists() {
         desc="Mỗi ca dùng chung một checklist. Vi phạm và điểm của từng người được ghi nhận riêng."
         action={manage && <Button onClick={() => setEdit(null)}>Thêm mẫu checklist</Button>}
       />
-      {store === "all" && (
-        <p className="mb-4 text-sm text-muted-foreground">Chọn một cửa hàng để tạo mẫu.</p>
-      )}
+      <PickStoreNotice what="tạo mẫu checklist và mở ca" />
       <div className="mb-4 flex gap-2">
         <Button
           variant={!templates ? "default" : "outline"}
