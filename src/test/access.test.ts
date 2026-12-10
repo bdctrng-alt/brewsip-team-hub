@@ -80,16 +80,32 @@ describe("safe V1 environment and staff input", () => {
   it("accepts an employee profile without a login account", () =>
     expect(
       employeeInput.safeParse({
-        employee_code: "NV01",
+        employee_code: "",
         full_name: "A",
-        phone: "",
-        position: "",
+        phone: "0900000000",
+        position: "Barista",
         employment_type: "part_time",
         store_id: "67b75b42-99e8-40f2-91f2-22dca56a7e19",
         start_date: "",
         status: "resigned",
       }).success,
     ).toBe(true));
+  it("requires a phone number and a position", () => {
+    const base = {
+      employee_code: "",
+      full_name: "A",
+      phone: "0900000000",
+      position: "Barista",
+      employment_type: "part_time",
+      store_id: "67b75b42-99e8-40f2-91f2-22dca56a7e19",
+      start_date: "",
+      status: "active",
+    };
+    expect(employeeInput.safeParse({ ...base, phone: "" }).success).toBe(false);
+    expect(employeeInput.safeParse({ ...base, phone: "abc123456" }).success).toBe(false);
+    expect(employeeInput.safeParse({ ...base, position: "" }).success).toBe(false);
+    expect(employeeInput.safeParse({ ...base, date_of_birth: "2000-01-31" }).success).toBe(true);
+  });
   it("rejects fake store slugs and blank names", () =>
     expect(
       employeeInput.safeParse({ employee_code: "", full_name: "", store_id: "thai-phien" }).success,

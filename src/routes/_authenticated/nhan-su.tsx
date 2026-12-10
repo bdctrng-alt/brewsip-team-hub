@@ -200,6 +200,7 @@ function Employees() {
                             phone: e.phone ?? "",
                             position: e.position ?? "",
                             start_date: e.start_date ?? "",
+                            date_of_birth: e.date_of_birth ?? "",
                           })
                         }
                       >

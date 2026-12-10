@@ -54,15 +54,22 @@ export function hasOperationalAccess(access: Access | null) {
       access.storeRoles.some((r) => access.stores.some((s) => s.id === r.store_id && s.is_active)))
   );
 }
+export const POSITIONS = ["Barista", "Phục vụ", "Thu ngân", "Trưởng ca", "Quản lý cửa hàng"];
+const optionalDate = z.union([z.iso.date(), z.literal("")]);
 export const employeeInput = z.object({
   id: z.uuid().optional(),
-  employee_code: z.string().trim().min(1).max(50),
+  // Blank on create: the database assigns the next NV0001-style code.
+  employee_code: z.string().trim().max(50),
   full_name: z.string().trim().min(1).max(200),
-  phone: z.string().trim().max(30),
-  position: z.string().trim().max(100),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^\+?[0-9 .-]{9,20}$/, "Số điện thoại không hợp lệ."),
+  position: z.string().trim().min(1).max(100),
   employment_type: z.enum(["part_time", "full_time"]),
   store_id: z.uuid(),
-  start_date: z.union([z.iso.date(), z.literal("")]),
+  start_date: optionalDate,
+  date_of_birth: optionalDate.optional(),
   status: z.enum(["active", "inactive", "resigned"]),
 });
 export type EmployeeInput = z.infer<typeof employeeInput>;

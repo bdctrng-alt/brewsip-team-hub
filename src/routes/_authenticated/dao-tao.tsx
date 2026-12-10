@@ -5,7 +5,7 @@ import { useState } from "react";
 import { z } from "zod";
 import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
-import { useStore } from "@/components/StoreContext";
+import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { can } from "@/lib/access";
 import { listTraining } from "@/lib/operations.functions";
 import { statuses, currentCompletion, type Material, type Category } from "@/lib/operations";
@@ -81,9 +81,7 @@ function Training() {
           )
         }
       />
-      {store === "all" && (
-        <p className="mb-4 text-sm text-muted-foreground">Chọn một cửa hàng để quản lý nội dung.</p>
-      )}
+      <PickStoreNotice what="thêm tài liệu và danh mục đào tạo" />
       <div className="mb-4 flex flex-wrap gap-2">
         <Button
           variant={search.tab !== "history" ? "default" : "outline"}

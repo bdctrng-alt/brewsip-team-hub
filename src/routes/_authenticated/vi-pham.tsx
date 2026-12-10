@@ -8,7 +8,7 @@ import { canManageRule, type Rule } from "@/lib/performance";
 import { can } from "@/lib/access";
 import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
-import { useStore } from "@/components/StoreContext";
+import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -102,6 +102,7 @@ function Violations() {
           <Button onClick={() => setForm("report")}>Lập biên bản</Button>
         )}
       </div>
+      <PickStoreNotice what="lập biên bản vi phạm" />
       <div className="mb-4 grid gap-2 sm:grid-cols-4">
         <select
           aria-label="Lọc trạng thái"
