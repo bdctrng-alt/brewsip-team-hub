@@ -13,9 +13,9 @@ export const attachSession = createMiddleware({ type: "function" }).client(async
 export const loadAccess = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .handler(async () => {
-    const { stagingCaller } = await import("./v1.server");
+    const { v1Caller } = await import("./v1.server");
     try {
-      return { access: (await stagingCaller()).access, error: "" };
+      return { access: (await v1Caller()).access, error: "" };
     } catch (error) {
       return {
         access: null,
@@ -48,7 +48,7 @@ export const getEmployeeHistory = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(z.object({ id: z.uuid() }))
   .handler(async ({ data }) => {
-    const { supabase } = await (await import("./v1.server")).stagingCaller();
+    const { supabase } = await (await import("./v1.server")).v1Caller();
     const result = await supabase.rpc("employee_history", { _employee: data.id });
     if (result.error) throw new Error("Không tải được lịch sử nhân viên.");
     return result.data as {

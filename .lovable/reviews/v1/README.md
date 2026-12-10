@@ -1,6 +1,8 @@
 # Brewsip V1 — canonical manifest (NOT APPROVED FOR EXECUTION)
 
-Repository-only preparation. No database was queried or modified for this task. Production remains `aisvhznkfeyvwtzeekzp`; Staging is `tosgmbcoylnkkktkqtwp`. Do not run this manifest automatically or against Production.
+**Status 2026-12-10:** Phase 1 + last-owner guard + V1 01–07 + the three private buckets are applied on Staging and on Production (owner-approved, Production backed up first). Acceptance: `acceptance/staging-rls-acceptance.sql` and `acceptance/production-rls-acceptance.sql`, both 103/103 inside a rolled-back transaction. Service-role Part B was not run. The notes below describe the original preparation.
+
+Repository-only preparation (original note). No database was queried or modified for this task. Production remains `aisvhznkfeyvwtzeekzp`; Staging is `tosgmbcoylnkkktkqtwp`. Do not run this manifest automatically or against Production.
 
 ## Canonical order (no duplicated Phase 1 SQL)
 

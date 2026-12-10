@@ -1,12 +1,12 @@
-import { stagingCaller } from "./v1.server";
+import { v1Caller } from "./v1.server";
 import type { z } from "zod";
 import type { decideInput, proposeInput, RaiseCandidate, RaiseProposal } from "./raise";
 
 async function caller() {
-  const ctx = await stagingCaller();
+  const ctx = await v1Caller();
   const c = await ctx.supabase.rpc("brewsip_raise_contract");
   if (c.error || c.data !== 5)
-    throw new Error("Xét tăng lương đang khóa: Staging chưa có SQL 07 đã nghiệm thu.");
+    throw new Error("Xét tăng lương đang khóa: cơ sở dữ liệu chưa có SQL 07 đã nghiệm thu.");
   return ctx;
 }
 function fail(error: { message?: string } | null, message: string) {

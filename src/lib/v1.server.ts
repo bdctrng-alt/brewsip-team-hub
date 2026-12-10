@@ -4,38 +4,47 @@ import {
   tokenIssuedByStaging,
   can,
   hasOperationalAccess,
-  isStagingTarget,
+  resolveTarget,
   type Access,
   type EmployeeInput,
 } from "./access";
 
 export const STAGING_BLOCKER =
-  "V1 đang khóa an toàn: chưa cấu hình và nghiệm thu Staging riêng. Không có thao tác V1 nào được gửi tới Production.";
-export async function stagingCaller() {
+  "Phiên Staging bị chặn: máy chủ chưa cấu hình Staging. Không có thao tác nào được gửi đi.";
+/**
+ * Verified caller for V1 business screens. The database is chosen from the session issuer
+ * (resolveTarget): a Staging session only reaches Staging, a Production session only reaches
+ * Production. The chosen project verifies the token (getUser) and RLS does the rest.
+ */
+export async function v1Caller() {
   setResponseHeader("Cache-Control", "no-store");
-  const url = process.env["BREWSIP_STAGING_URL"];
-  const key = process.env["BREWSIP_STAGING_PUBLISHABLE_KEY"];
-  if (!isStagingTarget(url, key)) throw new Error(STAGING_BLOCKER);
   const authorization = getRequest().headers.get("Authorization") ?? "";
   if (!authorization.startsWith("Bearer "))
-    throw new Error("Cần đăng nhập bằng tài khoản Staging đã được cấp quyền.");
-  // A Production session token is refused before any client is created.
-  if (!tokenIssuedByStaging(authorization.slice(7)))
-    throw new Error("Phiên đăng nhập không thuộc Staging. Truy cập đã bị chặn.");
-  const supabase = createClient(url!, key!, {
+    throw new Error("Cần đăng nhập bằng tài khoản đã được cấp quyền.");
+  const token = authorization.slice(7);
+  const target = resolveTarget(token, {
+    url: process.env["BREWSIP_STAGING_URL"],
+    key: process.env["BREWSIP_STAGING_PUBLISHABLE_KEY"],
+  });
+  if (!target) {
+    if (tokenIssuedByStaging(token)) throw new Error(STAGING_BLOCKER);
+    throw new Error("Phiên đăng nhập không thuộc hệ thống Brewsip. Truy cập đã bị chặn.");
+  }
+  const { url, key } = target;
+  const supabase = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
       headers: { Authorization: authorization },
       fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(8000) }),
     },
   });
-  const { data, error } = await supabase.auth.getUser(authorization.slice(7));
-  if (error || !data.user) throw new Error("Phiên Staging không hợp lệ hoặc đã hết hạn.");
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user) throw new Error("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
   const id = data.user.id;
   // Probe the canonical schema contract before allowing any business reads/writes.
   const contract = await supabase.rpc("brewsip_v1_contract");
   if (contract.error || contract.data !== 1)
-    throw new Error("Staging chưa có schema V1 đã nghiệm thu.");
+    throw new Error("Cơ sở dữ liệu chưa có schema V1 đã nghiệm thu.");
   const [profile, roles, memberships, stores] = await Promise.all([
     supabase.from("profiles").select("is_active").eq("id", id).maybeSingle(),
     supabase.from("user_roles").select("role").eq("user_id", id),
@@ -46,7 +55,7 @@ export async function stagingCaller() {
     supabase.from("stores").select("id,store_name,is_active").eq("is_active", true),
   ]);
   if ([profile, roles, memberships, stores].some((r) => r.error))
-    throw new Error("Không tải được quyền Staging. Truy cập đã bị chặn.");
+    throw new Error("Không tải được quyền truy cập. Truy cập đã bị chặn.");
   const access: Access = {
     userId: id,
     active: profile.data?.is_active === true,
@@ -56,7 +65,7 @@ export async function stagingCaller() {
   };
   if (!hasOperationalAccess(access))
     throw new Error("Tài khoản bị khóa hoặc chưa được cấp quyền vận hành.");
-  return { supabase, access };
+  return { supabase, access, target: target.name };
 }
 const employeeColumns =
   "id,employee_code,full_name,phone,position,employment_type,store_id,user_id,start_date,status,created_at,updated_at";
@@ -67,7 +76,7 @@ export async function readEmployees(input: {
   type?: string | undefined;
   page?: number | undefined;
 }) {
-  const { supabase, access } = await stagingCaller();
+  const { supabase, access } = await v1Caller();
   const page = Math.max(1, Math.min(10000, input.page ?? 1));
   let query = supabase
     .from("employees")
@@ -88,7 +97,7 @@ export async function readEmployees(input: {
   return { employees: data ?? [], count: count ?? 0, access };
 }
 export async function writeEmployee(input: EmployeeInput) {
-  const { supabase, access } = await stagingCaller();
+  const { supabase, access } = await v1Caller();
   if (!can(access, "employees.manage", input.store_id))
     throw new Error("Bạn không có quyền quản lý nhân sự tại cửa hàng này.");
   if (input.id) {
@@ -113,7 +122,7 @@ export async function writeEmployee(input: EmployeeInput) {
 }
 
 export async function readDashboard(store?: string) {
-  const { supabase, access } = await stagingCaller();
+  const { supabase, access } = await v1Caller();
   const employee = supabase
     .from("employees")
     .select("id", { count: "exact", head: true })

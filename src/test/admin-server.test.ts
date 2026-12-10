@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   rpc: vi.fn(),
   access: { userId: "owner", active: true, owner: true, storeRoles: [], stores: [] },
+  target: "staging" as "staging" | "production",
   admin: { getUserById: vi.fn(), inviteUserByEmail: vi.fn(), deleteUser: vi.fn() },
 }));
 vi.mock("@/lib/v1.server", () => ({
-  stagingCaller: async () => ({ supabase: { rpc: h.rpc }, access: h.access }),
+  v1Caller: async () => ({ supabase: { rpc: h.rpc }, access: h.access, target: h.target }),
 }));
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ auth: { admin: h.admin } }) }));
 import {
@@ -26,6 +27,7 @@ beforeEach(() => {
   vi.stubEnv("BREWSIP_STAGING_PUBLISHABLE_KEY", "sb_publishable_x");
   vi.stubEnv("BREWSIP_STAGING_SERVICE_ROLE_KEY", "sb_secret_x");
   h.access = { userId: "owner", active: true, owner: true, storeRoles: [], stores: [] };
+  h.target = "staging";
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -52,6 +54,41 @@ describe("admin caller", () => {
     await expect(invite({ employee_id: "e", email: "a@b.vn", role: "staff" })).rejects.toThrow(
       "không hợp lệ",
     );
+    expect(h.admin.inviteUserByEmail).not.toHaveBeenCalled();
+  });
+});
+describe("Production invitations", () => {
+  const begin = {
+    brewsip_admin_contract: { data: 4, error: null },
+    brewsip_admin_begin_invitation: {
+      data: { id: "i", auth_user_id: null, email: "a@b.vn" },
+      error: null,
+    },
+  };
+  it("refuse without the server service key", async () => {
+    h.target = "production";
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    rpcs(begin);
+    await expect(invite({ employee_id: "e", email: "a@b.vn", role: "staff" })).rejects.toThrow(
+      "Chưa cấu hình khóa quản trị",
+    );
+    expect(h.admin.inviteUserByEmail).not.toHaveBeenCalled();
+  });
+  it("refuse when the server is wired to another project", async () => {
+    h.target = "production";
+    vi.stubEnv("SUPABASE_URL", "https://tosgmbcoylnkkktkqtwp.supabase.co");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_x");
+    rpcs(begin);
+    await expect(invite({ employee_id: "e", email: "a@b.vn", role: "staff" })).rejects.toThrow(
+      "không khớp Production",
+    );
+    expect(h.admin.inviteUserByEmail).not.toHaveBeenCalled();
+  });
+  it("never uses the Staging key for a Production Owner", async () => {
+    h.target = "production";
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    rpcs(begin);
+    await expect(invite({ employee_id: "e", email: "a@b.vn", role: "staff" })).rejects.toThrow();
     expect(h.admin.inviteUserByEmail).not.toHaveBeenCalled();
   });
 });
