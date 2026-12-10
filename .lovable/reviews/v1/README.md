@@ -149,3 +149,6 @@ Order: … → 10 → `11a-operating-partner-role.draft.sql` (its own transactio
 5. Nobody approves their own proposal (training, violations, raises, KPI target, split); approvals are recorded (`approved_by`/`approved_at`, decision columns, audit log).
 
 Partner = view + propose KPI targets + propose raises; no revenue entry or split. Trưởng ca sees the store target (`view = leader`); Nhân viên sees only their own approved bonus and birthday bonus (`view = self`). New RPC `brewsip_admin_set_store_access(..., _can_approve, ...)`; the old `brewsip_admin_set_store_role` still works. Contracts: `brewsip_kpi_contract` = 7, new `brewsip_roles_contract` = 11. Staging acceptance: `acceptance/staging-rls-acceptance.sql` now runs 183 checks (fixtures add an OP without and with delegation) — 183/183 on Staging, rolled back.
+
+## Owner self-approval (12) — applied on Staging 2026-12-10
+Order: … → 11b → `12-owner-self-approve.draft.sql`. Owner decision: the Owner may approve their own violation report, raise proposal, KPI target and bonus split (training already allowed it). Everyone else keeps the no-self-approval rule; decisions stay recorded. Staging check 7/7 (rolled back); the acceptance matrix now expects the Owner's own raise approval to succeed.

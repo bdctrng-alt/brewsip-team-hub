@@ -1,4 +1,4 @@
--- Staging-only RLS/RPC acceptance matrix for V1 (01-11b). Runs fully inside one transaction
+-- Staging-only RLS/RPC acceptance matrix for V1 (01-12). Runs fully inside one transaction
 -- and ends with ROLLBACK: no fixture or test row survives. Never run on Production.
 BEGIN;
 DO $$ BEGIN IF (SELECT count(*) FROM public.stores WHERE id='54e7b1bc-f6f9-496b-9cab-fd12bb207316')<>1 THEN RAISE EXCEPTION 'Not Brewsip Staging'; END IF; END $$;
@@ -189,7 +189,7 @@ SELECT pg_temp.t('reject without reason','O',$$select 1 from brewsip_decide_rais
 SELECT pg_temp.t('approve (owner)','O',$$select 1 from brewsip_decide_raise((select id from brewsip_raise_proposals(null,'pending') where employee_id='33333333-0000-4000-8000-000000000005'),true,'Đồng ý',null)$$,'1');
 SELECT pg_temp.t('salary updated after approval','O',$$select hourly_rate::text from employee_compensation where employee_id='33333333-0000-4000-8000-000000000005'$$,'26000');
 SELECT pg_temp.t('decide again','O',$$select 1 from brewsip_decide_raise((select id from brewsip_raise_proposals(null,'approved')),false,'x',null)$$,'error');
-SELECT pg_temp.t('owner approves own proposal','O',$$select 1 from brewsip_decide_raise(brewsip_propose_raise('33333333-0000-4000-8000-000000000004',null,30000,'x'),true,null,null)$$,'error');
+SELECT pg_temp.t('owner approves own proposal (allowed, SQL 12)','O',$$select 1 from brewsip_decide_raise(brewsip_propose_raise('33333333-0000-4000-8000-000000000004',null,30000,'x'),true,null,null)$$,'1');
 SELECT pg_temp.t('propose (OP)','OP',$$select (brewsip_propose_raise('33333333-0000-4000-8000-000000000004',null,31000,'x') is not null)::text$$,'true');
 SELECT pg_temp.t('last raise date in facts','O',$$select (facts->>'last_raise_date' is not null)::text from brewsip_raise_candidates() where employee_id='33333333-0000-4000-8000-000000000005'$$,'true');
 SELECT pg_temp.t('propose then cancel','M',$$select 1 from brewsip_cancel_raise(brewsip_propose_raise('33333333-0000-4000-8000-000000000002',null,25000,'Thử'))$$,'1');

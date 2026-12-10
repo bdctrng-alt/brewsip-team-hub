@@ -246,9 +246,11 @@ export function ViolationDetail({
     () => setText(""),
   );
   const r = query.data?.record;
-  // Nobody approves a report they wrote themselves.
+  // Nobody but the Owner approves a report they wrote themselves.
   const approver =
-    !!r && can(access, "violations.approve", r.store_id) && r.reported_by !== access?.userId;
+    !!r &&
+    can(access, "violations.approve", r.store_id) &&
+    (r.reported_by !== access?.userId || !!access?.owner);
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5" aria-label="Chi tiết biên bản">
       <div className="flex justify-between gap-2">

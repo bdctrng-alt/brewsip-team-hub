@@ -333,7 +333,7 @@ function Raises() {
               )}
               {p.status === "pending" && (
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {owner && p.proposed_by !== access?.userId && deciding !== p.id && (
+                  {owner && deciding !== p.id && (
                     <Button size="sm" onClick={() => setDeciding(p.id)}>
                       Xem xét và quyết định
                     </Button>

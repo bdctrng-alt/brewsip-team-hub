@@ -148,9 +148,13 @@ function StoreCard({
           onDone={() => setEditing(false)}
         />
       )}
-      {k && s.can_approve && k.set_by !== me && k.target_status === "pending" && !editing && (
-        <Decision kind="target" id={k.id} approveLabel="Duyệt chỉ tiêu" rejectLabel="Từ chối" />
-      )}
+      {k &&
+        s.can_approve &&
+        (owner || k.set_by !== me) &&
+        k.target_status === "pending" &&
+        !editing && (
+          <Decision kind="target" id={k.id} approveLabel="Duyệt chỉ tiêu" rejectLabel="Từ chối" />
+        )}
       {k && s.view !== "leader" && k.target_status === "approved" && <ActualBlock s={s} />}
       {k && s.view === "leader" && k.reached && (
         <p className="text-sm">
@@ -159,7 +163,7 @@ function StoreCard({
         </p>
       )}
       {k && s.view !== "leader" && k.actual_revenue !== null && k.target_status === "approved" && (
-        <SplitBlock s={s} approver={!!s.can_approve && k.split_by !== me} />
+        <SplitBlock s={s} approver={!!s.can_approve && (owner || k.split_by !== me)} />
       )}
     </article>
   );
