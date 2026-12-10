@@ -155,7 +155,7 @@ export async function decide(input: z.infer<typeof decisionInput>) {
     .single();
   if (r.error || !r.data || !can(access, "violations.approve", r.data.store_id))
     throw new Error("Không có quyền phê duyệt.");
-  if (r.data.reported_by === access.userId)
+  if (r.data.reported_by === access.userId && !access.owner)
     throw new Error("Không được tự duyệt biên bản do chính mình lập.");
   if (r.data.status !== "pending") throw new Error("Biên bản đã xử lý, không được sửa.");
   const result = await supabase
