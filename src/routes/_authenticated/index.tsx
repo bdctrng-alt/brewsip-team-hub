@@ -3,7 +3,11 @@ import { Users, ClipboardCheck, TriangleAlert, Trophy, ArrowRight, Inbox } from 
 import { PageHeader } from "@/components/AppShell";
 import { useStore } from "@/components/StoreContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { STORES } from "@/lib/nav";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { getDashboard } from "@/lib/v1.functions";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/components/AuthProvider";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -20,10 +24,10 @@ export const Route = createFileRoute("/_authenticated/")({
 });
 
 const STATS = [
-  { label: "Nhân sự đang làm", icon: Users, url: "/nhan-su" },
-  { label: "Checklist hôm nay", icon: ClipboardCheck, url: "/checklist-ca" },
-  { label: "Vi phạm chờ xử lý", icon: TriangleAlert, url: "/vi-pham" },
-  { label: "KPI trung bình tháng", icon: Trophy, url: "/kpi-thuong" },
+  { label: "Nhân sự đang làm", icon: Users, url: "/nhan-su", key: "employees" },
+  { label: "Phiên checklist", icon: ClipboardCheck, url: "/checklist-ca", key: "runs" },
+  { label: "Vi phạm chờ xử lý", icon: TriangleAlert, url: "/vi-pham", key: "pending" },
+  { label: "Tài liệu đã xuất bản", icon: Trophy, url: "/cai-dat", key: "materials" },
 ] as const;
 
 function Empty({ text }: { text: string }) {
@@ -36,39 +40,102 @@ function Empty({ text }: { text: string }) {
 }
 
 function Dashboard() {
+  const { access } = useAuth();
+  const stores = access?.stores ?? [];
   const { store } = useStore();
-  const storeName = STORES.find((s) => s.id === store)?.name;
+  const fetchDashboard = useServerFn(getDashboard);
+  const metrics = useQuery({
+    queryKey: ["v1-dashboard", access?.userId, store],
+    queryFn: () => fetchDashboard({ data: store === "all" ? {} : { store } }),
+    enabled: !!access && !!store,
+    retry: false,
+  });
+  const storeName = stores.find((s) => s.id === store)?.store_name;
   return (
     <>
       <PageHeader
         title="Tổng quan"
         desc={storeName ? `Cửa hàng Brewsip ${storeName}` : "Toàn bộ chuỗi Brewsip Coffee"}
       />
+      {metrics.error && (
+        <div role="alert" className="mb-4 rounded-lg border p-4">
+          <p>{metrics.error.message}</p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              void metrics.refetch();
+            }}
+          >
+            Thử lại
+          </Button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {STATS.map((s) => (
-          <Link key={s.label} to={s.url} className="group rounded-xl border bg-card p-4 transition-colors hover:border-primary/40">
+          <Link
+            key={s.label}
+            to={s.url}
+            className="group rounded-xl border bg-card p-4 transition-colors hover:border-primary/40"
+          >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground sm:text-sm">{s.label}</span>
+              <span className="text-xs font-medium text-muted-foreground sm:text-sm">
+                {s.label}
+              </span>
               <s.icon className="size-4 shrink-0 text-primary" />
             </div>
-            <div className="mt-3 text-2xl font-bold sm:text-3xl">—</div>
-            <div className="mt-1 text-xs text-muted-foreground">Chưa có dữ liệu</div>
+            <div className="mt-3 text-2xl font-bold sm:text-3xl">
+              {metrics.isPending ? "…" : metrics.data ? metrics.data[s.key] : "—"}
+            </div>
+            <div className="mt-1 text-xs text-muted-foreground">
+              Trong phạm vi bạn được phép xem
+            </div>
           </Link>
         ))}
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader><CardTitle className="text-base">Hoạt động gần đây</CardTitle></CardHeader>
-          <CardContent><Empty text="Các thay đổi quan trọng sẽ được ghi lại tại đây." /></CardContent>
+          <CardHeader>
+            <CardTitle className="text-base">Hoạt động gần đây</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {metrics.data?.activity.length ? (
+              <ul className="space-y-3">
+                {metrics.data.activity.map((a) => (
+                  <li
+                    key={a.id}
+                    className="flex flex-wrap justify-between gap-2 border-b pb-2 text-sm"
+                  >
+                    <span>
+                      {a.action} · {a.table_name}
+                    </span>
+                    <time>{new Date(a.created_at).toLocaleString("vi-VN")}</time>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty
+                text={
+                  access?.owner
+                    ? "Chưa có hoạt động trong lịch sử."
+                    : "Nhật ký toàn hệ thống chỉ dành cho Owner."
+                }
+              />
+            )}
+          </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle className="text-base">Cửa hàng</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="text-base">Cửa hàng</CardTitle>
+          </CardHeader>
           <CardContent className="space-y-2">
-            {STORES.map((s) => (
-              <div key={s.id} className="flex items-center justify-between rounded-lg bg-muted px-3 py-2.5 text-sm">
-                <span className="font-medium">{s.name}</span>
-                <span className="text-xs text-muted-foreground">— nhân sự</span>
+            {stores.map((s) => (
+              <div
+                key={s.id}
+                className="flex items-center justify-between rounded-lg bg-muted px-3 py-2.5 text-sm"
+              >
+                <span className="font-medium">{s.store_name}</span>
+                <span className="text-xs text-muted-foreground">Được cấp quyền</span>
               </div>
             ))}
           </CardContent>
@@ -76,11 +143,20 @@ function Dashboard() {
         <Card className="lg:col-span-3">
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle className="text-base">Việc cần duyệt</CardTitle>
-            <Link to="/vi-pham" className="inline-flex items-center gap-1 text-xs font-medium text-primary">
+            <Link
+              to="/vi-pham"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary"
+            >
               Xem tất cả <ArrowRight className="size-3" />
             </Link>
           </CardHeader>
-          <CardContent><Empty text="Không có biên bản, giải trình hay đề xuất nào đang chờ duyệt." /></CardContent>
+          <CardContent>
+            <p className="text-sm text-muted-foreground">
+              {metrics.data
+                ? `${metrics.data.pending} biên bản đang chờ xử lý. Biên bản chờ duyệt không ảnh hưởng điểm vi phạm.`
+                : "Đang tải số lượng biên bản…"}
+            </p>
+          </CardContent>
         </Card>
       </div>
     </>

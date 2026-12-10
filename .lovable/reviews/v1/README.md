@@ -1,0 +1,61 @@
+# Brewsip V1 — canonical manifest (NOT APPROVED FOR EXECUTION)
+
+Repository-only preparation. No database was queried or modified for this task. Production remains `aisvhznkfeyvwtzeekzp`; Staging is `tosgmbcoylnkkktkqtwp`. Do not run this manifest automatically or against Production.
+
+## Canonical order (no duplicated Phase 1 SQL)
+
+1. The two unchanged historical migrations under `supabase/migrations/`, in timestamp order, on a confirmed empty Staging only.
+2. `../phase-1-security-migration.sql` remains the canonical RBAC/security base. Its mandatory approved TEMP role mapping must be supplied in the same connection and before its precheck. Do not infer roles from old global memberships. No automatic user/Owner creation or role mapping is part of V1.
+3. `../phase-1-last-owner-guard.sql` remains the canonical Owner guard. There is no bootstrap step in the V1 migration set. If Staging has no active Owner, testing is blocked until the operator separately approves an existing-account/rights procedure.
+4. `01-operational-foundation.draft.sql` is the canonical additive V1 draft: minimal ACL hardening, training and shared checklist schema, immutable history, audit, active-store policies and schema contract. Not a replacement for the security base or guard.
+5. `../phase-1-last-owner-tests.sql`, followed by `../phase-1-service-role-privileges.sql` (Part A read-only), plus the V1 acceptance matrix below.
+
+Old review files are retained. `../security-migration.md` is superseded by the Phase 1 base; it must not be replayed. Bootstrap, archive, reset and rollback are separate approved operator actions, not migrations. Service-role Part B is NOT APPROVED and is excluded.
+
+## Confirmed static blockers
+
+- Phase 1 rollback compares raw `proacl` text after reconstructing effective grants. An originally NULL ACL can become an explicit default-equivalent ACL and fail the equality check (`phase-1-security-rollback.sql`, function restore and final assertions).
+- Default privilege rollback does not reproduce every changed scope, absent entry and grant option exactly; no post-default-ACL drift snapshot exists. Runtime round-trip is unverified.
+- The V1 additive draft requires its own tested rollback/ACL snapshot restore before approval. Never remove dependencies or weaken the base preflight to force rollback.
+- Current browser auth remains connected to Production by instruction. V1 operations accept only verified Staging sessions and never fall back to Production. No working Staging session can be assumed. The unchanged current app is not an end-to-end V1 test environment.
+- File upload buckets, Storage policies and a reviewed secure Owner invitation/linking backend are not implemented in this tranche. Training/checklist operational UI, violation CRUD and advanced KPI/dashboard metrics remain incomplete.
+
+## Backup and rollback approval requirements
+
+Before staging execution, capture a full logical dump (schema, rows, privileges, functions, triggers, policies, sequences, defaults), Auth configuration/users by supported export procedure, and Storage objects + policies separately. Verify the backup by restoring into a disposable isolated project. Record row counts, checksums, account identifiers and salary reconciliation securely; do not put private data in this repository.
+
+Take a catalog snapshot covering effective ACLs (using `acldefault` for NULL), grant options, role membership, global/schema-specific default ACLs, owners and object definitions. Compare effective—not raw nullable—ACLs after restore. Snapshot post-migration ACLs too, so unexpected drift fails closed.
+
+Unwind V1 feature policies/functions/triggers and any Owner-guard changes before attempting base rollback. Do not delete audit rows. Do not reset Staging or transfer bootstrap ownership implicitly. If membership or schema drift prevents the base rollback, stop and use separately approved rights reconciliation or the verified backup/PITR procedure. A destructive down script is intentionally not supplied as safe recovery.
+
+## Separate Staging environment (operator only; not changed here)
+
+Use an isolated checkout/app for testing; never edit this app's Production connection. Configure its browser `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PROJECT_ID` for Staging, regenerate/verify its managed browser client (the current client embeds the Production URL, so environment variables alone are insufficient), and server `BREWSIP_STAGING_URL=https://tosgmbcoylnkkktkqtwp.supabase.co`, `BREWSIP_STAGING_PUBLISHABLE_KEY` with the Staging publishable key. No service-role key is needed for the prepared employee operations.
+
+Do not set these server values in the current Production-connected app to simulate a test session. A Production JWT must be rejected by Staging getUser. V1 server requests are blocked before creating a client when the Staging URL/key are absent, mismatched or secret-key formatted.
+
+## Acceptance before enabling the V1 contract
+
+- 5 roles, two stores, multi-role user, role-less user, inactive user with still-valid JWT, inactive store; direct REST and server-function calls, not only hidden menus.
+- Employee create without account; update; duplicate code; own-only Staff read; Shift Leader restricted colleague RPC; Manager cannot link login or move store; resigned preserves all history.
+- Compensation: only Owner writes; Manager reads only with a flag at that store; Partner/Shift Leader/Staff denied even for own salary. No salary UI.
+- Last Owner deletion/deactivation/reassignment, service-role INSERT/UPDATE, READ COMMITTED concurrent sessions and Auth delete lifecycle.
+- Checklist shared-run uniqueness, valid snapshot items, actor attribution, mandatory-item rules and used-template immutability.
+- Training draft/role/store visibility, archived-history preservation, self acknowledgments, forged actor and cross-store writes rejected.
+- Evidence Storage access and signed URL expiry must be tested before file controls are added.
+- Backup restore, rollback ACL/default ACL equality, audit retention and salary checksums.
+
+## Delivery status
+
+Prepared: centralized permission rules and tests; Staging-only server authorization and employee create/update/list/detail and status audit history with filters/pagination; basic dashboard counts/audit reads and genuine store list from verified access (no hardcoded stores); access-error gate; canonical additive schema draft.
+
+Not verified against live Supabase: all RLS/CRUD/trigger/rollback/concurrency behavior. No migration is READY FOR PRODUCTION. Do not mark Staging-ready until the listed blockers are resolved.
+
+## Local verification completed
+
+- 43 unit/component tests pass, including unchanged invitation/recovery checks, 5-role permission decisions, no-Production client creation and employee form success/failure/resigned behavior.
+- 12 browser checks pass using intercepted synthetic Supabase responses: login, refresh, two-tab invitation, completion and re-login, logout, recovery separation, mobile gate and absence of Production business requests. These are not real email or database acceptance tests.
+- SQL grammar: 61 statements and 8 PL/pgSQL blocks parse locally. Parsing does not resolve relations, check privileges or exercise triggers.
+- Latest platform TypeScript check: build OK. No production deployment build was run.
+- Changed-file lint: 0 errors; two export/fast-refresh warnings in existing AuthProvider/StoreContext structure. Full repository lint fails with 451 formatting errors in generated integration files; those immutable files were not edited.
+- Production client/config/env, generated database types, historical migrations and old review drafts are unchanged.

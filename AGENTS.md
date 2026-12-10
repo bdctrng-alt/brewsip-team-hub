@@ -30,8 +30,8 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
-- App shell (sidebar + store switcher) lives in src/components/AppShell.tsx, wrapped around <Outlet /> in the _authenticated route layout; nav items and store/role lists in src/lib/nav.ts — single source for navigation.
-- Selected store is React context (StoreContext) for now; move to URL/DB-backed once Cloud is wired.
+- App shell lives in src/components/AppShell.tsx around the authenticated Outlet; src/lib/nav.ts owns nav items and canonical enum role labels. Stores are read from verified access, never a hardcoded list.
+- StoreContext selects only verified accessible store UUIDs; only an active Owner can select the chain-wide view.
 - Roles live in public.user_roles (never on profiles) to prevent self-promotion; store scoping via user_store_access + has_store_role() SQL helper used by all RLS.
 - Violation approval/immutability and audit logging are enforced by DB triggers (guard_violation_record, write_audit_log), not app code — keep app writes going through them.
 
@@ -44,3 +44,8 @@ use the editor.
 - A pending invite is a localStorage flag map keyed by verified user ID (never tokens), shared across tabs via the storage event; the _authenticated guard sends flagged users to /accept-invite, and only a successful password update plus sign-out clears it. UI routing only, never a substitute for RLS.
 
 - After sign-in, navigation happens once, from the login page effect after AuthProvider verified the user and invite state; SIGNED_IN does not invalidate the router and concurrent getVerifiedUser calls share one request. Prevents the stuck pending screen.
+
+- V1 business operations use src/lib/v1.functions.ts and v1.server.ts with a separate Staging-only URL/key contract; reject mismatched/missing configuration before any network access, never fall back to the Production client. This preserves the current connection during repository-only preparation.
+- Access permissions and employee validation live in src/lib/access.ts; AuthProvider exposes verified V1 access separately from the unchanged invite/recovery identity state. AccessGuard blocks business rendering on access failure.
+- V1 server functions transport sessions in headers, verify getUser against the configured Staging and use caller-scoped clients/RLS, not service-role clients. Browser getSession is only credential transport, never proof of authorization.
+- V1 SQL is review-only under .lovable/reviews/v1 with a canonical dependency manifest; do not merge bootstrap/tests/reset/Part B into schema migrations. Used checklist items are ordered template JSON snapshotted into shared runs to preserve history without duplicate version stores.

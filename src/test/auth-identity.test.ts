@@ -3,7 +3,9 @@ const getUser = vi.hoisted(() => vi.fn());
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getUser } } }));
 import { getVerifiedUser } from "@/lib/supabase-access";
 describe("Verified authentication identity", () => {
-  beforeEach(() => getUser.mockReset());
+  beforeEach(() => {
+    getUser.mockReset();
+  });
   it("rejects a missing session", async () => {
     getUser.mockResolvedValue({ data: { user: null }, error: null });
     expect(await getVerifiedUser()).toBeNull();

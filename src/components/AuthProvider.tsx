@@ -1,5 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { loadAccess } from "@/lib/v1.functions";
+import type { Access } from "@/lib/access";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 import {
@@ -19,6 +22,10 @@ type AuthState = {
   profileError: string;
   recovery: boolean;
   invite: boolean;
+  access: Access | null;
+  accessLoading: boolean;
+  accessError: string;
+  refreshAccess: () => void;
 };
 const AuthContext = createContext<AuthState | null>(null);
 
@@ -143,8 +150,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [user]);
 
+  const fetchAccess = useServerFn(loadAccess);
+  const rights = useQuery({
+    queryKey: ["v1-access", user?.id],
+    queryFn: () => fetchAccess(),
+    enabled: !!user && !loading && !invite && !recovery,
+    retry: false,
+    staleTime: 0,
+  });
   return (
-    <AuthContext.Provider value={{ user, profile, loading, profileError, recovery, invite }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        profile,
+        loading,
+        profileError,
+        recovery,
+        invite,
+        access: rights.data?.access ?? null,
+        accessLoading: !!user && rights.isPending && rights.fetchStatus !== "idle",
+        accessError: rights.data?.error ?? (rights.error ? "Không tải được quyền V1." : ""),
+        refreshAccess: () => {
+          void rights.refetch();
+        },
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

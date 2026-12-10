@@ -1,0 +1,146 @@
+import { createClient } from "@supabase/supabase-js";
+import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
+import {
+  can,
+  hasOperationalAccess,
+  isStagingTarget,
+  type Access,
+  type EmployeeInput,
+} from "./access";
+
+export const STAGING_BLOCKER =
+  "V1 đang khóa an toàn: chưa cấu hình và nghiệm thu Staging riêng. Không có thao tác V1 nào được gửi tới Production.";
+export async function stagingCaller() {
+  setResponseHeader("Cache-Control", "no-store");
+  const url = process.env["BREWSIP_STAGING_URL"];
+  const key = process.env["BREWSIP_STAGING_PUBLISHABLE_KEY"];
+  if (!isStagingTarget(url, key)) throw new Error(STAGING_BLOCKER);
+  const authorization = getRequest().headers.get("Authorization") ?? "";
+  if (!authorization.startsWith("Bearer "))
+    throw new Error("Cần đăng nhập bằng tài khoản Staging đã được cấp quyền.");
+  const supabase = createClient(url!, key!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      headers: { Authorization: authorization },
+      fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(8000) }),
+    },
+  });
+  const { data, error } = await supabase.auth.getUser(authorization.slice(7));
+  if (error || !data.user) throw new Error("Phiên Staging không hợp lệ hoặc đã hết hạn.");
+  const id = data.user.id;
+  // Probe the canonical schema contract before allowing any business reads/writes.
+  const contract = await supabase.rpc("brewsip_v1_contract");
+  if (contract.error || contract.data !== 1)
+    throw new Error("Staging chưa có schema V1 đã nghiệm thu.");
+  const [profile, roles, memberships, stores] = await Promise.all([
+    supabase.from("profiles").select("is_active").eq("id", id).maybeSingle(),
+    supabase.from("user_roles").select("role").eq("user_id", id),
+    supabase
+      .from("user_store_access")
+      .select("store_id,role,can_view_compensation")
+      .eq("user_id", id),
+    supabase.from("stores").select("id,store_name,is_active").eq("is_active", true),
+  ]);
+  if ([profile, roles, memberships, stores].some((r) => r.error))
+    throw new Error("Không tải được quyền Staging. Truy cập đã bị chặn.");
+  const access: Access = {
+    userId: id,
+    active: profile.data?.is_active === true,
+    owner: roles.data?.some((r) => r.role === "owner") ?? false,
+    storeRoles: memberships.data ?? [],
+    stores: stores.data ?? [],
+  };
+  if (!hasOperationalAccess(access))
+    throw new Error("Tài khoản bị khóa hoặc chưa được cấp quyền vận hành.");
+  return { supabase, access };
+}
+const employeeColumns =
+  "id,employee_code,full_name,phone,position,employment_type,store_id,user_id,start_date,status,created_at,updated_at";
+export async function readEmployees(input: {
+  store?: string | undefined;
+  q?: string | undefined;
+  status?: string | undefined;
+  type?: string | undefined;
+  page?: number | undefined;
+}) {
+  const { supabase, access } = await stagingCaller();
+  const page = Math.max(1, Math.min(10000, input.page ?? 1));
+  let query = supabase
+    .from("employees")
+    .select(employeeColumns, { count: "exact" })
+    .order("employee_code")
+    .range((page - 1) * 25, page * 25 - 1);
+  if (input.store) query = query.eq("store_id", input.store);
+  if (!access.owner) {
+    const ids = access.stores.filter((s) => can(access, "employees.read", s.id)).map((s) => s.id);
+    if (ids.length) query = query.or(`store_id.in.(${ids.join(",")}),user_id.eq.${access.userId}`);
+    else query = query.eq("user_id", access.userId);
+  }
+  if (input.q) query = query.ilike("full_name", `%${input.q.replace(/[%_]/g, "")}%`);
+  if (input.status) query = query.eq("status", input.status);
+  if (input.type) query = query.eq("employment_type", input.type);
+  const { data, count, error } = await query;
+  if (error) throw new Error("Không tải được danh sách nhân sự.");
+  return { employees: data ?? [], count: count ?? 0, access };
+}
+export async function writeEmployee(input: EmployeeInput) {
+  const { supabase, access } = await stagingCaller();
+  if (!can(access, "employees.manage", input.store_id))
+    throw new Error("Bạn không có quyền quản lý nhân sự tại cửa hàng này.");
+  if (input.id) {
+    const current = await supabase.from("employees").select("store_id").eq("id", input.id).single();
+    if (current.error || !can(access, "employees.manage", current.data.store_id))
+      throw new Error("Không có quyền sửa hồ sơ này.");
+    if (current.data.store_id !== input.store_id && !access.owner)
+      throw new Error("Chỉ Owner được chuyển nhân viên sang cửa hàng khác.");
+  }
+  const { id, ...fields } = input;
+  const payload = { ...fields, start_date: fields.start_date || null };
+  const result = id
+    ? await supabase.from("employees").update(payload).eq("id", id).select("id").single()
+    : await supabase.from("employees").insert(payload).select("id").single();
+  if (result.error)
+    throw new Error(
+      result.error.code === "23505"
+        ? "Mã nhân viên đã tồn tại."
+        : "Không lưu được hồ sơ. Kiểm tra quyền và dữ liệu.",
+    );
+  return { id: result.data.id as string };
+}
+
+export async function readDashboard(store?: string) {
+  const { supabase, access } = await stagingCaller();
+  const employee = supabase
+    .from("employees")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "active");
+  const runs = supabase.from("checklist_shift_runs").select("id", { count: "exact", head: true });
+  const pending = supabase
+    .from("violation_records")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "pending");
+  const materials = supabase
+    .from("training_materials")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "published");
+  const results = await Promise.all(
+    [employee, runs, pending, materials].map((q) => (store ? q.eq("store_id", store) : q)),
+  );
+  if (results.some((r) => r.error)) throw new Error("Không tải được số liệu vận hành.");
+  const activity = access.owner
+    ? await supabase
+        .from("audit_logs")
+        .select("id,action,table_name,created_at")
+        .order("created_at", { ascending: false })
+        .limit(15)
+    : null;
+  if (activity?.error) throw new Error("Không tải được lịch sử hoạt động.");
+  return {
+    employees: results[0]?.count ?? 0,
+    runs: results[1]?.count ?? 0,
+    pending: results[2]?.count ?? 0,
+    materials: results[3]?.count ?? 0,
+    activity: activity?.data ?? [],
+    owner: access.owner,
+  };
+}

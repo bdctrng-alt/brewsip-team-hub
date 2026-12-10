@@ -5,6 +5,7 @@ import {
   getVerifiedUser,
   hasPendingInvite,
 } from "@/lib/supabase-access";
+import { AccessGuard } from "@/components/AccessGuard";
 import { AppShell } from "@/components/AppShell";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -33,8 +34,10 @@ export const Route = createFileRoute("/_authenticated")({
     </p>
   ),
   component: () => (
-    <AppShell>
-      <Outlet />
-    </AppShell>
+    <AccessGuard>
+      <AppShell>
+        <Outlet />
+      </AppShell>
+    </AccessGuard>
   ),
 });

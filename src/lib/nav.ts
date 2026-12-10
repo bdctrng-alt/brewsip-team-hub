@@ -15,23 +15,47 @@ export type NavItem = { title: string; url: string; icon: LucideIcon; desc: stri
 export const NAV_ITEMS = [
   { title: "Tổng quan", url: "/", icon: LayoutDashboard, desc: "Tình hình nhân sự toàn chuỗi" },
   { title: "Nhân sự", url: "/nhan-su", icon: Users, desc: "Hồ sơ nhân viên theo cửa hàng" },
-  { title: "Checklist ca", url: "/checklist-ca", icon: ClipboardCheck, desc: "Checklist mở ca, giao ca, đóng ca" },
-  { title: "Vi phạm", url: "/vi-pham", icon: TriangleAlert, desc: "Biên bản vi phạm và giải trình" },
-  { title: "KPI & Thưởng", url: "/kpi-thuong", icon: Trophy, desc: "Chỉ số KPI và thưởng hàng tháng" },
-  { title: "Lịch sử đánh giá", url: "/lich-su-danh-gia", icon: History, desc: "Các kỳ đánh giá đã thực hiện" },
-  { title: "Xét tăng lương", url: "/xet-tang-luong", icon: TrendingUp, desc: "Đề xuất và phê duyệt tăng lương" },
+  {
+    title: "Checklist ca",
+    url: "/checklist-ca",
+    icon: ClipboardCheck,
+    desc: "Checklist mở ca, giao ca, đóng ca",
+  },
+  {
+    title: "Vi phạm",
+    url: "/vi-pham",
+    icon: TriangleAlert,
+    desc: "Biên bản vi phạm và giải trình",
+  },
+  {
+    title: "KPI & Thưởng",
+    url: "/kpi-thuong",
+    icon: Trophy,
+    desc: "Chỉ số KPI và thưởng hàng tháng",
+  },
+  {
+    title: "Lịch sử đánh giá",
+    url: "/lich-su-danh-gia",
+    icon: History,
+    desc: "Các kỳ đánh giá đã thực hiện",
+  },
+  {
+    title: "Xét tăng lương",
+    url: "/xet-tang-luong",
+    icon: TrendingUp,
+    desc: "Đề xuất và phê duyệt tăng lương",
+  },
   { title: "Cài đặt", url: "/cai-dat", icon: Settings, desc: "Cửa hàng, vai trò và phân quyền" },
 ] as const satisfies readonly NavItem[];
 
-export const STORES = [
-  { id: "thai-phien", name: "Thái Phiên" },
-  { id: "cat-linh", name: "Cát Linh" },
-];
-
 export const ROLES = [
-  { key: "brand_owner", label: "Chủ thương hiệu", desc: "Toàn quyền hệ thống" },
-  { key: "business_partner", label: "Đối tác kinh doanh", desc: "Truy cập các cửa hàng được cấp quyền" },
-  { key: "store_manager", label: "Quản lý cửa hàng", desc: "Quản lý nhân sự và hồ sơ cửa hàng được giao" },
+  { key: "owner", label: "Chủ thương hiệu", desc: "Toàn quyền hệ thống" },
+  { key: "partner", label: "Đối tác kinh doanh", desc: "Truy cập các cửa hàng được cấp quyền" },
+  {
+    key: "manager",
+    label: "Quản lý cửa hàng",
+    desc: "Quản lý nhân sự và hồ sơ cửa hàng được giao",
+  },
   { key: "shift_leader", label: "Trưởng ca", desc: "Tạo checklist ca và biên bản vi phạm" },
   { key: "staff", label: "Nhân viên", desc: "Xem hồ sơ cá nhân, KPI và gửi giải trình" },
 ];

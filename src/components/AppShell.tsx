@@ -2,13 +2,30 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Coffee, Bell, Store } from "lucide-react";
 import {
-  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader,
-  SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar,
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { NAV_ITEMS, STORES } from "@/lib/nav";
+import { NAV_ITEMS } from "@/lib/nav";
 import { StoreProvider, useStore } from "./StoreContext";
+import { useAuth } from "./AuthProvider";
 import { AccountMenu } from "./AccountMenu";
 
 function AppSidebar() {
@@ -49,7 +66,9 @@ function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        {!collapsed && <p className="px-2 text-[11px] text-muted-foreground">Brewsip Coffee · Hà Nội</p>}
+        {!collapsed && (
+          <p className="px-2 text-[11px] text-muted-foreground">Brewsip Coffee · Hà Nội</p>
+        )}
       </SidebarFooter>
     </Sidebar>
   );
@@ -57,6 +76,7 @@ function AppSidebar() {
 
 function StoreSwitcher() {
   const { store, setStore } = useStore();
+  const { access } = useAuth();
   return (
     <Select value={store} onValueChange={setStore}>
       <SelectTrigger className="h-9 w-[170px] sm:w-[190px]" aria-label="Chọn cửa hàng">
@@ -64,9 +84,11 @@ function StoreSwitcher() {
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value="all">Tất cả cửa hàng</SelectItem>
-        {STORES.map((s) => (
-          <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
+        {access?.owner && <SelectItem value="all">Tất cả cửa hàng</SelectItem>}
+        {(access?.stores ?? []).map((s) => (
+          <SelectItem key={s.id} value={s.id}>
+            {s.store_name}
+          </SelectItem>
         ))}
       </SelectContent>
     </Select>
@@ -84,7 +106,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               <SidebarTrigger />
               <div className="ml-auto flex items-center gap-2">
                 <StoreSwitcher />
-                <Button variant="ghost" size="icon" aria-label="Thông báo"><Bell className="size-4" /></Button>
                 <AccountMenu />
               </div>
             </header>
@@ -96,7 +117,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-export function PageHeader({ title, desc, action }: { title: string; desc: string; action?: ReactNode }) {
+export function PageHeader({
+  title,
+  desc,
+  action,
+}: {
+  title: string;
+  desc: string;
+  action?: ReactNode;
+}) {
   return (
     <div className="mb-6 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
       <div className="min-w-0">
