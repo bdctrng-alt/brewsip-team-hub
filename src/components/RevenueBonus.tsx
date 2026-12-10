@@ -14,6 +14,7 @@ import {
   setRevenueTarget,
 } from "@/lib/revenue.functions";
 import {
+  dots,
   splitStatusLabel,
   targetStatusLabel,
   vnd,
@@ -218,9 +219,9 @@ function TargetForm({
         id={`target-${store}`}
         inputMode="numeric"
         required
-        value={target}
+        value={dots(target)}
         onChange={(e) => setTarget(e.target.value)}
-        placeholder="Ví dụ 300000000"
+        placeholder="Ví dụ 300.000.000"
       />
       <p className="text-sm font-medium">Các mốc thưởng</p>
       {tiers.map((t, i) => (
@@ -241,7 +242,7 @@ function TargetForm({
             <Input
               id={`tier-v-${store}-${i}`}
               inputMode="numeric"
-              value={t.pool}
+              value={dots(t.pool)}
               onChange={(e) =>
                 setTiers(tiers.map((x, j) => (j === i ? { ...x, pool: e.target.value } : x)))
               }
@@ -352,7 +353,7 @@ function ActualBlock({ s }: { s: StoreMonth }) {
               id={`actual-${k.id}`}
               inputMode="numeric"
               required
-              value={value}
+              value={dots(value)}
               onChange={(e) => setValue(e.target.value)}
             />
           </div>
@@ -428,7 +429,7 @@ function SplitBlock({ s, owner }: { s: StoreMonth; owner: boolean }) {
             aria-label={`Thưởng ${r.name}`}
             inputMode="numeric"
             placeholder="0"
-            value={r.amount}
+            value={dots(r.amount)}
             onChange={(e) =>
               setRows(rows.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))
             }

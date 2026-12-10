@@ -70,7 +70,7 @@ export function EmployeeForm({
     event.preventDefault();
     const parsed = employeeInput.safeParse(form);
     if (!parsed.success) {
-      setValidation(validationMessage(form, isNew));
+      setValidation(validationMessage(form));
       return;
     }
     setValidation("");
@@ -109,12 +109,11 @@ export function EmployeeForm({
           Hồ sơ có thể được tạo trước khi có tài khoản. Không nhập thông tin lương.
         </DialogDescription>
         <form onSubmit={submit} className="space-y-4">
-          {isNew ? (
-            <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-              Mã nhân viên sẽ được tạo tự động (NV0001, NV0002…).
-            </p>
-          ) : (
-            field("employee_code", "Mã nhân viên", "text", true)
+          {!isNew && (
+            <div className="space-y-1">
+              <Label htmlFor="employee_code">Mã nhân viên</Label>
+              <Input id="employee_code" value={form.employee_code} readOnly disabled />
+            </div>
           )}
           {field("full_name", "Họ tên", "text", true)}
           {field("phone", "Số điện thoại", "tel", true)}
@@ -228,12 +227,11 @@ export function EmployeeForm({
   );
 }
 
-function validationMessage(form: EmployeeInput, isNew: boolean) {
+function validationMessage(form: EmployeeInput) {
   if (!form.full_name.trim()) return "Nhập họ tên.";
   if (!/^\+?[0-9 .-]{9,20}$/.test(form.phone.trim()))
     return "Nhập số điện thoại hợp lệ (ít nhất 9 chữ số).";
   if (!form.position.trim()) return "Chọn vị trí.";
   if (!form.store_id) return "Chọn cửa hàng.";
-  if (!isNew && !form.employee_code.trim()) return "Mã nhân viên không được để trống.";
   return "Kiểm tra lại ngày tháng đã nhập.";
 }

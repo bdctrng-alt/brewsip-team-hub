@@ -69,6 +69,8 @@ export type StoreMonth = {
   staff: { employee_id: string; full_name: string; position: string | null }[];
 };
 
+// "300000000" -> "300.000.000" while typing; digits only are kept.
+export const dots = (raw: string) => raw.replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 export const vnd = (n: number | null | undefined) =>
   n === null || n === undefined ? "—" : `${new Intl.NumberFormat("vi-VN").format(n)} đ`;
 

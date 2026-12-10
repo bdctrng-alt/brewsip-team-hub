@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const caller = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/v1.server", () => ({ v1Caller: caller }));
 import { decideSplit, decideTarget, readMonth, saveSplit, setTarget } from "@/lib/revenue.server";
-import { decisionInput, reachedTier, splitInput, targetInput } from "@/lib/revenue";
+import { decisionInput, dots, reachedTier, splitInput, targetInput } from "@/lib/revenue";
 
 const store = "67b75b42-99e8-40f2-91f2-22dca56a7e19",
   id = "7eb9b03f-9faa-44b3-ad41-de6d5eb3d640";
@@ -27,6 +27,11 @@ beforeEach(() => {
 });
 
 describe("revenue tiers", () => {
+  it("shows money with dots between thousands", () => {
+    expect(dots("300000000")).toBe("300.000.000");
+    expect(dots("300.000.0001")).toBe("3.000.000.001");
+    expect(dots("")).toBe("");
+  });
   it("picks the highest tier reached", () => {
     expect(reachedTier(100_000_000, 105_000_000, tiers)).toEqual({
       percent_achieved: 105,

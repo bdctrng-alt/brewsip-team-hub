@@ -128,7 +128,10 @@ export function MaterialForm({
             />
           </label>
           <fieldset className="space-y-2">
-            <legend className="mb-2">Vai trò được phân công tại cửa hàng này</legend>
+            <legend className="mb-1">Ai cần học tài liệu này?</legend>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Chỉ những vị trí được tích mới thấy tài liệu và được tính vào tiến độ đào tạo.
+            </p>
             {operationalRoles.map((role) => (
               <label key={role} className="mr-4 inline-flex items-center gap-2 text-sm">
                 <input

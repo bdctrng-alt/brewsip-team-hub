@@ -30,7 +30,7 @@ export function RuleForm({
 }) {
   const { access } = useAuth();
   const [name, setName] = useState(rule?.violation_name ?? "");
-  const [code, setCode] = useState(rule?.violation_code ?? "");
+  const code = rule?.violation_code ?? "";
   const [category, setCategory] = useState(rule?.category ?? "");
   const [severity, setSeverity] = useState<"V1" | "V2" | "V3" | "V4">(rule?.severity ?? "V1");
   const [points, setPoints] = useState(rule?.point_deduction ?? 0);
@@ -66,14 +66,12 @@ export function RuleForm({
           : "Quy tắc chung · chỉ Owner quản lý"}
         . Lịch sử biên bản không đổi.
       </p>
-      <Label htmlFor="rule-code">Mã quy tắc</Label>
-      <Input
-        id="rule-code"
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        required
-        maxLength={50}
-      />
+      {rule && (
+        <>
+          <Label htmlFor="rule-code">Mã quy tắc</Label>
+          <Input id="rule-code" value={code} readOnly disabled />
+        </>
+      )}
       <Label htmlFor="rule-name">Tên quy tắc</Label>
       <Input
         id="rule-name"

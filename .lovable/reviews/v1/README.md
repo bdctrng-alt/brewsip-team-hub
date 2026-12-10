@@ -134,3 +134,6 @@ Order: … → 07 → `08-employee-profile.draft.sql`. Owner feedback after the 
 
 ## Revenue KPI & bonus tranche (09) — applied on Staging 2026-12-10
 Order: … → 08 → `09-revenue-kpi-bonus.draft.sql`. Rule chosen by the Owner: each store has a monthly revenue target with tiers; each tier is one bonus pool for the whole store. A Partner (or the Owner) sets the target, the Owner approves (an Owner's own target is approved at once). Revenue is entered by hand (no POS) by a Partner, Manager or the Owner. A Manager or Partner splits the reached pool between active staff of that store (total ≤ pool); the Owner approves or returns it with a reason. Tables `revenue_kpis` and `revenue_bonus_shares` have no client grants (RPC only). `revenue_bonus_shares.deduction` is reserved for the later rule "violation points reduce each person's month-end bonus" and stays 0. Contract 6. Staging acceptance: 28 checks added to `acceptance/staging-rls-acceptance.sql`.
+
+## Auto codes tranche (10) — applied on Staging 2026-12-10
+Order: … → 09 → `10-auto-codes.draft.sql`. Owner feedback: violation rule codes are generated (`VP001`… via `private.rule_code_seq` / `trg_aa_rule_code`), and both staff codes and rule codes are locked after creation (`trg_lock_employee_code`, `trg_lock_rule_code`). The app never sends a code.
