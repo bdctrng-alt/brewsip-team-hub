@@ -13,5 +13,9 @@ export function PersonName({ id }: { id: string | null | undefined }) {
     retry: false,
   });
   if (!id) return <>Hệ thống</>;
-  return <>{names.data?.[id] ?? (names.isPending ? "Đang tải tên..." : "Người dùng không hiển thị tên")}</>;
+  return (
+    <>
+      {names.data?.[id] ?? (names.isPending ? "Đang tải tên..." : "Người dùng không hiển thị tên")}
+    </>
+  );
 }

@@ -288,7 +288,8 @@ function ResponseEditor({
       {response && (
         <p className="text-xs">
           {response.completed ? "Đã hoàn thành" : "Chưa hoàn thành"} · Người thực hiện:{" "}
-          <PersonName id={response.performed_by} /> · {new Date(response.performed_at).toLocaleString("vi-VN")}
+          <PersonName id={response.performed_by} /> ·{" "}
+          {new Date(response.performed_at).toLocaleString("vi-VN")}
         </p>
       )}
       {writable ? (

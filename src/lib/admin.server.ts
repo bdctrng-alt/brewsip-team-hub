@@ -43,7 +43,8 @@ export function stagingAuthAdmin() {
 }
 
 function fail(message: string, error: { code?: string; message?: string } | null): never {
-  if (error?.code === "23505") throw new Error("Dữ liệu bị trùng (mã cửa hàng hoặc liên kết tài khoản).");
+  if (error?.code === "23505")
+    throw new Error("Dữ liệu bị trùng (mã cửa hàng hoặc liên kết tài khoản).");
   if (error?.code === "P0001" && error.message) throw new Error(error.message);
   throw new Error(message);
 }
@@ -100,7 +101,10 @@ export async function resend(input: { invitation_id: string }) {
   return deliver(supabase, r.data as { id: string; auth_user_id: string | null; email: string });
 }
 type Caller = Awaited<ReturnType<typeof stagingCaller>>["supabase"];
-async function deliver(supabase: Caller, row: { id: string; auth_user_id: string | null; email: string }) {
+async function deliver(
+  supabase: Caller,
+  row: { id: string; auth_user_id: string | null; email: string },
+) {
   const admin = stagingAuthAdmin();
   let userId = row.auth_user_id;
   if (userId) {
@@ -124,11 +128,16 @@ async function deliver(supabase: Caller, row: { id: string; auth_user_id: string
     _id: row.id,
     _user: userId,
   });
-  if (record.error) fail("Đã gửi email nhưng không ghi nhận được tài khoản. Hãy thử lại.", record.error);
+  if (record.error)
+    fail("Đã gửi email nhưng không ghi nhận được tài khoản. Hãy thử lại.", record.error);
   const linked = await supabase.rpc("brewsip_admin_link_invitation", { _id: row.id });
   if (linked.error) {
     await supabase.rpc("brewsip_admin_mark_link_failed", { _id: row.id });
-    return { id: row.id, linked: false, message: "Đã gửi lời mời nhưng chưa liên kết được quyền; bấm Thử lại." };
+    return {
+      id: row.id,
+      linked: false,
+      message: "Đã gửi lời mời nhưng chưa liên kết được quyền; bấm Thử lại.",
+    };
   }
   return { id: row.id, linked: true, message: "Đã gửi lời mời và liên kết hồ sơ." };
 }
@@ -148,9 +157,14 @@ export async function linkAccount(input: { employee_id: string; user_id: string 
   if (r.error) fail("Không liên kết được tài khoản.", r.error);
   return { ok: true };
 }
-export async function setAccountStatus(input: { user_id: string; active: boolean; reason: string }) {
+export async function setAccountStatus(input: {
+  user_id: string;
+  active: boolean;
+  reason: string;
+}) {
   const { supabase, access } = await adminCaller();
-  if (selfChange(access.userId, input.user_id)) throw new Error("Không thể tự khóa hoặc mở khóa tài khoản của mình.");
+  if (selfChange(access.userId, input.user_id))
+    throw new Error("Không thể tự khóa hoặc mở khóa tài khoản của mình.");
   const r = await supabase.rpc("brewsip_admin_set_active", {
     _user: input.user_id,
     _active: input.active,
@@ -167,7 +181,8 @@ export async function setStoreRole(input: {
   reason: string;
 }) {
   const { supabase, access } = await adminCaller();
-  if (selfChange(access.userId, input.user_id)) throw new Error("Không thể tự thay đổi quyền của mình.");
+  if (selfChange(access.userId, input.user_id))
+    throw new Error("Không thể tự thay đổi quyền của mình.");
   if (!compensationFlagAllowed(input.role, input.can_view_compensation))
     throw new Error("Quyền xem lương chỉ cấp cho Store Manager.");
   const r = await supabase.rpc("brewsip_admin_set_store_role", {
@@ -182,7 +197,8 @@ export async function setStoreRole(input: {
 }
 export async function setOwner(input: { user_id: string; grant: boolean; reason: string }) {
   const { supabase, access } = await adminCaller();
-  if (selfChange(access.userId, input.user_id)) throw new Error("Không thể tự cấp hoặc thu hồi Owner.");
+  if (selfChange(access.userId, input.user_id))
+    throw new Error("Không thể tự cấp hoặc thu hồi Owner.");
   // The database guard (advisory lock + row locks) is the authoritative last-owner protection.
   const r = await supabase.rpc("brewsip_admin_set_owner", {
     _user: input.user_id,
@@ -192,7 +208,11 @@ export async function setOwner(input: { user_id: string; grant: boolean; reason:
   if (r.error) fail("Không cập nhật được quyền Owner.", r.error);
   return { ok: true };
 }
-export async function readAudit(input: { q?: string | undefined; table?: string | undefined; page?: number | undefined }) {
+export async function readAudit(input: {
+  q?: string | undefined;
+  table?: string | undefined;
+  page?: number | undefined;
+}) {
   const { supabase } = await adminCaller();
   const page = Math.max(1, Math.min(1000, input.page ?? 1));
   const r = await supabase.rpc("brewsip_admin_audit", {
@@ -209,9 +229,19 @@ export async function readStoreScope(input: { store_id: string }) {
   const { supabase } = await adminCaller();
   const r = await supabase.rpc("brewsip_admin_store_scope", { _store: input.store_id });
   if (r.error) fail("Không tải được phạm vi tài liệu và checklist.", r.error);
-  return (r.data ?? []) as { kind: "material" | "template"; id: string; title: string; owner_store: string; applies: boolean }[];
+  return (r.data ?? []) as {
+    kind: "material" | "template";
+    id: string;
+    title: string;
+    owner_store: string;
+    applies: boolean;
+  }[];
 }
-export async function writeStoreScope(input: { material_id: string; store_id: string; applies: boolean }) {
+export async function writeStoreScope(input: {
+  material_id: string;
+  store_id: string;
+  applies: boolean;
+}) {
   const { supabase } = await adminCaller();
   const r = await supabase.rpc("brewsip_admin_set_material_store", {
     _material: input.material_id,
@@ -227,5 +257,10 @@ export async function readPeopleNames(ids: string[]) {
   if (!ids.length) return {} as Record<string, string>;
   const r = await supabase.rpc("brewsip_person_names", { _ids: ids });
   if (r.error) throw new Error("Không tải được tên người thực hiện.");
-  return Object.fromEntries(((r.data ?? []) as { user_id: string; full_name: string }[]).map((p) => [p.user_id, p.full_name]));
+  return Object.fromEntries(
+    ((r.data ?? []) as { user_id: string; full_name: string }[]).map((p) => [
+      p.user_id,
+      p.full_name,
+    ]),
+  );
 }

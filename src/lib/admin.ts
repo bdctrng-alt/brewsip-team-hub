@@ -83,7 +83,9 @@ export type AuditRow = {
 };
 
 /** Distinguishes the two supported cases: profile without login vs. linked login. */
-export function accountState(a: Pick<AdminAccount, "user_id" | "employee_id" | "invitation" | "is_active">) {
+export function accountState(
+  a: Pick<AdminAccount, "user_id" | "employee_id" | "invitation" | "is_active">,
+) {
   if (a.invitation && ["pending", "sent", "link_failed"].includes(a.invitation.status))
     return a.invitation.status === "link_failed" ? "link_failed" : "invited";
   if (!a.user_id) return "no_account";

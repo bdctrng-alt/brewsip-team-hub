@@ -51,7 +51,11 @@ export const setOwnerRole = createServerFn({ method: "POST" })
 export const getAdminAudit = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(
-    z.object({ q: z.string().max(200).optional(), table: z.string().max(80).optional(), page: z.number().int().positive().optional() }),
+    z.object({
+      q: z.string().max(200).optional(),
+      table: z.string().max(80).optional(),
+      page: z.number().int().positive().optional(),
+    }),
   )
   .handler(async ({ data }) => (await import("./admin.server")).readAudit(data));
 export const getStoreScope = createServerFn({ method: "GET" })

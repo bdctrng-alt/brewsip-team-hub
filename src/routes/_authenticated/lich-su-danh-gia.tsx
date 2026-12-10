@@ -182,7 +182,8 @@ function Reviews() {
             </h2>
             <p className="my-2 text-xs text-muted-foreground">
               {access?.stores.find((t) => t.id === r.store_id)?.store_name ?? r.store_id} · Người
-              đánh giá <PersonName id={r.reviewer_id} /> · {new Date(r.created_at).toLocaleString("vi-VN")}
+              đánh giá <PersonName id={r.reviewer_id} /> ·{" "}
+              {new Date(r.created_at).toLocaleString("vi-VN")}
             </p>
             <MetricCards m={r.metrics} />
             <p className="my-3 whitespace-pre-wrap text-sm">{r.note}</p>
