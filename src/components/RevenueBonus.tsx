@@ -14,6 +14,7 @@ import {
   setRevenueTarget,
 } from "@/lib/revenue.functions";
 import {
+  BIRTHDAY_BONUS,
   dots,
   splitStatusLabel,
   targetStatusLabel,
@@ -105,6 +106,7 @@ function StoreCard({ s, month, owner }: { s: StoreMonth; month: string; owner: b
           </span>
         )}
       </header>
+      <BirthdayBonus s={s} />
       {!k && !editing && (
         <p className="text-sm text-muted-foreground">Chưa có chỉ tiêu doanh thu tháng này.</p>
       )}
@@ -377,6 +379,7 @@ function SplitBlock({ s, owner }: { s: StoreMonth; owner: boolean }) {
       employee_id: e.employee_id,
       name: e.full_name,
       position: e.position,
+      birthday: !!e.birthday,
       amount: String(initial.get(e.employee_id)?.amount ?? ""),
       note: initial.get(e.employee_id)?.note ?? "",
     })),
@@ -424,6 +427,9 @@ function SplitBlock({ s, owner }: { s: StoreMonth; owner: boolean }) {
           <span>
             {r.name}
             {r.position ? <span className="text-muted-foreground"> · {r.position}</span> : null}
+            {r.birthday ? (
+              <span className="text-muted-foreground"> · +{vnd(BIRTHDAY_BONUS)} sinh nhật</span>
+            ) : null}
           </span>
           <Input
             aria-label={`Thưởng ${r.name}`}
@@ -454,6 +460,30 @@ function SplitBlock({ s, owner }: { s: StoreMonth; owner: boolean }) {
           Gửi Owner duyệt
         </Button>
       </div>
+    </div>
+  );
+}
+
+function BirthdayBonus({ s }: { s: StoreMonth }) {
+  const people = s.staff.filter((e) => e.birthday);
+  if (!people.length) return null;
+  return (
+    <div className="rounded-lg bg-muted p-3 text-sm">
+      <p className="font-medium">
+        Thưởng sinh nhật tháng này: {vnd(BIRTHDAY_BONUS)} mỗi người · tổng{" "}
+        {vnd(BIRTHDAY_BONUS * people.length)}
+      </p>
+      <ul className="mt-1 list-disc pl-5">
+        {people.map((e) => (
+          <li key={e.employee_id}>
+            {e.full_name}
+            {e.birth_day ? ` (ngày ${e.birth_day})` : ""}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Tính riêng, không trừ vào quỹ thưởng doanh thu.
+      </p>
     </div>
   );
 }
