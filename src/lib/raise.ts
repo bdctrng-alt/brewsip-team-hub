@@ -75,11 +75,11 @@ export const RAISE_STATUS: Record<RaiseProposal["status"], string> = {
   rejected: "Từ chối",
   cancelled: "Đã hủy",
 };
-/** Who may open the page: Owner, or a Manager of at least one active store. */
+/** Who may open the page: Owner, or a Manager / Operating Partner / Partner of an active store. */
 export function canUseRaises(access: Access | null) {
   return (
     !!access?.active &&
-    (access.owner || access.stores.some((s) => can(access, "employees.manage", s.id)))
+    (access.owner || access.stores.some((s) => can(access, "raises.propose", s.id)))
   );
 }
 export function canDecideRaise(access: Access | null) {

@@ -8,7 +8,7 @@ export const listTraining = createServerFn({ method: "GET" })
     z.object({
       store: z.uuid().optional(),
       q: z.string().max(200).optional(),
-      status: z.enum(["draft", "published", "archived"]).optional(),
+      status: z.enum(["draft", "review", "published", "archived"]).optional(),
       category: z.uuid().optional(),
       page: z.number().int().positive().optional(),
     }),

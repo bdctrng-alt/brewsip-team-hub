@@ -13,10 +13,10 @@ const tiers = [
 ];
 let rpc: ReturnType<typeof vi.fn>;
 let calls: Record<string, unknown>;
-let contract = 6;
+let contract = 7;
 beforeEach(() => {
   calls = {};
-  contract = 6;
+  contract = 7;
   rpc = vi.fn(async (name: string, args?: unknown) => {
     calls[name] = args;
     return name === "brewsip_kpi_contract"
@@ -69,9 +69,9 @@ describe("revenue tiers", () => {
 });
 
 describe("revenue server", () => {
-  it("stays locked until SQL 09 is applied", async () => {
-    contract = 5;
-    await expect(readMonth({ month: "2026-12" })).rejects.toThrow(/SQL 09/);
+  it("stays locked until SQL 11b is applied", async () => {
+    contract = 6;
+    await expect(readMonth({ month: "2026-12" })).rejects.toThrow(/SQL 11b/);
   });
   it("passes the month and store to the database", async () => {
     await readMonth({ month: "2026-12", store });
@@ -88,15 +88,22 @@ describe("revenue server", () => {
     await saveSplit({ id, submit: true, shares: [{ employee_id: id, amount: 5, note: "" }] });
     expect(calls["brewsip_kpi_save_split"]).toMatchObject({ _id: id, _submit: true });
   });
-  it("only an Owner decides targets and splits", async () => {
-    await expect(decideTarget({ id, approve: true, note: "" })).rejects.toThrow(/Owner/);
-    await expect(decideSplit({ id, approve: true, note: "" })).rejects.toThrow(/Owner/);
-    expect(calls["brewsip_kpi_decide_target"]).toBeUndefined();
+  it("leaves approval rights to the database (Owner or delegated OP, never self)", async () => {
+    rpc.mockImplementation(async (name: string) =>
+      name === "brewsip_kpi_contract"
+        ? { data: 7, error: null }
+        : {
+            data: null,
+            error: { message: "Không được tự duyệt chỉ tiêu do chính mình đề xuất" },
+          },
+    );
+    await expect(decideTarget({ id, approve: true, note: "" })).rejects.toThrow(/tự duyệt/);
+    await expect(decideSplit({ id, approve: true, note: "" })).rejects.toThrow(/tự duyệt/);
   });
   it("keeps the database's Vietnamese message", async () => {
     rpc.mockImplementation(async (name: string) =>
       name === "brewsip_kpi_contract"
-        ? { data: 6, error: null }
+        ? { data: 7, error: null }
         : { data: null, error: { message: "Tổng chia (5) vượt quỹ thưởng (1)" } },
     );
     await expect(

@@ -246,6 +246,9 @@ export function ViolationDetail({
     () => setText(""),
   );
   const r = query.data?.record;
+  // Nobody approves a report they wrote themselves.
+  const approver =
+    !!r && can(access, "violations.approve", r.store_id) && r.reported_by !== access?.userId;
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5" aria-label="Chi tiết biên bản">
       <div className="flex justify-between gap-2">
@@ -267,7 +270,7 @@ export function ViolationDetail({
           </p>
           <p className="whitespace-pre-wrap text-sm">{r.description}</p>
           <p className="text-sm">Giải trình: {r.employee_explanation ?? "Chưa có"}</p>
-          {r.status === "pending" && (own || can(access, "violations.approve", r.store_id)) && (
+          {r.status === "pending" && (own || approver) && (
             <div className="space-y-2">
               <Label htmlFor="detail-text">{own ? "Nội dung giải trình" : "Lý do xử lý"}</Label>
               <Textarea
@@ -284,7 +287,7 @@ export function ViolationDetail({
                   Gửi giải trình
                 </Button>
               )}
-              {can(access, "violations.approve", r.store_id) && (
+              {approver && (
                 <div className="flex gap-2">
                   <Button
                     disabled={d.isPending || !text.trim()}

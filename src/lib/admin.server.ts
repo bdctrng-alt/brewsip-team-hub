@@ -3,6 +3,7 @@ import { v1Caller } from "./v1.server";
 import { isStagingTarget, PRODUCTION_REF, PRODUCTION_URL, STAGING_URL } from "./access";
 import {
   ADMIN_CONTRACT,
+  approveFlagAllowed,
   compensationFlagAllowed,
   selfChange,
   type AdminAccount,
@@ -220,18 +221,22 @@ export async function setStoreRole(input: {
   store_id: string;
   role: StoreRoleName | null;
   can_view_compensation: boolean;
+  can_approve?: boolean;
   reason: string;
 }) {
   const { supabase, access } = await adminCaller();
   if (selfChange(access.userId, input.user_id))
     throw new Error("Không thể tự thay đổi quyền của mình.");
   if (!compensationFlagAllowed(input.role, input.can_view_compensation))
-    throw new Error("Quyền xem lương chỉ cấp cho Store Manager.");
-  const r = await supabase.rpc("brewsip_admin_set_store_role", {
+    throw new Error("Quyền xem lương chỉ cấp cho Store Manager hoặc Operating Partner.");
+  if (!approveFlagAllowed(input.role, input.can_approve ?? false))
+    throw new Error("Chỉ Operating Partner được ủy quyền phê duyệt.");
+  const r = await supabase.rpc("brewsip_admin_set_store_access", {
     _user: input.user_id,
     _store: input.store_id,
     _role: input.role,
     _can_view_compensation: input.can_view_compensation,
+    _can_approve: input.can_approve ?? false,
     _reason: input.reason,
   });
   if (r.error) fail("Không cập nhật được quyền cửa hàng.", r.error);

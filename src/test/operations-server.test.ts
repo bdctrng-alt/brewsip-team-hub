@@ -112,12 +112,28 @@ describe("Operations server paths (isolated synthetic client, not live CRUD)", (
       description: "",
       body: "",
       video_url: "",
-      status: "published",
+      status: "review",
       target_roles: ["staff"],
       attachment_paths: [],
       sort_order: 0,
     });
     expect(chain["eq"]!).toHaveBeenCalledWith("revision", 2);
+  });
+  it("a Manager cannot publish a new material without approval", async () => {
+    await expect(
+      writeMaterial({
+        store_id: store,
+        category_id: null,
+        title: "Test",
+        description: "",
+        body: "",
+        video_url: "",
+        status: "published",
+        target_roles: ["staff"],
+        attachment_paths: [],
+        sort_order: 0,
+      }),
+    ).rejects.toThrow(/Gửi duyệt/);
   });
   it("closed shared run rejects response before writes", async () => {
     responses.push({ data: { store_id: store, status: "completed" }, error: null });

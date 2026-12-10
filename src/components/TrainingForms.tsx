@@ -1,4 +1,5 @@
 import { PersonName } from "@/components/PersonName";
+import { useAuth } from "@/components/AuthProvider";
 import { useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { saveMaterial, saveCategory, acknowledgeTraining } from "@/lib/operations.functions";
@@ -7,6 +8,7 @@ import {
   operationalRoles,
   statuses,
   currentCompletion,
+  canApproveMaterial,
   type Material,
   type MaterialInput,
   type Category,
@@ -46,6 +48,8 @@ export function MaterialForm({
         },
   );
   const [saved, setSaved] = useState<Material | null>(material);
+  const { access } = useAuth();
+  const approver = canApproveMaterial(access, material, storeId);
   const [validation, setValidation] = useState("");
   const save = useServerFn(saveMaterial);
   const mutation = useOperationalWrite(
@@ -160,12 +164,22 @@ export function MaterialForm({
                   setForm({ ...form, status: e.target.value as MaterialInput["status"] })
                 }
               >
-                {Object.entries(statuses).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
+                {Object.entries(statuses)
+                  .filter(
+                    ([k]) => k !== "published" || approver || material?.status === "published",
+                  )
+                  .map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {k === "review" ? "Gửi duyệt" : v}
+                    </option>
+                  ))}
               </select>
+              {!approver && (
+                <span className="block text-xs text-muted-foreground">
+                  Soạn xong chọn &quot;Gửi duyệt&quot;; Owner hoặc người được ủy quyền duyệt thì tài
+                  liệu mới áp dụng.
+                </span>
+              )}
             </label>
             <label className="space-y-1">
               <span>Thứ tự tài liệu</span>

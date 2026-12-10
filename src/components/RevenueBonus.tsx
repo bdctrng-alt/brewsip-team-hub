@@ -67,8 +67,9 @@ export function RevenueBonus({ month, store }: { month: string; store: string })
       <div>
         <h2 className="text-lg font-semibold">Doanh thu & thưởng tháng {month}</h2>
         <p className="text-sm text-muted-foreground">
-          Partner đặt chỉ tiêu và các mốc thưởng, Owner duyệt. Cuối tháng nhập doanh thu thực tế,
-          Quản lý/Partner chia quỹ thưởng của mốc đạt được, Owner duyệt bảng chia.
+          Partner hoặc Quản lý đề xuất chỉ tiêu và các mốc thưởng; Owner (hoặc Operating Partner
+          được ủy quyền) duyệt. Cuối tháng Quản lý nhập doanh thu thực tế và chia quỹ thưởng của mốc
+          đạt được, rồi gửi duyệt. Không ai tự duyệt đề xuất của chính mình.
         </p>
       </div>
       {query.isPending && <p role="status">Đang tải…</p>}
@@ -84,15 +85,27 @@ export function RevenueBonus({ month, store }: { month: string; store: string })
           s={s}
           month={month}
           owner={!!access?.owner}
+          me={access?.userId ?? ""}
         />
       ))}
     </section>
   );
 }
 
-function StoreCard({ s, month, owner }: { s: StoreMonth; month: string; owner: boolean }) {
+function StoreCard({
+  s,
+  month,
+  owner,
+  me,
+}: {
+  s: StoreMonth;
+  month: string;
+  owner: boolean;
+  me: string;
+}) {
   const k = s.kpi;
   const [editing, setEditing] = useState(false);
+  if (s.view === "self") return <OwnBonus s={s} />;
   const locked = k && (k.split_status === "submitted" || k.split_status === "approved");
   const canEditTarget = s.can_set && !locked && (!k || k.target_status !== "approved" || owner);
   return (
@@ -116,7 +129,9 @@ function StoreCard({ s, month, owner }: { s: StoreMonth; month: string; owner: b
             Chỉ tiêu: <strong>{vnd(k.target_revenue)}</strong>
           </p>
           <TierTable tiers={k.tiers} target={k.target_revenue} reached={k.reached?.tier ?? null} />
-          {k.target_note && <p className="text-muted-foreground">Ghi chú Owner: {k.target_note}</p>}
+          {k.target_note && (
+            <p className="text-muted-foreground">Ghi chú người duyệt: {k.target_note}</p>
+          )}
         </div>
       )}
       {canEditTarget && !editing && (
@@ -133,12 +148,18 @@ function StoreCard({ s, month, owner }: { s: StoreMonth; month: string; owner: b
           onDone={() => setEditing(false)}
         />
       )}
-      {k && owner && k.target_status === "pending" && !editing && (
+      {k && s.can_approve && k.set_by !== me && k.target_status === "pending" && !editing && (
         <Decision kind="target" id={k.id} approveLabel="Duyệt chỉ tiêu" rejectLabel="Từ chối" />
       )}
-      {k && k.target_status === "approved" && <ActualBlock s={s} />}
-      {k && k.actual_revenue !== null && k.target_status === "approved" && (
-        <SplitBlock s={s} owner={owner} />
+      {k && s.view !== "leader" && k.target_status === "approved" && <ActualBlock s={s} />}
+      {k && s.view === "leader" && k.reached && (
+        <p className="text-sm">
+          Cửa hàng đạt {k.reached.percent_achieved}% chỉ tiêu
+          {k.reached.tier ? ` · mốc ${k.reached.tier.percent}%` : ""}.
+        </p>
+      )}
+      {k && s.view !== "leader" && k.actual_revenue !== null && k.target_status === "approved" && (
+        <SplitBlock s={s} approver={!!s.can_approve && k.split_by !== me} />
       )}
     </article>
   );
@@ -271,7 +292,7 @@ function TargetForm({
       <Err text={w.error} />
       <div className="flex gap-2">
         <Button type="submit" disabled={w.pending}>
-          {owner ? "Lưu chỉ tiêu" : "Gửi Owner duyệt"}
+          {owner ? "Lưu chỉ tiêu" : "Gửi duyệt"}
         </Button>
         <Button type="button" variant="ghost" onClick={onDone}>
           Hủy
@@ -369,7 +390,7 @@ function ActualBlock({ s }: { s: StoreMonth }) {
   );
 }
 
-function SplitBlock({ s, owner }: { s: StoreMonth; owner: boolean }) {
+function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
   const k = s.kpi!;
   const pool = k.reached?.pool ?? 0;
   const editable = s.can_split && (k.split_status === "none" || k.split_status === "draft");
@@ -391,7 +412,9 @@ function SplitBlock({ s, owner }: { s: StoreMonth; owner: boolean }) {
     return (
       <div className="space-y-2 text-sm">
         <p className="font-medium">Bảng chia thưởng · {splitStatusLabel[k.split_status]}</p>
-        {k.split_note && <p className="text-muted-foreground">Ghi chú Owner: {k.split_note}</p>}
+        {k.split_note && (
+          <p className="text-muted-foreground">Ghi chú người duyệt: {k.split_note}</p>
+        )}
         <ul className="space-y-1">
           {s.shares.map((x) => (
             <li key={x.employee_id} className="flex justify-between gap-4">
@@ -400,7 +423,7 @@ function SplitBlock({ s, owner }: { s: StoreMonth; owner: boolean }) {
             </li>
           ))}
         </ul>
-        {owner && k.split_status === "submitted" && (
+        {approver && k.split_status === "submitted" && (
           <Decision kind="split" id={k.id} approveLabel="Duyệt chia thưởng" rejectLabel="Trả lại" />
         )}
       </div>
@@ -418,7 +441,7 @@ function SplitBlock({ s, owner }: { s: StoreMonth; owner: boolean }) {
       <p className="font-medium">
         Chia quỹ thưởng {vnd(pool)} · đã chia {vnd(total)} · còn lại {vnd(pool - total)}
       </p>
-      {k.split_note && <p className="text-muted-foreground">Owner trả lại: {k.split_note}</p>}
+      {k.split_note && <p className="text-muted-foreground">Người duyệt trả lại: {k.split_note}</p>}
       {rows.length === 0 && (
         <p className="text-muted-foreground">Cửa hàng chưa có nhân viên đang làm.</p>
       )}
@@ -457,10 +480,31 @@ function SplitBlock({ s, owner }: { s: StoreMonth; owner: boolean }) {
           Lưu nháp
         </Button>
         <Button disabled={w.pending || total > pool} onClick={() => save(true)}>
-          Gửi Owner duyệt
+          Gửi duyệt
         </Button>
       </div>
     </div>
+  );
+}
+
+/** Nhân viên: only their own approved revenue bonus and birthday bonus, never other people's. */
+function OwnBonus({ s }: { s: StoreMonth }) {
+  const mine = s.shares[0];
+  const birthday = s.staff.some((e) => e.birthday);
+  return (
+    <article className="space-y-2 rounded-xl border bg-card p-5 text-sm">
+      <h3 className="font-semibold">{s.store_name} · Thưởng của bạn</h3>
+      <p>
+        Thưởng doanh thu:{" "}
+        <strong>{mine ? vnd(mine.amount) : "Chưa có (chờ chia và duyệt cuối tháng)"}</strong>
+      </p>
+      {mine?.note && <p className="text-muted-foreground">Ghi chú: {mine.note}</p>}
+      {birthday && (
+        <p>
+          Thưởng sinh nhật: <strong>{vnd(BIRTHDAY_BONUS)}</strong>
+        </p>
+      )}
+    </article>
   );
 }
 

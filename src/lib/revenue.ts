@@ -51,13 +51,20 @@ export type RevenueKpi = {
   actual_revenue: number | null;
   split_status: "none" | "draft" | "submitted" | "approved";
   split_note: string | null;
+  /** Who proposed the target / the split: they may not approve it themselves. */
+  set_by?: string | null;
+  split_by?: string | null;
   reached: { percent_achieved: number; tier: Tier | null; pool: number } | null;
 };
 export type StoreMonth = {
   store_id: string;
   store_name: string;
+  /** full: Owner/OP/Partner/Manager · leader: Trưởng ca (store target, no money per person) · self: Nhân viên. */
+  view?: "full" | "leader" | "self";
   can_set: boolean;
   can_split: boolean;
+  /** Owner, or an Operating Partner the Owner delegated approvals to at this store. */
+  can_approve?: boolean;
   kpi: RevenueKpi | null;
   shares: {
     employee_id: string;

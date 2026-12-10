@@ -357,7 +357,7 @@ function AccountsTab({
                     a.owner ? "Brand Owner (toàn chuỗi)" : "",
                     ...a.roles.map(
                       (r) =>
-                        `${ROLE_LABEL[r.role]} @ ${storeName(r.store_id)}${r.can_view_compensation ? " (xem lương)" : ""}`,
+                        `${ROLE_LABEL[r.role]} @ ${storeName(r.store_id)}${r.can_view_compensation ? " (xem lương)" : ""}${r.can_approve ? " (ủy quyền duyệt)" : ""}`,
                     ),
                   ]
                     .filter(Boolean)

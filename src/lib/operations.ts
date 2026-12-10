@@ -1,8 +1,9 @@
 import { z } from "zod";
-import type { Role } from "./access";
+import { can, type Access, type Role } from "./access";
 export const kinds = { opening: "Mở ca", handover: "Giao ca", closing: "Đóng ca" } as const;
 export const statuses = {
   draft: "Bản nháp",
+  review: "Chờ duyệt",
   published: "Đang áp dụng",
   archived: "Đã lưu trữ",
 } as const;
@@ -24,7 +25,7 @@ export const materialInput = z.object({
     z.literal(""),
     z.url().refine((v) => v.startsWith("https://"), "Chỉ dùng HTTPS"),
   ]),
-  status: z.enum(["draft", "published", "archived"]),
+  status: z.enum(["draft", "review", "published", "archived"]),
   target_roles: z.array(z.enum(["partner", "manager", "shift_leader", "staff"])).min(1),
   attachment_paths: z.array(pathSchema).max(20),
   sort_order: z.number().int().min(0),
@@ -35,7 +36,25 @@ export type Material = Omit<MaterialInput, "id"> & {
   revision: number;
   created_by: string;
   updated_at: string;
+  submitted_by?: string | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
 };
+/**
+ * Who may approve (publish) a training material: the Owner, or an Operating Partner the Owner
+ * delegated at that store, but never the person who wrote or submitted it. The database enforces
+ * the same rule.
+ */
+export function canApproveMaterial(
+  access: Access | null,
+  m: Pick<Material, "store_id" | "created_by" | "submitted_by"> | null,
+  storeId: string,
+) {
+  if (!can(access, "content.approve", storeId)) return false;
+  if (access?.owner) return true;
+  // A new material is the approver's own draft; it needs someone else to approve it.
+  return !!m && m.created_by !== access?.userId && m.submitted_by !== access?.userId;
+}
 export const itemSchema = z.object({
   id: z.uuid(),
   label: z.string().trim().min(1).max(500),
@@ -129,7 +148,8 @@ export function fileExtension(type: string) {
     } as Record<string, string>
   )[type];
 }
-export const operationalRoles: Exclude<Role, "owner">[] = [
+// Roles a training material can target. An Operating Partner reads everything a Manager reads.
+export const operationalRoles: Exclude<Role, "owner" | "operating_partner">[] = [
   "partner",
   "manager",
   "shift_leader",

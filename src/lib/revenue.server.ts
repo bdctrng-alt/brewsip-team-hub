@@ -5,8 +5,8 @@ import type { actualInput, decisionInput, splitInput, StoreMonth, targetInput } 
 async function caller() {
   const ctx = await v1Caller();
   const c = await ctx.supabase.rpc("brewsip_kpi_contract");
-  if (c.error || c.data !== 6)
-    throw new Error("KPI doanh thu đang khóa: cơ sở dữ liệu chưa có SQL 09 đã nghiệm thu.");
+  if (c.error || c.data !== 7)
+    throw new Error("KPI doanh thu đang khóa: cơ sở dữ liệu chưa có SQL 11b đã nghiệm thu.");
   return ctx;
 }
 function fail(error: { message?: string } | null, message: string) {
@@ -36,8 +36,8 @@ export async function setTarget(input: z.infer<typeof targetInput>) {
   return { id: r.data as string };
 }
 export async function decideTarget(input: z.infer<typeof decisionInput>) {
-  const { supabase, access } = await caller();
-  if (!access.owner) throw new Error("Chỉ Owner được duyệt chỉ tiêu.");
+  // The database checks Owner / delegated Operating Partner and blocks self-approval.
+  const { supabase } = await caller();
   const r = await supabase.rpc("brewsip_kpi_decide_target", {
     _id: input.id,
     _approve: input.approve,
@@ -63,8 +63,7 @@ export async function saveSplit(input: z.infer<typeof splitInput>) {
   return { ok: true };
 }
 export async function decideSplit(input: z.infer<typeof decisionInput>) {
-  const { supabase, access } = await caller();
-  if (!access.owner) throw new Error("Chỉ Owner được duyệt chia thưởng.");
+  const { supabase } = await caller();
   const r = await supabase.rpc("brewsip_kpi_decide_split", {
     _id: input.id,
     _approve: input.approve,

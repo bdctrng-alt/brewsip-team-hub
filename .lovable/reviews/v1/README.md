@@ -137,3 +137,15 @@ Order: … → 08 → `09-revenue-kpi-bonus.draft.sql`. Rule chosen by the Owner
 
 ## Auto codes tranche (10) — applied on Staging 2026-12-10
 Order: … → 09 → `10-auto-codes.draft.sql`. Owner feedback: violation rule codes are generated (`VP001`… via `private.rule_code_seq` / `trg_aa_rule_code`), and both staff codes and rule codes are locked after creation (`trg_lock_employee_code`, `trg_lock_rule_code`). The app never sends a code. 10 also redefines `brewsip_kpi_month` so each staff entry carries `birthday` (birth month = the KPI month) and `birth_day`; the app shows a 100.000 đ birthday bonus per person, separate from the revenue pool (Owner rule 2026-12-10).
+
+## Six roles tranche (11a + 11b) — applied on Staging 2026-12-10
+
+Order: … → 10 → `11a-operating-partner-role.draft.sql` (its own transaction: a new enum value cannot be used in the transaction that adds it) → `11b-six-role-permissions.draft.sql`. Owner rules (2026-12-10):
+
+1. Owner sees every store; all other roles only their assigned stores.
+2. Everyone sees their own salary, KPI and bonus, never other people's personal data.
+3. Managers create training and KPI/bonus proposals; a superior approves before it applies (training status `review` = "Chờ duyệt").
+4. Operating Partner (`operating_partner`) works like a store Manager and approves only where the Owner ticked "Ủy quyền phê duyệt" for that store (`user_store_access.can_approve`): training, violations, KPI target, bonus split. Raises stay Owner-only.
+5. Nobody approves their own proposal (training, violations, raises, KPI target, split); approvals are recorded (`approved_by`/`approved_at`, decision columns, audit log).
+
+Partner = view + propose KPI targets + propose raises; no revenue entry or split. Trưởng ca sees the store target (`view = leader`); Nhân viên sees only their own approved bonus and birthday bonus (`view = self`). New RPC `brewsip_admin_set_store_access(..., _can_approve, ...)`; the old `brewsip_admin_set_store_role` still works. Contracts: `brewsip_kpi_contract` = 7, new `brewsip_roles_contract` = 11. Staging acceptance: `acceptance/staging-rls-acceptance.sql` now runs 183 checks (fixtures add an OP without and with delegation) — 183/183 on Staging, rolled back.

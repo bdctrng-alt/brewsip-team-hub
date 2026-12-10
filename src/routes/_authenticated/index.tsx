@@ -11,7 +11,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getOperationalProgress } from "@/lib/operations.functions";
-import { getDashboard } from "@/lib/v1.functions";
+import { getDashboard, getMyPay } from "@/lib/v1.functions";
+import { formatVnd } from "@/lib/raise";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
 
@@ -58,6 +59,13 @@ function Dashboard() {
   const stores = access?.stores ?? [];
   const { store } = useStore();
   const fetchDashboard = useServerFn(getDashboard);
+  const fetchMyPay = useServerFn(getMyPay);
+  const myPay = useQuery({
+    queryKey: ["v1-my-pay", access?.userId],
+    queryFn: () => fetchMyPay(),
+    enabled: !!access,
+    retry: false,
+  });
   const metrics = useQuery({
     queryKey: ["v1-dashboard", access?.userId, store],
     queryFn: () => fetchDashboard({ data: store === "all" ? {} : { store } }),
@@ -120,6 +128,25 @@ function Dashboard() {
         title="Tổng quan"
         desc={storeName ? `Cửa hàng Brewsip ${storeName}` : "Toàn bộ chuỗi Brewsip Coffee"}
       />
+      {!!myPay.data?.length && (
+        <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Lương của bạn">
+          <h2 className="mb-2 font-semibold">Lương của bạn</h2>
+          <ul className="space-y-1 text-sm">
+            {myPay.data.map((p) => (
+              <li key={p.employee_id}>
+                {stores.find((s) => s.id === p.store_id)?.store_name ?? "Cửa hàng"}:{" "}
+                {p.base_salary ? `lương cơ bản ${formatVnd(p.base_salary)}` : ""}
+                {p.base_salary && p.hourly_rate ? " · " : ""}
+                {p.hourly_rate ? `${formatVnd(p.hourly_rate)}/giờ` : ""}
+                {!p.base_salary && !p.hourly_rate ? "chưa nhập" : ""}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Chỉ bạn, Owner và người được Owner cấp quyền xem lương thấy thông tin này.
+          </p>
+        </section>
+      )}
       <div className="mb-4 grid gap-2 sm:grid-cols-2">
         <Input
           aria-label="Tổng quan từ ngày"
