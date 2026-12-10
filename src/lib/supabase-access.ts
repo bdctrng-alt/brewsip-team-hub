@@ -1,6 +1,14 @@
 // Load the browser-session SDK after hydration, so auth links are observed
 // before the SDK consumes their URL fragment. Never import the admin client here.
+let stagingClient: ReturnType<typeof import("./staging-client").createStagingBrowserClient> | null =
+  null;
+export const IS_STAGING_BUILD = import.meta.env["VITE_BREWSIP_TARGET"] === "staging";
 export async function getSupabase() {
+  // A Staging build signs in against Staging so V1 server functions accept its tokens.
+  if (IS_STAGING_BUILD) {
+    stagingClient ??= (await import("./staging-client")).createStagingBrowserClient();
+    return stagingClient as unknown as typeof import("@/integrations/supabase/client").supabase;
+  }
   return (await import("@/integrations/supabase/client")).supabase;
 }
 
