@@ -46,7 +46,7 @@ function Checklists() {
     : new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
   const page = Math.max(1, Math.min(10000, Math.floor(search.page ?? 1)));
   const fetch = useServerFn(listChecklists);
-  const data = {
+  const data: Parameters<typeof fetch>[0]["data"] = {
     ...(store && store !== "all" ? { store } : {}),
     date,
     ...(search.q ? { q: search.q } : {}),

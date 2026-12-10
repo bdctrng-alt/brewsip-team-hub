@@ -48,7 +48,7 @@ function Employees() {
   const { store } = useStore();
   const fetchList = useServerFn(listEmployees);
   const page = Math.max(1, Math.floor(search.page ?? 1));
-  const data = {
+  const data: Parameters<typeof fetchList>[0]["data"] = {
     ...(store && store !== "all" ? { store } : {}),
     ...(search.q ? { q: search.q } : {}),
     ...(search.status === "active" || search.status === "inactive" || search.status === "resigned"

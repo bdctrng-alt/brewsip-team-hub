@@ -40,7 +40,7 @@ function Training() {
   const navigate = Route.useNavigate();
   const fetch = useServerFn(listTraining);
   const page = Math.max(1, Math.min(10000, Math.floor(search.page ?? 1)));
-  const data = {
+  const data: Parameters<typeof fetch>[0]["data"] = {
     ...(store && store !== "all" ? { store } : {}),
     ...(search.q ? { q: search.q } : {}),
     ...(search.status === "draft" || search.status === "published" || search.status === "archived"

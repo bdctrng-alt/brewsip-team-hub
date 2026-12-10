@@ -43,7 +43,8 @@ describe("Production-issued sessions are refused", () => {
     const token = `a.${btoa(JSON.stringify({ iss: "https://aisvhznkfeyvwtzeekzp.supabase.co/auth/v1" }))}.b`;
     vi.doMock("@tanstack/react-start/server", () => ({
       setResponseHeader: vi.fn(),
-      getRequest: () => new Request("http://localhost", { headers: { Authorization: `Bearer ${token}` } }),
+      getRequest: () =>
+        new Request("http://localhost", { headers: { Authorization: `Bearer ${token}` } }),
     }));
     vi.resetModules();
     const mod = await import("@/lib/v1.server");
