@@ -1,4 +1,4 @@
--- Staging-only RLS/RPC acceptance matrix for V1 (01-06). Runs fully inside one transaction
+-- Staging-only RLS/RPC acceptance matrix for V1 (01-09). Runs fully inside one transaction
 -- and ends with ROLLBACK: no fixture or test row survives. Never run on Production.
 BEGIN;
 DO $$ BEGIN IF (SELECT count(*) FROM public.stores WHERE id='54e7b1bc-f6f9-496b-9cab-fd12bb207316')<>1 THEN RAISE EXCEPTION 'Not Brewsip Staging'; END IF; END $$;
@@ -163,6 +163,36 @@ SELECT pg_temp.t('decide again','O',$$select 1 from brewsip_decide_raise((select
 SELECT pg_temp.t('last raise date in facts','O',$$select (facts->>'last_raise_date' is not null)::text from brewsip_raise_candidates() where employee_id='33333333-0000-4000-8000-000000000005'$$,'true');
 SELECT pg_temp.t('propose then cancel','M',$$select 1 from brewsip_cancel_raise(brewsip_propose_raise('33333333-0000-4000-8000-000000000002',null,25000,'Thử'))$$,'1');
 SELECT pg_temp.t('cancel someone else proposal','MU',$$select 1 from brewsip_cancel_raise((select id from brewsip_raise_proposals(null,'cancelled')))$$,'error');
+
+-- ===== 09 revenue KPI & bonus =====
+SELECT pg_temp.t('kpi target (manager)','MU',$q$select 1 from brewsip_kpi_set_target('ab1515fc-40b0-4f32-b772-d93fdaa2acb6','2099-01',100000000,'[{"percent":90,"pool":1000000},{"percent":100,"pool":2000000},{"percent":120,"pool":3000000}]')$q$,'error');
+SELECT pg_temp.t('kpi target (staff)','S',$q$select 1 from brewsip_kpi_set_target('ab1515fc-40b0-4f32-b772-d93fdaa2acb6','2099-01',100000000,'[{"percent":90,"pool":1000000},{"percent":100,"pool":2000000},{"percent":120,"pool":3000000}]')$q$,'error');
+SELECT pg_temp.t('kpi duplicate tier','P',$q$select 1 from brewsip_kpi_set_target('ab1515fc-40b0-4f32-b772-d93fdaa2acb6','2099-01',100000000,'[{"percent":90,"pool":1},{"percent":90,"pool":2}]')$q$,'error');
+SELECT pg_temp.t('kpi target (partner)','P',$q$select 1 from brewsip_kpi_set_target('ab1515fc-40b0-4f32-b772-d93fdaa2acb6','2099-01',100000000,'[{"percent":90,"pool":1000000},{"percent":100,"pool":2000000},{"percent":120,"pool":3000000}]')$q$,'1');
+SELECT pg_temp.t('kpi partner target pending','O',$q$select e->'kpi'->>'target_status' from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'$q$,'pending');
+SELECT pg_temp.t('kpi month scope (partner CL)','P',$q$select jsonb_array_length(brewsip_kpi_month('2099-01'))::text$q$,'1');
+SELECT pg_temp.t('kpi month scope (staff)','S',$q$select jsonb_array_length(brewsip_kpi_month('2099-01'))::text$q$,'0');
+SELECT pg_temp.t('kpi month (anon)','anon',$q$select jsonb_array_length(brewsip_kpi_month('2099-01'))::text$q$,'error');
+SELECT pg_temp.t('kpi actual before approval','P',$q$select 1 from brewsip_kpi_set_actual((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),1)$q$,'error');
+SELECT pg_temp.t('kpi approve (partner)','P',$q$select 1 from brewsip_kpi_decide_target((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),true,null)$q$,'error');
+SELECT pg_temp.t('kpi approve (owner)','O',$q$select 1 from brewsip_kpi_decide_target((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),true,null)$q$,'1');
+SELECT pg_temp.t('kpi partner edits approved','P',$q$select 1 from brewsip_kpi_set_target('ab1515fc-40b0-4f32-b772-d93fdaa2acb6','2099-01',90000000,'[{"percent":90,"pool":1000000},{"percent":100,"pool":2000000},{"percent":120,"pool":3000000}]')$q$,'error');
+SELECT pg_temp.t('kpi actual (manager CL)','MU',$q$select 1 from brewsip_kpi_set_actual((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),105000000)$q$,'1');
+SELECT pg_temp.t('kpi actual (manager other store)','M',$q$select 1 from brewsip_kpi_set_actual((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),1)$q$,'error');
+SELECT pg_temp.t('kpi reached pool','O',$q$select e->'kpi'->'reached'->>'pool' from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'$q$,'2000000');
+SELECT pg_temp.t('kpi split over pool','MU',$q$select 1 from brewsip_kpi_save_split((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),'[{"employee_id":"33333333-0000-4000-8000-000000000001","amount":2500000}]',true)$q$,'error');
+SELECT pg_temp.t('kpi split other store staff','MU',$q$select 1 from brewsip_kpi_save_split((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),'[{"employee_id":"33333333-0000-4000-8000-000000000002","amount":100}]',false)$q$,'error');
+SELECT pg_temp.t('kpi split submit','MU',$q$select 1 from brewsip_kpi_save_split((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),'[{"employee_id":"33333333-0000-4000-8000-000000000001","amount":1500000,"note":"x"}]',true)$q$,'1');
+SELECT pg_temp.t('kpi actual after submit','MU',$q$select 1 from brewsip_kpi_set_actual((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),1)$q$,'error');
+SELECT pg_temp.t('kpi split decide (manager)','MU',$q$select 1 from brewsip_kpi_decide_split((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),true,null)$q$,'error');
+SELECT pg_temp.t('kpi split reject no note','O',$q$select 1 from brewsip_kpi_decide_split((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),false,'')$q$,'error');
+SELECT pg_temp.t('kpi split reject','O',$q$select 1 from brewsip_kpi_decide_split((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),false,'Chia lại')$q$,'1');
+SELECT pg_temp.t('kpi split back to draft','O',$q$select e->'kpi'->>'split_status' from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'$q$,'draft');
+SELECT pg_temp.t('kpi split resubmit','P',$q$select 1 from brewsip_kpi_save_split((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),'[{"employee_id":"33333333-0000-4000-8000-000000000001","amount":2000000}]',true)$q$,'1');
+SELECT pg_temp.t('kpi split approve','O',$q$select 1 from brewsip_kpi_decide_split((select (e->'kpi'->>'id')::uuid from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'),true,null)$q$,'1');
+SELECT pg_temp.t('kpi share amount','O',$q$select (e->'shares'->0->>'amount') from jsonb_array_elements(brewsip_kpi_month('2099-01')) e where e->>'store_id'='ab1515fc-40b0-4f32-b772-d93fdaa2acb6'$q$,'2000000');
+SELECT pg_temp.t('kpi target locked after payout','O',$q$select 1 from brewsip_kpi_set_target('ab1515fc-40b0-4f32-b772-d93fdaa2acb6','2099-01',1,'[{"percent":90,"pool":1000000},{"percent":100,"pool":2000000},{"percent":120,"pool":3000000}]')$q$,'error');
+SELECT pg_temp.t('kpi tables closed to clients','O',$q$select count(*)::text from revenue_kpis$q$,'error');
 
 SELECT 0 AS n, format('PASSED %s / %s', count(*) FILTER (WHERE pass), count(*)) AS name, '' AS who, '' AS expect, '' AS got, bool_and(pass) AS pass FROM _r
 UNION ALL SELECT n, name, who, expect, got, pass FROM _r WHERE NOT pass ORDER BY 1;
