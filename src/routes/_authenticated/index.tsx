@@ -5,6 +5,7 @@ import { useStore } from "@/components/StoreContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { getOperationalProgress } from "@/lib/operations.functions";
 import { getDashboard } from "@/lib/v1.functions";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
@@ -27,7 +28,7 @@ const STATS = [
   { label: "Nhân sự đang làm", icon: Users, url: "/nhan-su", key: "employees" },
   { label: "Phiên checklist", icon: ClipboardCheck, url: "/checklist-ca", key: "runs" },
   { label: "Vi phạm chờ xử lý", icon: TriangleAlert, url: "/vi-pham", key: "pending" },
-  { label: "Tài liệu đã xuất bản", icon: Trophy, url: "/cai-dat", key: "materials" },
+  { label: "Tài liệu đã xuất bản", icon: Trophy, url: "/dao-tao", key: "materials" },
 ] as const;
 
 function Empty({ text }: { text: string }) {
@@ -47,6 +48,13 @@ function Dashboard() {
   const metrics = useQuery({
     queryKey: ["v1-dashboard", access?.userId, store],
     queryFn: () => fetchDashboard({ data: store === "all" ? {} : { store } }),
+    enabled: !!access && !!store,
+    retry: false,
+  });
+  const fetchProgress = useServerFn(getOperationalProgress);
+  const progress = useQuery({
+    queryKey: ["v1-progress", access?.userId, store],
+    queryFn: () => fetchProgress({ data: store === "all" ? {} : { store } }),
     enabled: !!access && !!store,
     retry: false,
   });
@@ -93,6 +101,42 @@ function Dashboard() {
         ))}
       </div>
 
+      <section className="mt-6 grid gap-4 sm:grid-cols-2" aria-label="Tiến độ vận hành">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Đào tạo của bạn</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p>
+              {progress.data
+                ? `${progress.data.learned}/${progress.data.assigned} tài liệu hiện hành đã hoàn thành`
+                : progress.error
+                  ? progress.error.message
+                  : "Đang tải tiến độ đào tạo…"}
+            </p>
+            <Link to="/dao-tao" className="mt-2 inline-block text-sm text-primary">
+              Mở thư viện đào tạo
+            </Link>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Checklist hôm nay</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p>
+              {progress.data
+                ? `${progress.data.today_done}/${progress.data.today_runs} phiên chung đã hoàn thành`
+                : progress.error
+                  ? "Chưa tải được tiến độ checklist."
+                  : "Đang tải tiến độ checklist…"}
+            </p>
+            <Link to="/checklist-ca" className="mt-2 inline-block text-sm text-primary">
+              Mở checklist ca
+            </Link>
+          </CardContent>
+        </Card>
+      </section>
       <div className="mt-6 grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>

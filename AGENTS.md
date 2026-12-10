@@ -49,3 +49,6 @@ use the editor.
 - Access permissions and employee validation live in src/lib/access.ts; AuthProvider exposes verified V1 access separately from the unchanged invite/recovery identity state. AccessGuard blocks business rendering on access failure.
 - V1 server functions transport sessions in headers, verify getUser against the configured Staging and use caller-scoped clients/RLS, not service-role clients. Browser getSession is only credential transport, never proof of authorization.
 - V1 SQL is review-only under .lovable/reviews/v1 with a canonical dependency manifest; do not merge bootstrap/tests/reset/Part B into schema migrations. Used checklist items are ordered template JSON snapshotted into shared runs to preserve history without duplicate version stores.
+
+- Training/checklist operations use operations.functions.ts + operations.server.ts + operations.ts, reusing attachSession/stagingCaller and a separate operations capability probe; prevents Production fallback and keeps DTO/schema imports client-safe.
+- Version and Storage SQL stay review-only under .lovable/reviews/v1; JSON checklist items are ordered immutable snapshots, assignments follow each store-owned material revision, and private assets use append-only UUID paths to retain history.

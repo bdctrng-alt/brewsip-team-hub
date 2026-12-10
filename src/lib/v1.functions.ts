@@ -3,7 +3,7 @@ import { z } from "zod";
 import { employeeInput } from "./access";
 
 // Session is transported only in a same-origin header; the server verifies getUser.
-const attachSession = createMiddleware({ type: "function" }).client(async ({ next }) => {
+export const attachSession = createMiddleware({ type: "function" }).client(async ({ next }) => {
   const { getSupabase } = await import("./supabase-access");
   const { data } = await (await getSupabase()).auth.getSession();
   return next({

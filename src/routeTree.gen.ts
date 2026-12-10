@@ -17,6 +17,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedCaiDatRouteImport } from './routes/_authenticated/cai-dat'
 import { Route as AuthenticatedChecklistCaRouteImport } from './routes/_authenticated/checklist-ca'
+import { Route as AuthenticatedDaoTaoRouteImport } from './routes/_authenticated/dao-tao'
 import { Route as AuthenticatedKpiThuongRouteImport } from './routes/_authenticated/kpi-thuong'
 import { Route as AuthenticatedLichSuDanhGiaRouteImport } from './routes/_authenticated/lich-su-danh-gia'
 import { Route as AuthenticatedNhanSuRouteImport } from './routes/_authenticated/nhan-su'
@@ -63,6 +64,11 @@ const AuthenticatedChecklistCaRoute =
     path: '/checklist-ca',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedDaoTaoRoute = AuthenticatedDaoTaoRouteImport.update({
+  id: '/dao-tao',
+  path: '/dao-tao',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedKpiThuongRoute = AuthenticatedKpiThuongRouteImport.update({
   id: '/kpi-thuong',
   path: '/kpi-thuong',
@@ -99,6 +105,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/cai-dat': typeof AuthenticatedCaiDatRoute
   '/checklist-ca': typeof AuthenticatedChecklistCaRoute
+  '/dao-tao': typeof AuthenticatedDaoTaoRoute
   '/kpi-thuong': typeof AuthenticatedKpiThuongRoute
   '/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
   '/nhan-su': typeof AuthenticatedNhanSuRoute
@@ -112,6 +119,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/cai-dat': typeof AuthenticatedCaiDatRoute
   '/checklist-ca': typeof AuthenticatedChecklistCaRoute
+  '/dao-tao': typeof AuthenticatedDaoTaoRoute
   '/kpi-thuong': typeof AuthenticatedKpiThuongRoute
   '/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
   '/nhan-su': typeof AuthenticatedNhanSuRoute
@@ -128,6 +136,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/_authenticated/cai-dat': typeof AuthenticatedCaiDatRoute
   '/_authenticated/checklist-ca': typeof AuthenticatedChecklistCaRoute
+  '/_authenticated/dao-tao': typeof AuthenticatedDaoTaoRoute
   '/_authenticated/kpi-thuong': typeof AuthenticatedKpiThuongRoute
   '/_authenticated/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
   '/_authenticated/nhan-su': typeof AuthenticatedNhanSuRoute
@@ -145,6 +154,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/cai-dat'
     | '/checklist-ca'
+    | '/dao-tao'
     | '/kpi-thuong'
     | '/lich-su-danh-gia'
     | '/nhan-su'
@@ -158,6 +168,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/cai-dat'
     | '/checklist-ca'
+    | '/dao-tao'
     | '/kpi-thuong'
     | '/lich-su-danh-gia'
     | '/nhan-su'
@@ -173,6 +184,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/_authenticated/cai-dat'
     | '/_authenticated/checklist-ca'
+    | '/_authenticated/dao-tao'
     | '/_authenticated/kpi-thuong'
     | '/_authenticated/lich-su-danh-gia'
     | '/_authenticated/nhan-su'
@@ -247,6 +259,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedChecklistCaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/dao-tao': {
+      id: '/_authenticated/dao-tao'
+      path: '/dao-tao'
+      fullPath: '/dao-tao'
+      preLoaderRoute: typeof AuthenticatedDaoTaoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/kpi-thuong': {
       id: '/_authenticated/kpi-thuong'
       path: '/kpi-thuong'
@@ -288,6 +307,7 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedCaiDatRoute: typeof AuthenticatedCaiDatRoute
   AuthenticatedChecklistCaRoute: typeof AuthenticatedChecklistCaRoute
+  AuthenticatedDaoTaoRoute: typeof AuthenticatedDaoTaoRoute
   AuthenticatedKpiThuongRoute: typeof AuthenticatedKpiThuongRoute
   AuthenticatedLichSuDanhGiaRoute: typeof AuthenticatedLichSuDanhGiaRoute
   AuthenticatedNhanSuRoute: typeof AuthenticatedNhanSuRoute
@@ -299,6 +319,7 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCaiDatRoute: AuthenticatedCaiDatRoute,
   AuthenticatedChecklistCaRoute: AuthenticatedChecklistCaRoute,
+  AuthenticatedDaoTaoRoute: AuthenticatedDaoTaoRoute,
   AuthenticatedKpiThuongRoute: AuthenticatedKpiThuongRoute,
   AuthenticatedLichSuDanhGiaRoute: AuthenticatedLichSuDanhGiaRoute,
   AuthenticatedNhanSuRoute: AuthenticatedNhanSuRoute,

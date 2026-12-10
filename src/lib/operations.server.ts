@@ -1,0 +1,347 @@
+import { stagingCaller } from "./v1.server";
+import { can } from "./access";
+import {
+  completionReady,
+  fileExtension,
+  type MaterialInput,
+  type TemplateInput,
+  type Material,
+  type Completion,
+  type Category,
+  type Template,
+  type Run,
+  type ItemResponse,
+} from "./operations";
+async function caller() {
+  const ctx = await stagingCaller();
+  const probe = await ctx.supabase.rpc("brewsip_operations_contract");
+  if (probe.error || probe.data !== 2)
+    throw new Error(
+      "Đào tạo và Checklist đang khóa: Staging chưa có bộ SQL và Storage đã nghiệm thu.",
+    );
+  return ctx;
+}
+function failure(
+  error: { code?: string; message?: string } | null,
+  message = "Không lưu được dữ liệu. Kiểm tra quyền, phiên bản và các hạng mục bắt buộc.",
+) {
+  if (error)
+    throw new Error(error.code === "23505" ? "Bản ghi đã tồn tại; vui lòng tải lại." : message);
+}
+export async function readTraining(input: {
+  store?: string | undefined;
+  q?: string | undefined;
+  status?: string | undefined;
+  category?: string | undefined;
+  page?: number | undefined;
+}) {
+  const { supabase, access } = await caller();
+  const page = Math.min(10000, input.page ?? 1);
+  let query = supabase
+    .from("training_materials")
+    .select("*", { count: "exact" })
+    .order("sort_order")
+    .order("id")
+    .range((page - 1) * 20, page * 20 - 1);
+  if (input.store) query = query.eq("store_id", input.store);
+  if (input.q) query = query.ilike("title", `%${input.q.replace(/[%_]/g, "")}%`);
+  if (input.status) query = query.eq("status", input.status);
+  if (input.category) query = query.eq("category_id", input.category);
+  let categories = supabase
+    .from("training_categories")
+    .select("id,store_id,name,is_archived")
+    .order("name");
+  if (input.store) categories = categories.eq("store_id", input.store);
+  let history = supabase
+    .from("training_completions")
+    .select("id,material_id,material_revision,completed_at,material_snapshot,user_id")
+    .eq("user_id", access.userId)
+    .order("completed_at", { ascending: false })
+    .limit(100);
+  if (input.store) history = history.eq("store_id", input.store);
+  const [m, c, h] = await Promise.all([query, categories, history]);
+  [m, c, h].forEach((r) => failure(r.error, "Không tải được thư viện đào tạo."));
+  const ids = (m.data ?? []).map((r) => r.id);
+  const done = ids.length
+    ? await supabase
+        .from("training_completions")
+        .select("id,material_id,material_revision,completed_at,material_snapshot,user_id")
+        .eq("user_id", access.userId)
+        .in("material_id", ids)
+    : { data: [], error: null };
+  failure(done.error);
+  return {
+    materials: (m.data ?? []) as Material[],
+    categories: (c.data ?? []) as Category[],
+    history: (h.data ?? []) as Completion[],
+    completions: (done.data ?? []) as Completion[],
+    count: m.count ?? 0,
+  };
+}
+export async function writeMaterial(input: MaterialInput) {
+  const { supabase, access } = await caller();
+  if (!can(access, "content.manage", input.store_id))
+    throw new Error("Không có quyền quản lý tài liệu tại cửa hàng này.");
+  const { id, expected_revision, ...fields } = input;
+  const q = id
+    ? supabase
+        .from("training_materials")
+        .update(fields)
+        .eq("id", id)
+        .eq("store_id", input.store_id)
+        .eq("revision", expected_revision ?? 0)
+    : supabase.from("training_materials").insert(fields);
+  const r = await q.select("*").single();
+  failure(r.error, "Không lưu được tài liệu; có thể phiên bản đã thay đổi. Tải lại trước khi sửa.");
+  return r.data as Material;
+}
+export async function writeCategory(input: {
+  id?: string | undefined;
+  store_id: string;
+  name: string;
+  is_archived: boolean;
+}) {
+  const { supabase, access } = await caller();
+  if (!can(access, "content.manage", input.store_id))
+    throw new Error("Không có quyền quản lý danh mục.");
+  const { id, ...fields } = input;
+  const r = await (
+    id
+      ? supabase
+          .from("training_categories")
+          .update(fields)
+          .eq("id", id)
+          .eq("store_id", input.store_id)
+      : supabase.from("training_categories").insert(fields)
+  )
+    .select("id")
+    .single();
+  failure(r.error);
+  if (!r.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
+  return { id: r.data.id as string };
+}
+export async function acknowledge(input: { id: string; revision: number }) {
+  const { supabase, access } = await caller();
+  const m = await supabase
+    .from("training_materials")
+    .select("*")
+    .eq("id", input.id)
+    .eq("status", "published")
+    .eq("revision", input.revision)
+    .single();
+  failure(m.error, "Tài liệu đã đổi phiên bản hoặc không còn được phân công. Tải lại thư viện.");
+  if (!m.data) throw new Error("Tài liệu không còn khả dụng.");
+  const r = await supabase.from("training_completions").insert({
+    material_id: input.id,
+    store_id: m.data.store_id,
+    user_id: access.userId,
+    material_revision: input.revision,
+    material_snapshot: {},
+  });
+  failure(r.error);
+  return { saved: true };
+}
+export async function readChecklists(input: {
+  store?: string | undefined;
+  date: string;
+  kind?: string | undefined;
+  q?: string | undefined;
+  page?: number | undefined;
+}) {
+  const { supabase } = await caller();
+  const page = Math.min(10000, input.page ?? 1);
+  let t = supabase
+    .from("checklist_templates")
+    .select("*", { count: "exact" })
+    .order("updated_at", { ascending: false })
+    .order("id")
+    .range((page - 1) * 20, page * 20 - 1);
+  let r = supabase
+    .from("checklist_shift_runs")
+    .select("*", { count: "exact" })
+    .eq("run_date", input.date)
+    .order("created_at", { ascending: false })
+    .order("id")
+    .range((page - 1) * 20, page * 20 - 1);
+  if (input.store) {
+    t = t.eq("store_id", input.store);
+    r = r.eq("store_id", input.store);
+  }
+  if (input.kind) {
+    t = t.eq("kind", input.kind);
+    r = r.eq("kind", input.kind);
+  }
+  if (input.q) t = t.ilike("name", `%${input.q.replace(/[%_]/g, "")}%`);
+  const [templates, runs] = await Promise.all([t, r]);
+  failure(templates.error, "Không tải được mẫu checklist.");
+  failure(runs.error, "Không tải được phiên checklist.");
+  return {
+    templates: (templates.data ?? []) as Template[],
+    runs: (runs.data ?? []) as Run[],
+    templateCount: templates.count ?? 0,
+    runCount: runs.count ?? 0,
+  };
+}
+export async function writeTemplate(input: TemplateInput) {
+  const { supabase, access } = await caller();
+  if (!can(access, "content.manage", input.store_id))
+    throw new Error("Không có quyền quản lý mẫu checklist.");
+  const { id, expected_version, ...fields } = input;
+  const r = await (
+    id
+      ? supabase
+          .from("checklist_templates")
+          .update(fields)
+          .eq("id", id)
+          .eq("store_id", input.store_id)
+          .eq("version", expected_version ?? 0)
+      : supabase.from("checklist_templates").insert(fields)
+  )
+    .select("*")
+    .single();
+  failure(
+    r.error,
+    "Không lưu được mẫu. Không được xóa hạng mục đã dùng; tải lại nếu phiên bản đã đổi.",
+  );
+  return r.data as Template;
+}
+export async function startRun(input: { template_id: string; run_date: string; shift: string }) {
+  const { supabase, access } = await caller();
+  const t = await supabase
+    .from("checklist_templates")
+    .select("*")
+    .eq("id", input.template_id)
+    .eq("is_active", true)
+    .single();
+  failure(t.error);
+  if (!t.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
+  if (!can(access, "checklist.perform", t.data.store_id))
+    throw new Error("Không có quyền tham gia checklist tại cửa hàng này.");
+  const key = {
+    store_id: t.data.store_id,
+    run_date: input.run_date,
+    shift: input.shift,
+    kind: t.data.kind,
+  };
+  const old = await supabase.from("checklist_shift_runs").select("id").match(key).maybeSingle();
+  failure(old.error);
+  if (old.data) return { id: old.data.id as string };
+  const r = await supabase
+    .from("checklist_shift_runs")
+    .insert({
+      ...key,
+      template_id: input.template_id,
+      template_snapshot: {},
+      created_by: access.userId,
+    })
+    .select("id")
+    .single();
+  if (r.error?.code === "23505") {
+    const existing = await supabase.from("checklist_shift_runs").select("id").match(key).single();
+    failure(existing.error);
+    if (!existing.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
+    return { id: existing.data.id as string };
+  }
+  failure(r.error);
+  if (!r.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
+  return { id: r.data.id as string };
+}
+export async function readRun(id: string) {
+  const { supabase } = await caller();
+  const [r, q] = await Promise.all([
+    supabase.from("checklist_shift_runs").select("*").eq("id", id).single(),
+    supabase.from("checklist_item_responses").select("*").eq("run_id", id),
+  ]);
+  failure(r.error, "Không có quyền xem phiên checklist.");
+  failure(q.error);
+  return { run: r.data as Run, responses: (q.data ?? []) as ItemResponse[] };
+}
+export async function writeResponse(input: {
+  run_id: string;
+  item_id: string;
+  completed: boolean;
+  note: string;
+  evidence_paths: string[];
+}) {
+  const { supabase, access } = await caller();
+  const run = await supabase
+    .from("checklist_shift_runs")
+    .select("store_id,status")
+    .eq("id", input.run_id)
+    .single();
+  failure(run.error);
+  if (!run.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
+  if (run.data.status !== "open" || !can(access, "checklist.perform", run.data.store_id))
+    throw new Error("Phiên đã hoàn thành hoặc bạn không có quyền thực hiện.");
+  const r = await supabase
+    .from("checklist_item_responses")
+    .upsert(
+      { ...input, store_id: run.data.store_id, performed_by: access.userId },
+      { onConflict: "run_id,item_id" },
+    );
+  failure(r.error);
+  return { saved: true };
+}
+export async function finishRun(id: string) {
+  const { supabase, access } = await caller();
+  const r = await supabase.from("checklist_shift_runs").select("*").eq("id", id).single();
+  failure(r.error);
+  if (!r.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
+  if (!can(access, "checklist.perform", r.data.store_id))
+    throw new Error("Không có quyền hoàn thành checklist.");
+  const q = await supabase.from("checklist_item_responses").select("*").eq("run_id", id);
+  failure(q.error);
+  if (!completionReady((r.data as Run).template_snapshot.items, (q.data ?? []) as ItemResponse[]))
+    throw new Error("Chưa hoàn thành hạng mục bắt buộc hoặc thiếu ảnh bằng chứng.");
+  const saved = await supabase
+    .from("checklist_shift_runs")
+    .update({ status: "completed" })
+    .eq("id", id)
+    .eq("status", "open")
+    .select("id")
+    .single();
+  failure(saved.error);
+  return { saved: true };
+}
+export async function uploadFile(data: FormData) {
+  const { supabase, access } = await caller();
+  const kind = data.get("kind") as "materials" | "runs";
+  const id = String(data.get("id"));
+  const file = data.get("file");
+  if (!(file instanceof File) || file.size === 0 || file.size > 50 * 1024 * 1024)
+    throw new Error("Chọn tệp có dung lượng tối đa 50 MB.");
+  const ext = fileExtension(file.type);
+  if (!ext || (kind === "runs" && !file.type.startsWith("image/")))
+    throw new Error("Chỉ nhận PDF, JPG, PNG, WebP, MP4 hoặc WebM; bằng chứng chỉ nhận ảnh.");
+  const r = await supabase
+    .from(kind === "materials" ? "training_materials" : "checklist_shift_runs")
+    .select("store_id,status")
+    .eq("id", id)
+    .single();
+  failure(r.error);
+  if (!r.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
+  if (
+    !can(access, kind === "materials" ? "content.manage" : "checklist.perform", r.data.store_id) ||
+    (kind === "runs" && r.data.status !== "open")
+  )
+    throw new Error("Không có quyền tải tệp cho bản ghi này.");
+  const path = `${r.data.store_id}/${kind}/${id}/${crypto.randomUUID()}.${ext}`;
+  const upload = await supabase.storage
+    .from(kind === "materials" ? "brewsip-training" : "brewsip-checklists")
+    .upload(path, file, { contentType: file.type, upsert: false });
+  failure(upload.error, "Không tải được tệp. Kiểm tra bucket private và quyền Staging.");
+  return { path };
+}
+export async function signedFile(path: string) {
+  const { supabase } = await caller();
+  const bucket = path.split("/")[1] === "materials" ? "brewsip-training" : "brewsip-checklists";
+  const r = await supabase.storage.from(bucket).createSignedUrl(path, 60);
+  failure(r.error, "Không có quyền xem tệp hoặc tệp không còn tồn tại.");
+  return { url: r.data!.signedUrl };
+}
+export async function readProgress(store?: string) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_operational_progress", { _store: store ?? null });
+  failure(r.error, "Không tải được tiến độ đào tạo và checklist.");
+  return r.data as { assigned: number; learned: number; today_runs: number; today_done: number };
+}

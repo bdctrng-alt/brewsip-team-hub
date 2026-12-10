@@ -8,7 +8,9 @@ Repository-only preparation. No database was queried or modified for this task. 
 2. `../phase-1-security-migration.sql` remains the canonical RBAC/security base. Its mandatory approved TEMP role mapping must be supplied in the same connection and before its precheck. Do not infer roles from old global memberships. No automatic user/Owner creation or role mapping is part of V1.
 3. `../phase-1-last-owner-guard.sql` remains the canonical Owner guard. There is no bootstrap step in the V1 migration set. If Staging has no active Owner, testing is blocked until the operator separately approves an existing-account/rights procedure.
 4. `01-operational-foundation.draft.sql` is the canonical additive V1 draft: minimal ACL hardening, training and shared checklist schema, immutable history, audit, active-store policies and schema contract. Not a replacement for the security base or guard.
-5. `../phase-1-last-owner-tests.sql`, followed by `../phase-1-service-role-privileges.sql` (Part A read-only), plus the V1 acceptance matrix below.
+5. `02-training-checklist-versions.draft.sql` adds author metadata, immutable material/template snapshots, role assignments, stronger history/evidence guards and Staff participation in shared runs. Its preflight requires empty feature tables; a populated environment needs a separate reviewed backfill.
+6. Provision private `brewsip-training` and `brewsip-checklists` through the Storage API on isolated Staging only. No bucket creation has been executed here. Then review `03-private-storage.draft.sql`, which rejects existing permissive Storage policies rather than silently removing them and installs the separate operations capability probe.
+7. `../phase-1-last-owner-tests.sql`, followed by `../phase-1-service-role-privileges.sql` (Part A read-only), plus the V1 acceptance matrix below.
 
 Old review files are retained. `../security-migration.md` is superseded by the Phase 1 base; it must not be replayed. Bootstrap, archive, reset and rollback are separate approved operator actions, not migrations. Service-role Part B is NOT APPROVED and is excluded.
 
@@ -18,7 +20,7 @@ Old review files are retained. `../security-migration.md` is superseded by the P
 - Default privilege rollback does not reproduce every changed scope, absent entry and grant option exactly; no post-default-ACL drift snapshot exists. Runtime round-trip is unverified.
 - The V1 additive draft requires its own tested rollback/ACL snapshot restore before approval. Never remove dependencies or weaken the base preflight to force rollback.
 - Current browser auth remains connected to Production by instruction. V1 operations accept only verified Staging sessions and never fall back to Production. No working Staging session can be assumed. The unchanged current app is not an end-to-end V1 test environment.
-- File upload buckets, Storage policies and a reviewed secure Owner invitation/linking backend are not implemented in this tranche. Training/checklist operational UI, violation CRUD and advanced KPI/dashboard metrics remain incomplete.
+- Private bucket provisioning and live Storage/RLS acceptance remain blocked by the no-remote-changes scope. Operational training/checklist code and separate Storage policy drafts are now prepared; secure Owner invitation, violation CRUD and advanced KPI are outside this tranche.
 
 ## Backup and rollback approval requirements
 
@@ -42,7 +44,7 @@ Do not set these server values in the current Production-connected app to simula
 - Last Owner deletion/deactivation/reassignment, service-role INSERT/UPDATE, READ COMMITTED concurrent sessions and Auth delete lifecycle.
 - Checklist shared-run uniqueness, valid snapshot items, actor attribution, mandatory-item rules and used-template immutability.
 - Training draft/role/store visibility, archived-history preservation, self acknowledgments, forged actor and cross-store writes rejected.
-- Evidence Storage access and signed URL expiry must be tested before file controls are added.
+- File controls remain behind the separate operations contract. Before enabling them, test private Storage reads, malformed/cross-store paths, mandatory real-object evidence, upload limits and signed URL expiry. Signed URLs are bearer links until their 60-second expiry, not immediately revocable access.
 - Backup restore, rollback ACL/default ACL equality, audit retention and salary checksums.
 
 ## Delivery status
@@ -59,3 +61,35 @@ Not verified against live Supabase: all RLS/CRUD/trigger/rollback/concurrency be
 - Latest platform TypeScript check: build OK. No production deployment build was run.
 - Changed-file lint: 0 errors; two export/fast-refresh warnings in existing AuthProvider/StoreContext structure. Full repository lint fails with 451 formatting errors in generated integration files; those immutable files were not edited.
 - Production client/config/env, generated database types, historical migrations and old review drafts are unchanged.
+
+## Training and checklist tranche — repository-only delivery
+
+### Web operations
+
+`/dao-tao`: categories (create/edit/archive), material drafts/publication/archive, plain text content, HTTPS video links, private PDF/image/video upload, role targeting, ordering, current-revision acknowledgment and latest 100 personal completion records. One material is owned by one store; select that store to author it. Assignments follow the current revision and are generated transactionally from the parent role/status/order fields, not a second independently editable permissions system.
+
+`/checklist-ca`: ordered UUID JSON items (equivalent to a normalized item table), required/evidence flags, activation, versioned editing, shared-run create/join, date/kind filters, contributor/time/note/evidence, and mandatory-rule finalization. Existing shared-run uniqueness excludes user and version. The detail polls every 15 seconds with a manual refresh button; no Realtime schema changes. Failed uploads/saves never show success.
+
+All prepared server paths call the real caller-scoped Supabase/Storage APIs after `stagingCaller()` and operations contract 2. No mock source is installed in the app. Current Production browser sessions do not enable Staging operations. Keep the existing gate; tests with synthetic responses are not evidence of live CRUD.
+
+### Private files
+
+- Bucket `brewsip-training`: private, max 50 MB, allowed PDF, JPEG, PNG, WebP, MP4, WebM.
+- Bucket `brewsip-checklists`: private, max 50 MB, allowed JPEG, PNG, WebP.
+- Object key: `<store UUID>/materials/<material UUID>/<asset UUID>.<ext>` or `<store UUID>/runs/<run UUID>/<asset UUID>.<ext>`.
+- Upload requires a saved material or an open run, plus verified store permissions. Record guards verify referenced Storage objects exist and belong to that record.
+- No overwrite/delete policy: new asset keys preserve earlier versions and completed evidence. Removed attachments and failed/abandoned uploads may leave orphan objects; an approved retention/cleanup procedure is still needed.
+- Historical completions retain text and attachment paths. Access to historical files still requires active current store access, not merely an old completion.
+
+### Remaining acceptance and scope limits
+
+No live Staging/Production SQL, bucket changes, account creation or deploy. No live CRUD, signed URL expiry, RLS/role matrix, concurrent SQL locks or backup/rollback acceptance was exercised. The SQL parser checks grammar only. Operations contract 2 is compatibility, not acceptance approval. Drafts are NOT READY FOR PRODUCTION.
+
+Multi-store shared canonical training publication is not implemented: materials/categories are store-owned with role assignments in that store. Owner can manage each actual store; content is not silently duplicated. Old template versions remain in the database and used run snapshots; there is no independent template-version history browser. Employee names for contributors are not exposed through a new broad profiles policy; the current UI shows verified actor UUIDs. These are explicit remaining product limitations, not completed features.
+
+### Checks for this tranche
+
+- 78/78 unit and isolated server-client tests pass, including 26 new business-rule tests and 9 new server-path tests; all prior auth/employee tests rerun.
+- 14 browser auth/gate checks pass on the current app (12 existing scenarios plus both new protected URLs). 11 module UI checks pass with intercepted synthetic same-origin server responses, including authoring, acknowledgment, version history, upload controls, shared-run participation/finalization and mobile layout. No mock data went to Supabase.
+- New drafts parse: 02 has 50 SQL statements/4 PLpgSQL functions; 03 has 14 statements/1 PLpgSQL function. These are grammar checks, not database execution.
+- Changed-file lint: 0 errors, 1 fast-refresh export warning. Latest platform typecheck: build OK. No deploy or production bundling run.

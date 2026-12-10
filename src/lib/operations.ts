@@ -1,0 +1,137 @@
+import { z } from "zod";
+import type { Role } from "./access";
+export const kinds = { opening: "Mở ca", handover: "Giao ca", closing: "Đóng ca" } as const;
+export const statuses = {
+  draft: "Bản nháp",
+  published: "Đang áp dụng",
+  archived: "Đã lưu trữ",
+} as const;
+export const pathSchema = z
+  .string()
+  .max(500)
+  .regex(
+    /^[a-f0-9-]{36}\/(materials|runs)\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.(pdf|jpg|png|webp|mp4|webm)$/,
+  );
+export const materialInput = z.object({
+  id: z.uuid().optional(),
+  expected_revision: z.number().int().positive().optional(),
+  store_id: z.uuid(),
+  category_id: z.uuid().nullable(),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(2000),
+  body: z.string().max(100000),
+  video_url: z.union([
+    z.literal(""),
+    z.url().refine((v) => v.startsWith("https://"), "Chỉ dùng HTTPS"),
+  ]),
+  status: z.enum(["draft", "published", "archived"]),
+  target_roles: z.array(z.enum(["partner", "manager", "shift_leader", "staff"])).min(1),
+  attachment_paths: z.array(pathSchema).max(20),
+  sort_order: z.number().int().min(0),
+});
+export type MaterialInput = z.infer<typeof materialInput>;
+export type Material = Omit<MaterialInput, "id"> & {
+  id: string;
+  revision: number;
+  created_by: string;
+  updated_at: string;
+};
+export const itemSchema = z.object({
+  id: z.uuid(),
+  label: z.string().trim().min(1).max(500),
+  required: z.boolean(),
+  evidence_required: z.boolean(),
+});
+export type ChecklistItem = z.infer<typeof itemSchema>;
+export const templateInput = z.object({
+  id: z.uuid().optional(),
+  expected_version: z.number().int().positive().optional(),
+  store_id: z.uuid(),
+  name: z.string().trim().min(1).max(200),
+  kind: z.enum(["opening", "handover", "closing"]),
+  is_active: z.boolean(),
+  items: z
+    .array(itemSchema)
+    .min(1)
+    .max(100)
+    .refine((items) => new Set(items.map((i) => i.id)).size === items.length, "Hạng mục trùng ID"),
+});
+export type TemplateInput = z.infer<typeof templateInput>;
+export type Template = TemplateInput & {
+  id: string;
+  version: number;
+  created_by: string;
+  updated_at: string;
+};
+export type Run = {
+  id: string;
+  store_id: string;
+  template_id: string;
+  run_date: string;
+  shift: string;
+  kind: keyof typeof kinds;
+  status: "open" | "completed";
+  created_by: string;
+  completed_at: string | null;
+  template_snapshot: Template;
+};
+export type ItemResponse = {
+  id: string;
+  run_id: string;
+  item_id: string;
+  completed: boolean;
+  performed_by: string;
+  performed_at: string;
+  note: string;
+  evidence_paths: string[];
+};
+export type Completion = {
+  id: string;
+  material_id: string;
+  material_revision: number;
+  completed_at: string;
+  material_snapshot: Material;
+  user_id: string;
+};
+export type Category = { id: string; store_id: string; name: string; is_archived: boolean };
+export function currentCompletion(
+  material: Pick<Material, "id" | "revision">,
+  completions: Pick<Completion, "material_id" | "material_revision">[],
+) {
+  return completions.some(
+    (c) => c.material_id === material.id && c.material_revision === material.revision,
+  );
+}
+export function completionReady(
+  items: ChecklistItem[],
+  responses: Pick<ItemResponse, "item_id" | "completed" | "evidence_paths">[],
+) {
+  return items.every(
+    (i) =>
+      !i.required ||
+      responses.some(
+        (r) =>
+          r.item_id === i.id &&
+          r.completed &&
+          (!i.evidence_required || r.evidence_paths.length > 0),
+      ),
+  );
+}
+export function fileExtension(type: string) {
+  return (
+    {
+      "application/pdf": "pdf",
+      "image/jpeg": "jpg",
+      "image/png": "png",
+      "image/webp": "webp",
+      "video/mp4": "mp4",
+      "video/webm": "webm",
+    } as Record<string, string>
+  )[type];
+}
+export const operationalRoles: Exclude<Role, "owner">[] = [
+  "partner",
+  "manager",
+  "shift_leader",
+  "staff",
+];

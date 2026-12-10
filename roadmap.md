@@ -5,6 +5,10 @@
 - [x] Canonical V1 dependency manifest and additive training/shared-checklist SQL draft, not executed.
 - [x] Local verification: 43 unit tests, 12 browser checks with mocked Supabase responses, SQL parser (61 statements/8 PLpgSQL blocks), changed-file lint (0 errors/2 existing export warnings), platform typecheck OK; full lint remains blocked by 451 generated-file formatting errors.
 - [ ] Runtime employee/dashboard CRUD and RLS acceptance — requires separate Staging app/session, approved SQL and role mapping; do not enable on current Production connection.
-- [ ] Training/checklist operational CRUD UI, Storage evidence/upload policies, violation administration, advanced KPI/time metrics and secure Owner invitation/linking backend — deferred from this foundation tranche; schema/security prerequisites and acceptance are not yet ready.
+- [x] Training web operations (categories/materials/publication/archive/roles/files/revision acknowledgment/history), shared-checklist templates/run create-join/response/evidence/finalization, dashboard progress and private Storage/version SQL drafts prepared without remote changes.
+- [x] Current local checks: 78 unit/server tests; 14 browser auth/gate checks + 11 synthetic-network module UI checks; SQL grammar; changed-file lint 0 errors/1 warning; typecheck OK. Synthetic checks are not live CRUD/RLS acceptance.
+- [ ] Enable and exercise training/checklist on isolated Staging — waits on approved foundation/versions/Storage SQL, private bucket provisioning and a verified Staging session. Test real RLS/Storage/concurrency/rollback; current Production gate must remain.
+- [ ] Shared canonical multi-store material assignments, independent template-version history browser, contributor-name display and orphan upload cleanup — current implementation uses store-owned materials, used-run snapshots, verified actor UUIDs and append-only assets; needs product/security decisions before expansion.
+- [ ] Violation administration, advanced KPI/time metrics and secure Owner invitation/linking backend — outside this tranche.
 - [ ] Correct and rehearse Phase 1 effective/default ACL rollback plus feature rollback/backup restore — separate SQL review/approval required, no database execution in this request.
 - [ ] Real invitation/recovery email end-to-end verification — existing authorized account needed.
