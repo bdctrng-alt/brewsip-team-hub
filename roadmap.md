@@ -16,3 +16,5 @@
 - [ ] Secure Owner invitation/linking backend — outside this tranche.
 - [ ] Correct and rehearse Phase 1 effective/default ACL rollback plus feature rollback/backup restore — separate SQL review/approval required, no database execution in this request.
 - [ ] Real invitation/recovery email end-to-end verification — existing authorized account needed.
+- [x] Owner Admin Center (stores, accounts/invitations, roles, audit) — repository-only, SQL draft 06
+- [ ] Staging acceptance of drafts 01–06 (waits on Staging setup and approval)

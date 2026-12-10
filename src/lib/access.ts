@@ -74,5 +74,26 @@ export type Employee = EmployeeInput & {
 };
 export const STAGING_URL = "https://tosgmbcoylnkkktkqtwp.supabase.co";
 export function isStagingTarget(url: string | undefined, key: string | undefined) {
-  return url === STAGING_URL && !!key?.startsWith("sb_publishable_");
+  return (
+    url === STAGING_URL &&
+    projectRef(url) === STAGING_REF &&
+    projectRef(url) !== PRODUCTION_REF &&
+    !!key?.startsWith("sb_publishable_")
+  );
+}
+export const STAGING_REF = "tosgmbcoylnkkktkqtwp";
+export const PRODUCTION_REF = "aisvhznkfeyvwtzeekzp";
+/** Extracts the project ref only from a canonical https://<ref>.supabase.co URL. */
+export function projectRef(url: string | undefined) {
+  return /^https:\/\/([a-z0-9]{20})\.supabase\.co$/.exec(url ?? "")?.[1] ?? null;
+}
+/** The access token must be issued by the Staging Auth server, never Production. */
+export function tokenIssuedByStaging(token: string) {
+  try {
+    const part = token.split(".")[1] ?? "";
+    const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as { iss?: unknown };
+    return json.iss === `${STAGING_URL}/auth/v1`;
+  } catch {
+    return false;
+  }
 }

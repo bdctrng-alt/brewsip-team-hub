@@ -1,17 +1,35 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Store, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { PageHeader } from "@/components/AppShell";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ROLES } from "@/lib/nav";
 import { useAuth } from "@/components/AuthProvider";
+import { getAdmin, getAdminAudit } from "@/lib/admin.functions";
+import { ACCOUNT_STATE_LABEL, ROLE_LABEL, accountState, type AdminAccount, type AdminStore } from "@/lib/admin";
+import { AccountDetail, StoreForm, StoreScope, STORE_ROLES } from "@/components/AdminForms";
+import { OperationError } from "@/components/OperationalUI";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export const Route = createFileRoute("/_authenticated/cai-dat")({
+  validateSearch: z.object({
+    tab: z.string().optional(),
+    q: z.string().optional(),
+    store: z.string().optional(),
+    role: z.string().optional(),
+    state: z.string().optional(),
+    table: z.string().optional(),
+    page: z.number().optional(),
+  }),
   head: () => ({
     meta: [
       { title: "Cài đặt — Brewsip Staff" },
-      { name: "description", content: "Cửa hàng, vai trò và phân quyền Brewsip Staff" },
+      { name: "description", content: "Trung tâm quản trị cửa hàng, tài khoản và phân quyền Brewsip Staff" },
       { property: "og:title", content: "Cài đặt — Brewsip Staff" },
-      { property: "og:description", content: "Cửa hàng, vai trò và phân quyền Brewsip Staff" },
+      { property: "og:description", content: "Trung tâm quản trị cửa hàng, tài khoản và phân quyền Brewsip Staff" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -19,52 +37,207 @@ export const Route = createFileRoute("/_authenticated/cai-dat")({
   component: Settings,
 });
 
+const TABS = [
+  { key: "stores", label: "Cửa hàng" },
+  { key: "accounts", label: "Tài khoản" },
+  { key: "roles", label: "Vai trò và phân quyền" },
+  { key: "audit", label: "Nhật ký quản trị" },
+] as const;
+const select = "h-9 rounded-md border bg-background px-3 text-sm";
+
 function Settings() {
   const { access } = useAuth();
-  const stores = access?.stores ?? [];
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const tab = TABS.some((t) => t.key === search.tab) ? search.tab! : "stores";
+  const fetchAdmin = useServerFn(getAdmin);
+  const owner = !!access?.owner && !!access.active;
+  const admin = useQuery({
+    queryKey: ["v1-admin"],
+    queryFn: () => fetchAdmin({ data: {} }),
+    enabled: owner,
+    retry: false,
+  });
+  const set = (patch: Record<string, string | number | undefined>) =>
+    navigate({ to: ".", search: (prev) => ({ ...prev, ...patch }) });
+
+  if (!owner)
+    return (
+      <>
+        <PageHeader title="Cài đặt" desc="Trung tâm quản trị hệ thống" />
+        <p role="alert" className="rounded-lg border p-4 text-sm text-muted-foreground">
+          Chỉ Brand Owner đang hoạt động được quản lý cửa hàng, tài khoản và phân quyền.
+        </p>
+      </>
+    );
+  const stores = admin.data?.stores ?? [];
+  const accounts = admin.data?.accounts ?? [];
   return (
     <>
-      <PageHeader title="Cài đặt" desc="Cửa hàng, vai trò và phân quyền" />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Store className="size-4 text-primary" />
-              Cửa hàng
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {stores.map((s) => (
-              <div
-                key={s.id}
-                className="flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm"
-              >
-                <span className="font-medium">Brewsip {s.store_name}</span>
-                <span className="text-xs text-muted-foreground">Đang hoạt động</span>
-              </div>
-            ))}
-            <p className="pt-1 text-xs text-muted-foreground">
-              Có thể thêm cửa hàng mới khi mở rộng chuỗi.
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldCheck className="size-4 text-primary" />
-              Vai trò
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {ROLES.map((r) => (
-              <div key={r.key} className="rounded-lg border px-3 py-2.5">
-                <div className="text-sm font-medium">{r.label}</div>
-                <div className="text-xs text-muted-foreground">{r.desc}</div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+      <PageHeader title="Cài đặt" desc="Trung tâm quản trị: cửa hàng, tài khoản, phân quyền và nhật ký" />
+      <div role="tablist" className="mb-4 flex flex-wrap gap-2">
+        {TABS.map((t) => (
+          <Button key={t.key} role="tab" aria-selected={tab === t.key} size="sm" variant={tab === t.key ? "default" : "outline"}
+            onClick={() => set({ tab: t.key, page: undefined })}>{t.label}</Button>
+        ))}
       </div>
+      <OperationError error={admin.error instanceof Error ? admin.error.message : ""} />
+      {admin.isPending && <p className="text-sm text-muted-foreground">Đang tải dữ liệu quản trị...</p>}
+      {admin.data && tab === "stores" && <StoresTab stores={stores} q={search.q ?? ""} state={search.state ?? ""} set={set} />}
+      {admin.data && (tab === "accounts" || tab === "roles") && (
+        <AccountsTab mode={tab} accounts={accounts} stores={stores} selfId={access!.userId}
+          q={search.q ?? ""} store={search.store ?? ""} role={search.role ?? ""} state={search.state ?? ""} set={set} />
+      )}
+      {tab === "audit" && <AuditTab q={search.q ?? ""} table={search.table ?? ""} page={Math.max(1, Math.floor(search.page ?? 1))} set={set} />}
     </>
+  );
+}
+
+type Setter = (patch: Record<string, string | number | undefined>) => void;
+
+function StoresTab({ stores, q, state, set }: { stores: AdminStore[]; q: string; state: string; set: Setter }) {
+  const [edit, setEdit] = useState<AdminStore | null | "new">(null);
+  const [scope, setScope] = useState<AdminStore | null>(null);
+  const rows = stores.filter(
+    (s) =>
+      (!q || `${s.store_code} ${s.store_name}`.toLowerCase().includes(q.toLowerCase())) &&
+      (!state || (state === "active" ? s.is_active : !s.is_active)),
+  );
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <Input aria-label="Tìm cửa hàng" placeholder="Tìm mã hoặc tên" className="max-w-xs" defaultValue={q} onChange={(e) => set({ q: e.target.value || undefined })} />
+        <select aria-label="Trạng thái cửa hàng" className={select} value={state} onChange={(e) => set({ state: e.target.value || undefined })}>
+          <option value="">Mọi trạng thái</option>
+          <option value="active">Đang hoạt động</option>
+          <option value="inactive">Ngừng hoạt động</option>
+        </select>
+        <Button onClick={() => setEdit("new")}>Thêm cửa hàng</Button>
+      </div>
+      <Table>
+        <TableHeader><TableRow><TableHead>Mã</TableHead><TableHead>Tên</TableHead><TableHead>Nhân viên</TableHead><TableHead>Manager</TableHead><TableHead>Partner</TableHead><TableHead>Trạng thái</TableHead><TableHead /></TableRow></TableHeader>
+        <TableBody>
+          {rows.map((s) => (
+            <TableRow key={s.id}>
+              <TableCell className="font-medium">{s.store_code}</TableCell>
+              <TableCell>{s.store_name}</TableCell>
+              <TableCell>{s.employee_count}</TableCell>
+              <TableCell>{s.managers.join(", ") || "—"}</TableCell>
+              <TableCell>{s.partners.join(", ") || "—"}</TableCell>
+              <TableCell><Badge variant={s.is_active ? "secondary" : "outline"}>{s.is_active ? "Đang hoạt động" : "Ngừng hoạt động"}</Badge></TableCell>
+              <TableCell className="space-x-2 whitespace-nowrap">
+                <Button size="sm" variant="outline" onClick={() => setEdit(s)}>Sửa</Button>
+                <Button size="sm" variant="ghost" onClick={() => setScope(s)}>Phạm vi</Button>
+              </TableCell>
+            </TableRow>
+          ))}
+          {rows.length === 0 && <TableRow><TableCell colSpan={7} className="text-muted-foreground">Không có cửa hàng phù hợp.</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+      {edit && <StoreForm store={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
+      {scope && <StoreScope store={scope} onClose={() => setScope(null)} />}
+    </section>
+  );
+}
+
+function AccountsTab({ mode, accounts, stores, selfId, q, store, role, state, set }: {
+  mode: "accounts" | "roles"; accounts: AdminAccount[]; stores: AdminStore[]; selfId: string;
+  q: string; store: string; role: string; state: string; set: Setter;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  const key = (a: AdminAccount) => a.employee_id ?? a.user_id ?? a.full_name;
+  const rows = accounts.filter((a) => {
+    const text = `${a.full_name} ${a.email ?? ""}`.toLowerCase();
+    return (
+      (!q || text.includes(q.toLowerCase())) &&
+      (!store || a.employee_store_id === store || a.roles.some((r) => r.store_id === store)) &&
+      (!role || (role === "owner" ? a.owner : a.roles.some((r) => r.role === role))) &&
+      (!state || accountState(a) === state)
+    );
+  });
+  const current = accounts.find((a) => key(a) === open);
+  const storeName = (id: string | null) => stores.find((s) => s.id === id)?.store_name ?? "—";
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <Input aria-label="Tìm tài khoản" placeholder="Tìm tên hoặc email" className="max-w-xs" defaultValue={q} onChange={(e) => set({ q: e.target.value || undefined })} />
+        <select aria-label="Lọc cửa hàng" className={select} value={store} onChange={(e) => set({ store: e.target.value || undefined })}>
+          <option value="">Mọi cửa hàng</option>
+          {stores.map((s) => <option key={s.id} value={s.id}>{s.store_name}</option>)}
+        </select>
+        <select aria-label="Lọc vai trò" className={select} value={role} onChange={(e) => set({ role: e.target.value || undefined })}>
+          <option value="">Mọi vai trò</option>
+          <option value="owner">{ROLE_LABEL.owner}</option>
+          {STORE_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+        </select>
+        <select aria-label="Lọc trạng thái" className={select} value={state} onChange={(e) => set({ state: e.target.value || undefined })}>
+          <option value="">Mọi trạng thái</option>
+          {Object.entries(ACCOUNT_STATE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+      <p className="text-xs text-muted-foreground">Tạo hồ sơ nhân viên mới tại trang Nhân sự, sau đó mời hoặc liên kết tài khoản tại đây.</p>
+      <Table>
+        <TableHeader><TableRow><TableHead>Nhân viên</TableHead><TableHead>Email</TableHead>
+          {mode === "accounts" ? <><TableHead>Cửa hàng</TableHead><TableHead>Trạng thái</TableHead></> : <TableHead>Quyền hiện tại</TableHead>}
+          <TableHead /></TableRow></TableHeader>
+        <TableBody>
+          {rows.map((a) => (
+            <TableRow key={key(a)}>
+              <TableCell className="font-medium">{a.full_name}</TableCell>
+              <TableCell>{a.email ?? "—"}</TableCell>
+              {mode === "accounts" ? (
+                <><TableCell>{storeName(a.employee_store_id)}</TableCell><TableCell><Badge variant="secondary">{ACCOUNT_STATE_LABEL[accountState(a)]}</Badge></TableCell></>
+              ) : (
+                <TableCell className="text-xs">
+                  {[a.owner ? "Brand Owner (toàn chuỗi)" : "", ...a.roles.map((r) => `${ROLE_LABEL[r.role]} @ ${storeName(r.store_id)}${r.can_view_compensation ? " (xem lương)" : ""}`)].filter(Boolean).join(" · ") || "Chưa có quyền"}
+                </TableCell>
+              )}
+              <TableCell><Button size="sm" variant="outline" onClick={() => setOpen(key(a))}>Chi tiết</Button></TableCell>
+            </TableRow>
+          ))}
+          {rows.length === 0 && <TableRow><TableCell colSpan={5} className="text-muted-foreground">Không có tài khoản phù hợp.</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+      {current && <AccountDetail account={current} stores={stores} accounts={accounts} selfId={selfId} onClose={() => setOpen(null)} />}
+    </section>
+  );
+}
+
+const AUDIT_TABLES = ["", "stores", "profiles", "user_roles", "user_store_access", "employees", "account_invitations", "training_material_stores"];
+function AuditTab({ q, table, page, set }: { q: string; table: string; page: number; set: Setter }) {
+  const fetchAudit = useServerFn(getAdminAudit);
+  const audit = useQuery({
+    queryKey: ["v1-admin-audit", q, table, page],
+    queryFn: () => fetchAudit({ data: { ...(q ? { q } : {}), ...(table ? { table } : {}), page } }),
+    retry: false,
+  });
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <Input aria-label="Tìm nhật ký" placeholder="Tìm hành động hoặc người thực hiện" className="max-w-xs" defaultValue={q} onChange={(e) => set({ q: e.target.value || undefined, page: undefined })} />
+        <select aria-label="Lọc bảng dữ liệu" className={select} value={table} onChange={(e) => set({ table: e.target.value || undefined, page: undefined })}>
+          {AUDIT_TABLES.map((t) => <option key={t} value={t}>{t || "Mọi loại dữ liệu"}</option>)}
+        </select>
+      </div>
+      <OperationError error={audit.error instanceof Error ? audit.error.message : ""} />
+      <Table>
+        <TableHeader><TableRow><TableHead>Thời gian</TableHead><TableHead>Người thực hiện</TableHead><TableHead>Hành động</TableHead><TableHead>Dữ liệu</TableHead><TableHead>Lý do</TableHead></TableRow></TableHeader>
+        <TableBody>
+          {(audit.data?.rows ?? []).map((r) => (
+            <TableRow key={r.id}>
+              <TableCell className="whitespace-nowrap">{new Date(r.created_at).toLocaleString("vi-VN")}</TableCell>
+              <TableCell>{r.actor_name ?? "Hệ thống"}</TableCell>
+              <TableCell>{r.action}</TableCell>
+              <TableCell>{r.table_name}</TableCell>
+              <TableCell>{r.reason ?? "—"}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => set({ page: page - 1 })}>Trang trước</Button>
+        <Button size="sm" variant="outline" disabled={!audit.data?.more} onClick={() => set({ page: page + 1 })}>Trang sau</Button>
+      </div>
+    </section>
   );
 }

@@ -1,3 +1,4 @@
+import { PersonName } from "@/components/PersonName";
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -336,7 +337,7 @@ export function ViolationDetail({
                   {e.event_type} · {e.from_status ?? "Mới"} → {e.to_status}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {e.actor_id} · {new Date(e.created_at).toLocaleString("vi-VN")}
+                  <PersonName id={e.actor_id} /> · {new Date(e.created_at).toLocaleString("vi-VN")}
                 </p>
                 {(e.reason || e.explanation) && <p>{e.reason || e.explanation}</p>}
               </li>
@@ -371,7 +372,7 @@ export function RuleHistory({ id }: { id: string }) {
             · {v.snapshot.active ? "Áp dụng" : "Ngừng áp dụng"}
           </p>
           <p className="text-xs text-muted-foreground">
-            {v.actor_id} · {new Date(v.created_at).toLocaleString("vi-VN")}
+            <PersonName id={v.actor_id} /> · {new Date(v.created_at).toLocaleString("vi-VN")}
           </p>
         </article>
       ))}

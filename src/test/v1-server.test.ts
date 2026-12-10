@@ -36,3 +36,18 @@ describe("V1 server fails closed before network", () => {
     expect(createClient).not.toHaveBeenCalled();
   });
 });
+describe("Production-issued sessions are refused", () => {
+  it("never creates a client for a Production token", async () => {
+    vi.stubEnv("BREWSIP_STAGING_URL", "https://tosgmbcoylnkkktkqtwp.supabase.co");
+    vi.stubEnv("BREWSIP_STAGING_PUBLISHABLE_KEY", "sb_publishable_test");
+    const token = `a.${btoa(JSON.stringify({ iss: "https://aisvhznkfeyvwtzeekzp.supabase.co/auth/v1" }))}.b`;
+    vi.doMock("@tanstack/react-start/server", () => ({
+      setResponseHeader: vi.fn(),
+      getRequest: () => new Request("http://localhost", { headers: { Authorization: `Bearer ${token}` } }),
+    }));
+    vi.resetModules();
+    const mod = await import("@/lib/v1.server");
+    await expect(mod.stagingCaller()).rejects.toThrow("không thuộc Staging");
+    expect(createClient).not.toHaveBeenCalled();
+  });
+});

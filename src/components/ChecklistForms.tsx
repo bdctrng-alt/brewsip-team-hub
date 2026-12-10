@@ -1,3 +1,4 @@
+import { PersonName } from "@/components/PersonName";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -287,7 +288,7 @@ function ResponseEditor({
       {response && (
         <p className="text-xs">
           {response.completed ? "Đã hoàn thành" : "Chưa hoàn thành"} · Người thực hiện:{" "}
-          {response.performed_by} · {new Date(response.performed_at).toLocaleString("vi-VN")}
+          <PersonName id={response.performed_by} /> · {new Date(response.performed_at).toLocaleString("vi-VN")}
         </p>
       )}
       {writable ? (

@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import {
+  tokenIssuedByStaging,
   can,
   hasOperationalAccess,
   isStagingTarget,
@@ -18,6 +19,9 @@ export async function stagingCaller() {
   const authorization = getRequest().headers.get("Authorization") ?? "";
   if (!authorization.startsWith("Bearer "))
     throw new Error("Cần đăng nhập bằng tài khoản Staging đã được cấp quyền.");
+  // A Production session token is refused before any client is created.
+  if (!tokenIssuedByStaging(authorization.slice(7)))
+    throw new Error("Phiên đăng nhập không thuộc Staging. Truy cập đã bị chặn.");
   const supabase = createClient(url!, key!, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {

@@ -43,7 +43,18 @@ export async function readTraining(input: {
     .order("sort_order")
     .order("id")
     .range((page - 1) * 20, page * 20 - 1);
-  if (input.store) query = query.eq("store_id", input.store);
+  if (input.store) {
+    // Materials shared to this store (admin draft 06); RLS still decides what is readable.
+    const linked = await supabase
+      .from("training_material_stores")
+      .select("material_id")
+      .eq("store_id", input.store)
+      .limit(500);
+    const ids = linked.error ? [] : (linked.data ?? []).map((l) => l.material_id as string);
+    query = ids.length
+      ? query.or(`store_id.eq.${input.store},id.in.(${ids.join(",")})`)
+      : query.eq("store_id", input.store);
+  }
   if (input.q) query = query.ilike("title", `%${input.q.replace(/[%_]/g, "")}%`);
   if (input.status) query = query.eq("status", input.status);
   if (input.category) query = query.eq("category_id", input.category);

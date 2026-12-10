@@ -1,3 +1,4 @@
+import { PersonName } from "@/components/PersonName";
 import { useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { saveMaterial, saveCategory, acknowledgeTraining } from "@/lib/operations.functions";
@@ -176,7 +177,7 @@ export function MaterialForm({
           {saved && (
             <div className="space-y-3 rounded-lg border p-3">
               <p className="text-sm">
-                Phiên bản {saved.revision} · Người tạo: {saved.created_by}
+                Phiên bản {saved.revision} · Người tạo: <PersonName id={saved.created_by} />
               </p>
               <FileUpload
                 kind="materials"

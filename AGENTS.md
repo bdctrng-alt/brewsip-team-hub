@@ -55,3 +55,6 @@ use the editor.
 
 - Performance uses performance.functions.ts/server.ts and client-safe performance.ts with a Staging capability gate; preserve caller RLS and original violation/audit triggers, adding append-only snapshots, stale-write guards and private evidence.
 - Shared checklist metrics are store-run completion plus personal item contributions, never invented assignments; monthly reviews snapshot separate measures and append correction revisions to preserve history.
+- Owner admin uses admin.ts/admin.functions.ts/admin.server.ts; adminCaller = stagingCaller + contract 4 probe + active Owner, and every admin RPC re-checks Owner in the DB (draft 06). Defense in depth; the DB is authoritative.
+- stagingCaller accepts only the exact Staging URL/ref and Staging-issued tokens; the Staging service-role key is server-only and used only for Auth Admin invite calls, never table writes. Prevents Production fallback and privilege bypass.
+- Invitations are idempotent rows in account_invitations; never delete Auth users when cancelling. Stores are deactivated, never deleted. People are shown via PersonName, never raw UUIDs.
