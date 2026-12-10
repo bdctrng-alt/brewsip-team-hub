@@ -440,3 +440,11 @@ Không thuộc quy trình này: `phase-1-service-role-privileges-part-b.draft.md
 - Ca 8: postgres không JWT đổi `is_active` có qua được `guard_profile` không; nếu không, script dừng với lỗi thật.
 - `auth.role()` đọc được `request.jwt.claims` trên phiên bản Auth của Staging (precheck sẽ dừng nếu không).
 - Ca 5 và ca 6 vẫn làm tay.
+
+## 20. Mapping thử nghiệm Brewsip-Staging
+
+Chỉ dành cho project Staging `tosgmbcoylnkkktkqtwp`; **không được dùng cho Production** `aisvhznkfeyvwtzeekzp`.
+
+- Migration: `brewsip_role_mapping` được điền 3 dòng khớp `user_store_access` Staging — partner `16169494…5401` @ `ab1515fc…6`, manager `13e4ec70…8256` @ `54e7b1bc…316`, staff `aaf7c8a9…4285` @ `ab1515fc…6`; tất cả `can_view_compensation=false`. Không có Owner A/B trong mapping.
+- Last-Owner tests: owner_a `9bc7650b…6ddf`, owner_b `e62d1eaa…bd19`, partner, manager, other (= staff) thay placeholder; logic test giữ nguyên.
+- Trước khi chạy trên môi trường khác phải thay toàn bộ mapping/UUID. Chưa chạy SQL; preflight thật chỉ xác nhận được khi chạy trên Staging.

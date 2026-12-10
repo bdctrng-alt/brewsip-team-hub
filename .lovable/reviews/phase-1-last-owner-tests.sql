@@ -17,11 +17,12 @@
 \set QUIET on
 -- >>> THAY 5 GIÁ TRỊ bằng user_id THẬT của 5 tài khoản thử trên Staging.
 -- Không dùng UUID giả, không dùng tài khoản Production. Precheck dừng nếu không khớp.
-\set owner_a 'REPLACE-WITH-STAGING-UUID-OWNER-A'
-\set owner_b 'REPLACE-WITH-STAGING-UUID-OWNER-B'
-\set partner 'REPLACE-WITH-STAGING-UUID-PARTNER'
-\set manager 'REPLACE-WITH-STAGING-UUID-MANAGER'
-\set other   'REPLACE-WITH-STAGING-UUID-OTHER'
+-- UUID thử nghiệm CHỈ cho Staging tosgmbcoylnkkktkqtwp, không dùng cho Production.
+\set owner_a '9bc7650b-59bb-441c-afb9-9dde2c006ddf'
+\set owner_b 'e62d1eaa-4229-4a12-8f93-142f3bc4bd19'
+\set partner '16169494-c99b-4809-8e7d-9bc4e8d75401'
+\set manager '13e4ec70-680a-46a5-96a9-e7268388d256'
+\set other   'aaf7c8a9-2e32-47d8-a69f-5b6dd4744285'
 
 -- Biến psql không thay thế được trong $$...$$ nên nạp vào GUC cấp phiên.
 -- Ép kiểu ::uuid ngay tại đây: giá trị chưa thay -> lỗi -> dừng.

@@ -309,6 +309,12 @@ CREATE TEMP TABLE brewsip_role_mapping (
   PRIMARY KEY (user_id, store_id),
   CHECK (NOT can_view_compensation OR role = 'manager')
 ) ON COMMIT DROP;
+-- MAPPING THỬ NGHIỆM CHỈ DÀNH CHO STAGING tosgmbcoylnkkktkqtwp — KHÔNG dùng cho Production.
+-- Khớp chính xác 3 dòng user_store_access trên Staging; không gồm Owner A/Owner B.
+INSERT INTO brewsip_role_mapping (user_id, store_id, role, can_view_compensation) VALUES
+  ('16169494-c99b-4809-8e7d-9bc4e8d75401','ab1515fc-40b0-4f32-b772-d93fdaa2acb6','partner',false),
+  ('13e4ec70-680a-46a5-96a9-e7268388d256','54e7b1bc-f6f9-496b-9cab-fd12bb207316','manager',false),
+  ('aaf7c8a9-2e32-47d8-a69f-5b6dd4744285','ab1515fc-40b0-4f32-b772-d93fdaa2acb6','staff',false);
 -- Điền INSERT với mapping THẬT đã được Owner xác nhận trước khi chạy.
 -- Nếu hệ thống không có role/quyền cũ, mapping rỗng là hợp lệ.
 DO $$ BEGIN
