@@ -9,6 +9,10 @@
 - [x] Current local checks: 78 unit/server tests; 14 browser auth/gate checks + 11 synthetic-network module UI checks; SQL grammar; changed-file lint 0 errors/1 warning; typecheck OK. Synthetic checks are not live CRUD/RLS acceptance.
 - [ ] Enable and exercise training/checklist on isolated Staging — waits on approved foundation/versions/Storage SQL, private bucket provisioning and a verified Staging session. Test real RLS/Storage/concurrency/rollback; current Production gate must remain.
 - [ ] Shared canonical multi-store material assignments, independent template-version history browser, contributor-name display and orphan upload cleanup — current implementation uses store-owned materials, used-run snapshots, verified actor UUIDs and append-only assets; needs product/security decisions before expansion.
-- [ ] Violation administration, advanced KPI/time metrics and secure Owner invitation/linking backend — outside this tranche.
+- [x] V1 violations/rules/version history/explanations/approval/private evidence, KPI/date filters, monthly review history and chain dashboard prepared with Staging-only server paths and additive SQL drafts 04/05.
+- [x] Local tranche checks: 110 unit/server tests, 15 new synthetic-network browser checks; prior auth/gate and training/checklist browser suites rerun, SQL/PLpgSQL parsing, changed-file lint, typecheck and production build. No remote data/SQL/config/deployment changes.
+- [ ] Live violations/KPI/monthly reviews acceptance — waits for separate Staging app, approved 01-05 SQL, verified historical snapshot import if any existing records, private image bucket and authorized session; real RLS/Storage/races/backup/rollback unverified.
+- [ ] Individual checklist assignment counts/compliance rate — shared-run schema has no personal assignment model; current metrics explicitly show contribution counts, not invented assignments.
+- [ ] Secure Owner invitation/linking backend — outside this tranche.
 - [ ] Correct and rehearse Phase 1 effective/default ACL rollback plus feature rollback/backup restore — separate SQL review/approval required, no database execution in this request.
 - [ ] Real invitation/recovery email end-to-end verification — existing authorized account needed.

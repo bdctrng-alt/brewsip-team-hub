@@ -10,7 +10,8 @@ Repository-only preparation. No database was queried or modified for this task. 
 4. `01-operational-foundation.draft.sql` is the canonical additive V1 draft: minimal ACL hardening, training and shared checklist schema, immutable history, audit, active-store policies and schema contract. Not a replacement for the security base or guard.
 5. `02-training-checklist-versions.draft.sql` adds author metadata, immutable material/template snapshots, role assignments, stronger history/evidence guards and Staff participation in shared runs. Its preflight requires empty feature tables; a populated environment needs a separate reviewed backfill.
 6. Provision private `brewsip-training` and `brewsip-checklists` through the Storage API on isolated Staging only. No bucket creation has been executed here. Then review `03-private-storage.draft.sql`, which rejects existing permissive Storage policies rather than silently removing them and installs the separate operations capability probe.
-7. `../phase-1-last-owner-tests.sql`, followed by `../phase-1-service-role-privileges.sql` (Part A read-only), plus the V1 acceptance matrix below.
+7. Review `04-violations-performance.draft.sql` (requires empty violation records or a separately verified historical snapshot import). Provision private `brewsip-violations` via Storage API: 10 MB max, JPEG/PNG/WebP only. Review `05-violation-private-storage.draft.sql`, which rejects unknown permissive Storage policies and installs capability 3. No bucket creation or SQL execution occurred.
+8. `../phase-1-last-owner-tests.sql`, followed by `../phase-1-service-role-privileges.sql` (Part A read-only), plus the V1 acceptance matrix below.
 
 Old review files are retained. `../security-migration.md` is superseded by the Phase 1 base; it must not be replayed. Bootstrap, archive, reset and rollback are separate approved operator actions, not migrations. Service-role Part B is NOT APPROVED and is excluded.
 
@@ -20,7 +21,7 @@ Old review files are retained. `../security-migration.md` is superseded by the P
 - Default privilege rollback does not reproduce every changed scope, absent entry and grant option exactly; no post-default-ACL drift snapshot exists. Runtime round-trip is unverified.
 - The V1 additive draft requires its own tested rollback/ACL snapshot restore before approval. Never remove dependencies or weaken the base preflight to force rollback.
 - Current browser auth remains connected to Production by instruction. V1 operations accept only verified Staging sessions and never fall back to Production. No working Staging session can be assumed. The unchanged current app is not an end-to-end V1 test environment.
-- Private bucket provisioning and live Storage/RLS acceptance remain blocked by the no-remote-changes scope. Operational training/checklist code and separate Storage policy drafts are now prepared; secure Owner invitation, violation CRUD and advanced KPI are outside this tranche.
+- Private bucket provisioning and live Storage/RLS acceptance remain blocked by the no-remote-changes scope. Operational training/checklist code and separate Storage policy drafts are now prepared; secure Owner invitation remains outside this tranche. Violation/KPI code and SQL drafts are now prepared but blocked pending isolated Staging acceptance.
 
 ## Backup and rollback approval requirements
 
@@ -93,3 +94,22 @@ Multi-store shared canonical training publication is not implemented: materials/
 - 14 browser auth/gate checks pass on the current app (12 existing scenarios plus both new protected URLs). 11 module UI checks pass with intercepted synthetic same-origin server responses, including authoring, acknowledgment, version history, upload controls, shared-run participation/finalization and mobile layout. No mock data went to Supabase.
 - New drafts parse: 02 has 50 SQL statements/4 PLpgSQL functions; 03 has 14 statements/1 PLpgSQL function. These are grammar checks, not database execution.
 - Changed-file lint: 0 errors, 1 fast-refresh export warning. Latest platform typecheck: build OK. No deploy or production bundling run.
+
+
+## Violation / KPI / monthly review tranche
+
+Repository preparation only, NOT READY FOR PRODUCTION. Routes `/vi-pham`, `/kpi-thuong`, `/lich-su-danh-gia` and overview have real server-function paths, not runtime mock data. Missing Staging config or capability blocks requests; Production auth/config remains untouched.
+
+- Store-owned violation rules: active Manager/Owner manages assigned stores; chain rules are Owner-only. Scope cannot change; version history is append-only. Existing shared rules are not silently copied to stores.
+- Record facts, rule name/severity/points snapshot and terminal approved/rejected status are immutable. The original `guard_violation_record` and audit trigger remain; an additional guard narrows updates. Employee explanations are own/pending, compare expected timestamp, and append history. Only Manager/Owner decides with a reason; Shift Leader never approves.
+- Private evidence uses new UUID names, signature/MIME/size checks in server code and bucket limits; attach RPC locks the record, verifies uploader-owned object, and advances the review token. No overwrite/delete paths. Signed URLs expire in 60 seconds, but are shareable bearer links until expiry.
+- KPI filters dates (max 366 days), store and employee; server aggregation avoids fetching whole tables. Approved points come only from record snapshots. Team employee metrics are Manager/Partner/Owner; Staff and Shift Leader receive own personal metrics, plus permitted shared-store checklist measures.
+- Shared runs have no individual assignment model: `checklist_assigned` is NULL, personal figures are response contributions, never personal compliance. This remains an explicit product limitation, not an inferred assignment.
+- Training coverage is current role/assignment/revision coverage, independent of selected period. Historical completed count is acknowledged revisions in the selected period, using immutable completions even after archive/revision changes. Do not divide historical revision counts by current assignment count. A monthly review freezes both measures at save; it is not a reconstructed historical assignment ledger.
+- Store violation totals use each record's original store; individual metrics use employee's currently authorized store, never leak a prior unauthorized store. Historical reviews authorize their own stored store scope, not current employee placement.
+- Monthly review writes serialize on employee row, require the latest superseded ID and correction reason; preserve all revisions, reviewer, store/name and metrics snapshot. No update/delete grant.
+- Rule/colleague selectors cap at 500 and require a narrower store for larger rosters. Records and reviews paginate; per-record event/evidence readers cap at 200/50. Audit actor display currently uses verified UUIDs, not resolved names.
+
+### Acceptance still required on isolated Staging
+
+Execute no SQL from this README automatically. After separate approval, verify five roles, two stores, inactive profile/JWT, direct RPC/REST/Storage calls, wrong-store rule/report/photo, Staff other-record access, forged actor fields, manager explanation impersonation, two-tab stale explanations, evidence-vs-approval race, approve/reject race, rule-edit vs report snapshot race, transferred employee store history, training archive/revision retention, simultaneous monthly corrections, signed-URL expiration, orphan upload handling, full backup restore and rollback/ACL round trip. No live CRUD, RLS, trigger, Storage or email tests were performed here. Existing rows without snapshots must stop preflight; do not backfill guessed historic values. Rule history begins at deployment/change; old audit data is retained, not misrepresented as newly captured versions.

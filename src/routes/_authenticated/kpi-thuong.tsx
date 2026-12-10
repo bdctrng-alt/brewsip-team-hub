@@ -1,16 +1,174 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ComingSoon } from "@/components/ComingSoon";
+import { z } from "zod";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { getPerformance } from "@/lib/performance.functions";
+import { localDate, monthRange } from "@/lib/performance";
+import { PageHeader } from "@/components/AppShell";
+import { useStore } from "@/components/StoreContext";
+import { useAuth } from "@/components/AuthProvider";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Ratio, MetricCards, EmployeeSelect } from "@/components/PerformanceUI";
 
 export const Route = createFileRoute("/_authenticated/kpi-thuong")({
+  validateSearch: z.object({
+    month: z.string().default("").catch(""),
+    from: z.string().default("").catch(""),
+    to: z.string().default("").catch(""),
+    employee: z.string().default("").catch(""),
+    page: z.number().default(1).catch(1),
+  }),
   head: () => ({
     meta: [
       { title: "KPI & Thưởng — Brewsip Staff" },
       { name: "description", content: "KPI & Thưởng · Hệ thống quản lý nhân sự Brewsip Coffee" },
       { property: "og:title", content: "KPI & Thưởng — Brewsip Staff" },
-      { property: "og:description", content: "KPI & Thưởng · Hệ thống quản lý nhân sự Brewsip Coffee" },
+      {
+        property: "og:description",
+        content: "KPI & Thưởng · Hệ thống quản lý nhân sự Brewsip Coffee",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: () => <ComingSoon url="/kpi-thuong" />,
+  component: Performance,
 });
+
+function Performance() {
+  const { store } = useStore();
+  const { access } = useAuth();
+  const s = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(s.month) ? s.month : localDate().slice(0, 7);
+  const range = monthRange(month);
+  const fetch = useServerFn(getPerformance);
+  const query = useQuery({
+    queryKey: ["v1-performance", access?.userId, store, s, month],
+    queryFn: () =>
+      fetch({
+        data: {
+          ...(store !== "all" ? { store } : {}),
+          ...(s.employee ? { employee: s.employee } : {}),
+          from: s.from || range.from,
+          to: s.to || range.to,
+          page: Math.max(1, s.page),
+        },
+      }),
+    enabled: !!access && !!store,
+    retry: false,
+  });
+  return (
+    <>
+      <PageHeader
+        title="KPI & Thưởng"
+        desc="Theo dõi riêng checklist, đào tạo và vi phạm — chưa áp dụng công thức thưởng"
+      />
+      <div className="mb-5 grid gap-3 sm:grid-cols-4">
+        <Input
+          aria-label="Tháng KPI"
+          type="month"
+          value={month}
+          onChange={(e) =>
+            navigate({
+              search: (p) => ({ ...p, month: e.target.value, from: "", to: "", page: 1 }),
+            })
+          }
+        />
+        <Input
+          aria-label="KPI từ ngày"
+          type="date"
+          value={s.from || range.from}
+          onChange={(e) => navigate({ search: (p) => ({ ...p, from: e.target.value, page: 1 }) })}
+        />
+        <Input
+          aria-label="KPI đến ngày"
+          type="date"
+          value={s.to || range.to}
+          onChange={(e) => navigate({ search: (p) => ({ ...p, to: e.target.value, page: 1 }) })}
+        />
+        <EmployeeSelect
+          label="Nhân viên KPI"
+          value={s.employee}
+          onChange={(v) => navigate({ search: (p) => ({ ...p, employee: v, page: 1 }) })}
+        />
+      </div>
+      <div className="mb-5 rounded-xl border bg-muted p-4 text-sm">
+        <p>
+          Không cộng điểm KPI tổng hợp, không tính tiền thưởng. Pending và rejected không tính điểm
+          trừ.
+        </p>
+        <p className="mt-2 text-muted-foreground">
+          Checklist là phiên chung, chưa có phân công cá nhân: số được giao và tỷ lệ hoàn thành cá
+          nhân chưa xác định. Chỉ hiển thị đóng góp hạng mục; tỷ lệ phiên là chỉ số cửa hàng. Đào
+          tạo hiện hành tính phiên bản đang phân công. Lịch sử học trong kỳ đếm phiên bản đã xác
+          nhận, kể cả tài liệu đã lưu trữ.
+        </p>
+      </div>
+      {query.isPending && <p role="status">Đang tải KPI…</p>}
+      {query.error && (
+        <div role="alert">
+          {query.error.message}
+          <Button variant="outline" onClick={() => query.refetch()}>
+            Thử lại
+          </Button>
+        </div>
+      )}
+      <section className="mb-5 grid gap-3 md:grid-cols-2" aria-label="KPI cửa hàng">
+        {query.data?.stores.map((v) => (
+          <article key={v.store_id} className="rounded-xl border bg-card p-4">
+            <h2 className="font-semibold">
+              {access?.stores.find((t) => t.id === v.store_id)?.store_name ?? v.store_id}
+            </h2>
+            <p className="mt-2 text-sm">
+              Phiên checklist: <Ratio done={v.completed_runs} total={v.runs} />
+            </p>
+            <p className="text-sm">
+              Đào tạo hiện hành: <Ratio done={v.training_completed} total={v.training_assigned} />
+              <span> · {v.training_historical_completed} phiên bản học trong kỳ</span>
+            </p>
+            <p className="text-sm">
+              Vi phạm: {v.pending} chờ · {v.approved} đã duyệt · {v.points} điểm
+            </p>
+          </article>
+        ))}
+      </section>
+      <section className="space-y-3" aria-label="KPI nhân viên">
+        {query.data?.rows.map((m) => (
+          <article key={m.employee_id} className="rounded-xl border bg-card p-4">
+            <h2 className="mb-3 font-semibold">{m.full_name}</h2>
+            <MetricCards m={m} />
+            <p className="mt-2 text-xs text-muted-foreground">
+              Checklist cá nhân được giao: chưa có mô hình phân công. Không suy đoán từ người tạo
+              ca.
+            </p>
+          </article>
+        ))}
+        {query.data && !query.data.rows.length && (
+          <p className="rounded-xl border p-8 text-center text-muted-foreground">
+            Chưa có nhân viên trong phạm vi được phép xem.
+          </p>
+        )}
+      </section>
+      <div className="mt-4 flex items-center gap-3">
+        <Button
+          variant="outline"
+          disabled={s.page <= 1}
+          onClick={() => navigate({ search: (p) => ({ ...p, page: Math.max(1, p.page - 1) }) })}
+        >
+          Trang trước
+        </Button>
+        <span className="text-sm">
+          Trang {s.page} · {query.data?.count ?? 0} nhân viên
+        </span>
+        <Button
+          variant="outline"
+          disabled={s.page * 25 >= (query.data?.count ?? 0)}
+          onClick={() => navigate({ search: (p) => ({ ...p, page: p.page + 1 }) })}
+        >
+          Trang sau
+        </Button>
+      </div>
+    </>
+  );
+}

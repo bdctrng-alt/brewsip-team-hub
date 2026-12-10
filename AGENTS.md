@@ -52,3 +52,6 @@ use the editor.
 
 - Training/checklist operations use operations.functions.ts + operations.server.ts + operations.ts, reusing attachSession/stagingCaller and a separate operations capability probe; prevents Production fallback and keeps DTO/schema imports client-safe.
 - Version and Storage SQL stay review-only under .lovable/reviews/v1; JSON checklist items are ordered immutable snapshots, assignments follow each store-owned material revision, and private assets use append-only UUID paths to retain history.
+
+- Performance uses performance.functions.ts/server.ts and client-safe performance.ts with a Staging capability gate; preserve caller RLS and original violation/audit triggers, adding append-only snapshots, stale-write guards and private evidence.
+- Shared checklist metrics are store-run completion plus personal item contributions, never invented assignments; monthly reviews snapshot separate measures and append correction revisions to preserve history.

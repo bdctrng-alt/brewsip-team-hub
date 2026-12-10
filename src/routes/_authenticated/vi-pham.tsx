@@ -1,7 +1,33 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ComingSoon } from "@/components/ComingSoon";
+import { useState } from "react";
+import { z } from "zod";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { listViolations } from "@/lib/performance.functions";
+import { canManageRule, type Rule } from "@/lib/performance";
+import { can } from "@/lib/access";
+import { PageHeader } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthProvider";
+import { useStore } from "@/components/StoreContext";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  RuleForm,
+  ReportForm,
+  ViolationDetail,
+  statusLabels,
+  RuleHistory,
+} from "@/components/ViolationForms";
 
 export const Route = createFileRoute("/_authenticated/vi-pham")({
+  validateSearch: z.object({
+    tab: z.string().default("records").catch("records"),
+    status: z.string().default("").catch(""),
+    employee: z.string().default("").catch(""),
+    from: z.string().default("").catch(""),
+    to: z.string().default("").catch(""),
+    page: z.number().default(1).catch(1),
+  }),
   head: () => ({
     meta: [
       { title: "Vi phạm — Brewsip Staff" },
@@ -12,5 +38,252 @@ export const Route = createFileRoute("/_authenticated/vi-pham")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: () => <ComingSoon url="/vi-pham" />,
+  component: Violations,
 });
+
+function Violations() {
+  const { access } = useAuth();
+  const { store } = useStore();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const [form, setForm] = useState<"rule" | "report" | null>(null);
+  const [editing, setEditing] = useState<Rule>();
+  const [detail, setDetail] = useState("");
+  const [history, setHistory] = useState("");
+  const fetch = useServerFn(listViolations);
+  const query = useQuery({
+    queryKey: ["v1-violations", access?.userId, store, search],
+    queryFn: () =>
+      fetch({
+        data: {
+          ...(store !== "all" ? { store } : {}),
+          ...(search.employee ? { employee: search.employee } : {}),
+          ...(["pending", "approved", "rejected"].includes(search.status)
+            ? { status: search.status as "pending" | "approved" | "rejected" }
+            : {}),
+          ...(search.from ? { from: search.from } : {}),
+          ...(search.to ? { to: search.to } : {}),
+          page: Math.max(1, search.page),
+        },
+      }),
+    enabled: !!access && !!store,
+    retry: false,
+  });
+  const employees = query.data?.employees ?? [];
+  const ownIds = employees.filter((e) => e.own).map((e) => e.id);
+  return (
+    <>
+      <PageHeader title="Vi phạm" desc="Biên bản cá nhân · giải trình và phê duyệt có lịch sử" />
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Button
+          variant={search.tab !== "rules" ? "default" : "outline"}
+          onClick={() => navigate({ search: (p) => ({ ...p, tab: "records" }) })}
+        >
+          Biên bản
+        </Button>
+        <Button
+          variant={search.tab === "rules" ? "default" : "outline"}
+          onClick={() => navigate({ search: (p) => ({ ...p, tab: "rules" }) })}
+        >
+          Quy tắc
+        </Button>
+        {canManageRule(access, store === "all" ? null : store) && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setEditing(undefined);
+              setForm("rule");
+            }}
+          >
+            Thêm quy tắc
+          </Button>
+        )}
+        {store !== "all" && can(access, "violations.report", store) && (
+          <Button onClick={() => setForm("report")}>Lập biên bản</Button>
+        )}
+      </div>
+      <div className="mb-4 grid gap-2 sm:grid-cols-4">
+        <select
+          aria-label="Lọc trạng thái"
+          className="h-10 rounded-md border bg-background px-2"
+          value={search.status}
+          onChange={(e) => navigate({ search: (p) => ({ ...p, status: e.target.value, page: 1 }) })}
+        >
+          <option value="">Mọi trạng thái</option>
+          {Object.entries(statusLabels).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Lọc nhân viên"
+          className="h-10 rounded-md border bg-background px-2"
+          value={search.employee}
+          onChange={(e) =>
+            navigate({ search: (p) => ({ ...p, employee: e.target.value, page: 1 }) })
+          }
+        >
+          <option value="">Trong phạm vi được xem</option>
+          {employees.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.full_name}
+            </option>
+          ))}
+        </select>
+        <Input
+          aria-label="Vi phạm từ ngày"
+          type="date"
+          value={search.from}
+          onChange={(e) => navigate({ search: (p) => ({ ...p, from: e.target.value, page: 1 }) })}
+        />
+        <Input
+          aria-label="Vi phạm đến ngày"
+          type="date"
+          value={search.to}
+          onChange={(e) => navigate({ search: (p) => ({ ...p, to: e.target.value, page: 1 }) })}
+        />
+      </div>
+      <p className="mb-4 text-xs text-muted-foreground">
+        Chỉ biên bản đã duyệt ảnh hưởng điểm. Không phạt tiền hoặc trừ lương.
+      </p>
+      {query.isPending && <p role="status">Đang tải vi phạm…</p>}
+      {query.error && (
+        <div role="alert">
+          {query.error.message}
+          <Button variant="outline" onClick={() => query.refetch()}>
+            Thử lại
+          </Button>
+        </div>
+      )}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+        <div className="space-y-3">
+          {search.tab === "rules"
+            ? query.data?.rules.map((r) => (
+                <article key={r.id} className="rounded-xl border bg-card p-4">
+                  <h2 className="font-medium">
+                    {r.violation_code} · {r.violation_name}
+                  </h2>
+                  <p className="text-sm text-muted-foreground">
+                    {r.category} · {r.severity} · {r.point_deduction} điểm ·{" "}
+                    {r.active ? "Áp dụng" : "Ngừng áp dụng"} ·{" "}
+                    {r.store_id ? "Cửa hàng" : "Toàn chuỗi"}
+                  </p>
+                  {canManageRule(access, r.store_id) && (
+                    <Button size="sm" variant="ghost" onClick={() => setHistory(r.id)}>
+                      Lịch sử quy tắc
+                    </Button>
+                  )}
+                  {canManageRule(access, r.store_id) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => {
+                        setEditing(r);
+                        setForm("rule");
+                      }}
+                    >
+                      Sửa quy tắc
+                    </Button>
+                  )}
+                </article>
+              ))
+            : query.data?.records.map((r) => (
+                <article key={r.id} className="rounded-xl border bg-card p-4">
+                  <div className="flex justify-between gap-2">
+                    <h2 className="font-medium">
+                      {r.rule_snapshot?.violation_name ?? "Chưa có snapshot"}
+                    </h2>
+                    <span className="rounded bg-muted px-2 py-1 text-xs">
+                      {statusLabels[r.status]}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {employees.find((e) => e.id === r.employee_id)?.full_name ?? r.employee_id} ·{" "}
+                    {r.incident_date} · {r.rule_snapshot?.point_deduction} điểm
+                  </p>
+                  <p className="my-2 line-clamp-2 text-sm">{r.description}</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setDetail(r.id);
+                      setForm(null);
+                    }}
+                  >
+                    Xem biên bản
+                  </Button>
+                </article>
+              ))}
+          {query.data &&
+            (search.tab === "rules" ? !query.data.rules.length : !query.data.records.length) && (
+              <p className="rounded-xl border p-8 text-center text-muted-foreground">
+                Chưa có dữ liệu trong phạm vi đã chọn.
+              </p>
+            )}
+          {search.tab !== "rules" && (
+            <div className="flex items-center gap-3">
+              <Button
+                variant="outline"
+                disabled={search.page <= 1}
+                onClick={() =>
+                  navigate({ search: (p) => ({ ...p, page: Math.max(1, p.page - 1) }) })
+                }
+              >
+                Trang trước
+              </Button>
+              <span className="text-sm">
+                Trang {search.page} · {query.data?.count ?? 0} biên bản
+              </span>
+              <Button
+                variant="outline"
+                disabled={search.page * 20 >= (query.data?.count ?? 0)}
+                onClick={() => navigate({ search: (p) => ({ ...p, page: p.page + 1 }) })}
+              >
+                Trang sau
+              </Button>
+            </div>
+          )}
+        </div>
+        <div className="space-y-4">
+          {history && <RuleHistory key={history} id={history} />}
+          {form && (
+            <Button variant="ghost" onClick={() => setForm(null)}>
+              Đóng biểu mẫu
+            </Button>
+          )}
+          {form === "rule" && (
+            <RuleForm
+              key={editing?.id ?? store}
+              {...(editing ? { rule: editing } : {})}
+              store={store === "all" ? null : store}
+              onSaved={() => setForm(null)}
+            />
+          )}{" "}
+          {form === "report" && (
+            <ReportForm
+              store={store}
+              rules={query.data?.rules ?? []}
+              employees={employees}
+              onSaved={(id) => {
+                setForm(null);
+                setDetail(id);
+              }}
+            />
+          )}
+          {detail && (
+            <ViolationDetail
+              key={detail}
+              id={detail}
+              own={ownIds.includes(
+                query.data?.records.find((r) => r.id === detail)?.employee_id ?? "",
+              )}
+              onClose={() => setDetail("")}
+            />
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
