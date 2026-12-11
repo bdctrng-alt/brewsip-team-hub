@@ -7,6 +7,7 @@ import {
   materialInput,
   operationalRoles,
   statuses,
+  authorStatuses,
   currentCompletion,
   canApproveMaterial,
   type Material,
@@ -20,6 +21,9 @@ import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import { FileUpload, OperationError, PrivateFile, useOperationalWrite } from "./OperationalUI";
 const selectClass = "h-10 w-full rounded-md border bg-background px-3";
+// A returned material is edited and sent again for approval.
+const formStatus = (st: Material["status"]): MaterialInput["status"] =>
+  st === "rejected" || st === "changes_requested" ? "review" : st;
 export function MaterialForm({
   material,
   storeId,
@@ -33,7 +37,12 @@ export function MaterialForm({
 }) {
   const [form, setForm] = useState<MaterialInput>(
     material
-      ? { ...material, expected_revision: material.revision }
+      ? {
+          ...material,
+          // A returned material is edited and sent again for approval.
+          status: formStatus(material.status),
+          expected_revision: material.revision,
+        }
       : {
           store_id: storeId,
           category_id: null,
@@ -56,7 +65,7 @@ export function MaterialForm({
     (data: MaterialInput) => save({ data }),
     (r) => {
       setSaved(r);
-      setForm({ ...r, expected_revision: r.revision });
+      setForm({ ...r, status: formStatus(r.status), expected_revision: r.revision });
       setValidation("Đã lưu tài liệu.");
     },
   );
@@ -164,13 +173,11 @@ export function MaterialForm({
                   setForm({ ...form, status: e.target.value as MaterialInput["status"] })
                 }
               >
-                {Object.entries(statuses)
-                  .filter(
-                    ([k]) => k !== "published" || approver || material?.status === "published",
-                  )
-                  .map(([k, v]) => (
+                {authorStatuses
+                  .filter((k) => k !== "published" || approver || material?.status === "published")
+                  .map((k) => (
                     <option key={k} value={k}>
-                      {k === "review" ? "Gửi duyệt" : v}
+                      {k === "review" ? "Gửi duyệt" : statuses[k]}
                     </option>
                   ))}
               </select>

@@ -54,10 +54,14 @@ export async function readViolations(input: {
   if (input.to) q = q.lte("incident_date", input.to);
   let rules = supabase.from("violation_rules").select("*").order("violation_code").limit(501);
   if (input.store) rules = rules.or(`store_id.is.null,store_id.eq.${input.store}`);
-  const [r, t, e] = await Promise.all([
+  const [r, t, e, rep] = await Promise.all([
     q,
     rules,
     supabase.rpc("brewsip_performance_colleagues", { _store: input.store ?? null }),
+    // Draft 14: a lower rank may not report a higher rank; the form only offers allowed people.
+    input.store
+      ? supabase.rpc("brewsip_reportable_employees", { _store: input.store })
+      : Promise.resolve({ data: null, error: null }),
   ]);
   fail(r.error || t.error || e.error, "Không tải được vi phạm hoặc danh mục nhân viên.");
   if ((e.data ?? []).length > 500 || (t.data ?? []).length > 500)
@@ -72,6 +76,8 @@ export async function readViolations(input: {
       own: boolean;
     }[],
     count: r.count ?? 0,
+    /** Employees the caller may report at the selected store; null = not computed. */
+    reportable: rep.error || !rep.data ? null : (rep.data as string[]),
   };
 }
 export async function writeRule(input: z.infer<typeof ruleInput>) {

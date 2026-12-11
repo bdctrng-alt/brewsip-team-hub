@@ -129,11 +129,14 @@ export function ReportForm({
   store,
   rules,
   employees,
+  reportable,
   onSaved,
 }: {
   store: string;
   rules: Rule[];
   employees: { id: string; store_id: string; full_name: string }[];
+  /** Cấp dưới không lập biên bản cho cấp trên: only these ids are offered (null = no filter). */
+  reportable?: string[] | null;
   onSaved: (id: string) => void;
 }) {
   const [employee, setEmployee] = useState("");
@@ -170,7 +173,7 @@ export function ReportForm({
       >
         <option value="">Chọn nhân viên</option>
         {employees
-          .filter((v) => v.store_id === store)
+          .filter((v) => v.store_id === store && (!reportable || reportable.includes(v.id)))
           .map((v) => (
             <option key={v.id} value={v.id}>
               {v.full_name}

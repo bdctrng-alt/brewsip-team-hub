@@ -1,12 +1,19 @@
 import type { z } from "zod";
 import { v1Caller } from "./v1.server";
-import type { actualInput, decisionInput, splitInput, StoreMonth, targetInput } from "./revenue";
+import type {
+  actualInput,
+  BonusHistoryRow,
+  decisionInput,
+  splitInput,
+  StoreMonth,
+  targetInput,
+} from "./revenue";
 
 async function caller() {
   const ctx = await v1Caller();
   const c = await ctx.supabase.rpc("brewsip_kpi_contract");
-  if (c.error || c.data !== 7)
-    throw new Error("KPI doanh thu đang khóa: cơ sở dữ liệu chưa có SQL 11b đã nghiệm thu.");
+  if (c.error || c.data !== 8)
+    throw new Error("KPI doanh thu đang khóa: cơ sở dữ liệu chưa có SQL 14 đã nghiệm thu.");
   return ctx;
 }
 function fail(error: { message?: string } | null, message: string) {
@@ -31,6 +38,7 @@ export async function setTarget(input: z.infer<typeof targetInput>) {
     _month: input.month,
     _target: input.target,
     _tiers: input.tiers,
+    _submit: input.submit,
   });
   fail(r.error, "Không lưu được chỉ tiêu.");
   return { id: r.data as string };
@@ -40,7 +48,7 @@ export async function decideTarget(input: z.infer<typeof decisionInput>) {
   const { supabase } = await caller();
   const r = await supabase.rpc("brewsip_kpi_decide_target", {
     _id: input.id,
-    _approve: input.approve,
+    _action: input.action,
     _note: input.note,
   });
   fail(r.error, "Không lưu được quyết định.");
@@ -66,9 +74,15 @@ export async function decideSplit(input: z.infer<typeof decisionInput>) {
   const { supabase } = await caller();
   const r = await supabase.rpc("brewsip_kpi_decide_split", {
     _id: input.id,
-    _approve: input.approve,
+    _action: input.action,
     _note: input.note,
   });
   fail(r.error, "Không lưu được quyết định.");
   return { ok: true };
+}
+export async function readMyBonusHistory() {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_my_bonus_history");
+  fail(r.error, "Không tải được lịch sử thưởng.");
+  return (r.data ?? []) as BonusHistoryRow[];
 }

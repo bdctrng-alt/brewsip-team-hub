@@ -443,7 +443,12 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
                 <ShiftInfo key={`${run.busy}:${run.note ?? ""}`} run={run} writable={writable} />
               )}
               <OperationError error={mutation.error} />
-              {writable && (
+              {writable && !can(access, "checklist.close", run.store_id) && (
+                <p className="text-sm text-muted-foreground">
+                  Nhân viên tick từng việc; Trưởng ca hoặc Quản lý xác nhận hoàn thành và đóng ca.
+                </p>
+              )}
+              {writable && can(access, "checklist.close", run.store_id) && (
                 <Button
                   disabled={
                     mutation.isPending ||
@@ -451,7 +456,7 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
                   }
                   onClick={() => mutation.mutate({ id })}
                 >
-                  Hoàn thành phiên checklist
+                  Xác nhận hoàn thành và đóng ca
                 </Button>
               )}
               {run.status === "completed" && (

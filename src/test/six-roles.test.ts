@@ -47,15 +47,17 @@ describe("six roles (Owner rules 2026-12-10)", () => {
     expect(can(p, "content.manage", "s1")).toBe(false);
     expect(can(p, "raises.propose", "s1")).toBe(true);
   });
-  it("salary of others needs the Owner's flag (Manager or OP)", () => {
-    expect(can(op, "compensation.read", "s1")).toBe(false);
+  it("salary: OP and Partner see their stores; a Manager needs the Owner's flag (2026-12-11)", () => {
+    expect(can(op, "compensation.read", "s1")).toBe(true);
+    expect(can(as({ role: "partner" }), "compensation.read", "s1")).toBe(true);
+    expect(can(as({ role: "partner" }), "compensation.manage", "s1")).toBe(true);
+    expect(can(op, "compensation.manage", "s1")).toBe(false);
+    expect(can(as({ role: "manager" }), "compensation.read", "s1")).toBe(false);
     expect(
-      can(
-        as({ role: "operating_partner", can_view_compensation: true }),
-        "compensation.read",
-        "s1",
-      ),
+      can(as({ role: "manager", can_view_compensation: true }), "compensation.read", "s1"),
     ).toBe(true);
+    expect(can(as({ role: "shift_leader" }), "compensation.read", "s1")).toBe(false);
+    expect(can(as({ role: "partner" }), "compensation.read", "s2")).toBe(false);
   });
   it("nobody approves their own training material; the Owner always may", () => {
     const own = { store_id: "s1", created_by: "me", submitted_by: "me" };

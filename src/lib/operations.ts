@@ -35,12 +35,24 @@ export function itemsForDate<T extends { weekdays?: number[] | undefined }>(
   const day = isoWeekday(date);
   return items.filter((i) => !i.weekdays?.length || i.weekdays.includes(day));
 }
+// N2 (Owner 2026-12-11): shared approval states. "rejected" and "changes_requested" are set only by
+// the approver (brewsip_training_decide); the author edits and sends again ("Gửi duyệt").
 export const statuses = {
   draft: "Bản nháp",
-  review: "Chờ duyệt",
-  published: "Đang áp dụng",
+  review: "Chờ phê duyệt",
+  changes_requested: "Yêu cầu chỉnh sửa",
+  rejected: "Từ chối",
+  published: "Đã duyệt · Đang áp dụng",
   archived: "Đã lưu trữ",
 } as const;
+export type MaterialStatus = keyof typeof statuses;
+/** Statuses an author may choose in the form. */
+export const authorStatuses = ["draft", "review", "published", "archived"] as const;
+export const materialDecision = z.object({
+  id: z.uuid(),
+  action: z.enum(["reject", "request_changes"]),
+  note: z.string().trim().min(1, "Cần lý do").max(2000),
+});
 export const pathSchema = z
   .string()
   .max(500)
@@ -65,8 +77,12 @@ export const materialInput = z.object({
   sort_order: z.number().int().min(0),
 });
 export type MaterialInput = z.infer<typeof materialInput>;
-export type Material = Omit<MaterialInput, "id"> & {
+export type Material = Omit<MaterialInput, "id" | "status"> & {
   id: string;
+  status: MaterialStatus;
+  review_note?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
   revision: number;
   created_by: string;
   updated_at: string;

@@ -27,3 +27,6 @@ export const decideBonusSplit = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(decisionInput)
   .handler(async ({ data }) => (await import("./revenue.server")).decideSplit(data));
+export const getMyBonusHistory = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .handler(async () => (await import("./revenue.server")).readMyBonusHistory());

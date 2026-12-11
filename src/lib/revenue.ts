@@ -16,14 +16,21 @@ export const targetInput = z
     month: monthSchema,
     target: money(100_000_000_000).min(1, "Nhập chỉ tiêu doanh thu"),
     tiers: z.array(tierSchema).min(1, "Cần ít nhất 1 mốc thưởng").max(10),
+    /** false = "Lưu nháp" (Bản nháp); true = send for approval (an Owner's own target is approved at once). */
+    submit: z.boolean().default(true),
   })
   .refine(
     (v) => new Set(v.tiers.map((t) => t.percent)).size === v.tiers.length,
     "Các mốc phần trăm không được trùng nhau",
   );
+export const decisionAction = z.enum(["approve", "reject", "request_changes"]);
+export type DecisionAction = z.infer<typeof decisionAction>;
 export const decisionInput = z
-  .object({ id: z.uuid(), approve: z.boolean(), note: z.string().trim().max(2000) })
-  .refine((v) => v.approve || v.note.length > 0, "Cần lý do khi từ chối hoặc trả lại");
+  .object({ id: z.uuid(), action: decisionAction, note: z.string().trim().max(2000) })
+  .refine(
+    (v) => v.action === "approve" || v.note.length > 0,
+    "Cần lý do khi từ chối hoặc yêu cầu chỉnh sửa",
+  );
 export const actualInput = z.object({ id: z.uuid(), actual: money(100_000_000_000) });
 export const splitInput = z.object({
   id: z.uuid(),
@@ -46,11 +53,21 @@ export type RevenueKpi = {
   month: string;
   target_revenue: number;
   tiers: Tier[];
-  target_status: "pending" | "approved" | "rejected";
+  target_status: TargetStatus;
   target_note: string | null;
-  actual_revenue: number | null;
-  split_status: "none" | "draft" | "submitted" | "approved";
+  /** Absent for Nhân viên: they see the target and tiers, never the revenue figure. */
+  actual_revenue?: number | null;
+  split_status: SplitStatus;
   split_note: string | null;
+  /** Who decided, as recorded by the database (owner / operating_partner), never assumed. */
+  target_decided_role?: ApproverRole | null;
+  target_decided_by_name?: string | null;
+  target_decided_at?: string | null;
+  split_decided_role?: ApproverRole | null;
+  split_decided_by_name?: string | null;
+  split_decided_at?: string | null;
+  set_by_name?: string | null;
+  split_by_name?: string | null;
   /** Who proposed the target / the split: they may not approve it themselves. */
   set_by?: string | null;
   split_by?: string | null;
@@ -79,7 +96,18 @@ export type StoreMonth = {
     position: string | null;
     birthday?: boolean;
     birth_day?: number | null;
+    /** R4: false for Quản lý / Operating Partner / Partner / Owner — never in the store pool. */
+    eligible?: boolean;
+    self?: boolean;
   }[];
+};
+export type BonusHistoryRow = {
+  month: string;
+  store_name: string;
+  amount: number;
+  deduction: number;
+  note: string | null;
+  approved_at: string | null;
 };
 
 // "300000000" -> "300.000.000" while typing; digits only are kept.
@@ -96,14 +124,49 @@ export function reachedTier(target: number, actual: number | null, tiers: Tier[]
   const tier = [...tiers].sort((a, b) => b.percent - a.percent).find((t) => t.percent <= pct);
   return { percent_achieved: Math.round(pct * 10) / 10, tier: tier ?? null, pool: tier?.pool ?? 0 };
 }
-export const targetStatusLabel = {
-  pending: "Chờ Owner duyệt",
-  approved: "Đã duyệt",
-  rejected: "Bị từ chối",
-} as const;
-export const splitStatusLabel = {
+export type TargetStatus = "draft" | "pending" | "approved" | "rejected" | "changes_requested";
+export type SplitStatus =
+  "none" | "draft" | "submitted" | "approved" | "rejected" | "changes_requested";
+export type ApproverRole = "owner" | "operating_partner" | "partner";
+// N2 (Owner 2026-12-11): one shared set of approval states.
+export const targetStatusLabel: Record<TargetStatus, string> = {
+  draft: "Bản nháp",
+  pending: "Chờ phê duyệt",
+  approved: "Đã duyệt · Đang áp dụng",
+  rejected: "Từ chối",
+  changes_requested: "Yêu cầu chỉnh sửa",
+};
+export const splitStatusLabel: Record<SplitStatus, string> = {
   none: "Chưa chia",
-  draft: "Đang chia (nháp)",
-  submitted: "Chờ Owner duyệt",
-  approved: "Owner đã duyệt",
-} as const;
+  draft: "Bản nháp",
+  submitted: "Chờ phê duyệt",
+  approved: "Đã duyệt",
+  rejected: "Từ chối",
+  changes_requested: "Yêu cầu chỉnh sửa",
+};
+/** L4: show who actually decided and in what capacity, never a default "Owner". */
+export const approverRoleLabel: Record<ApproverRole, string> = {
+  owner: "Owner",
+  operating_partner: "Operating Partner, được Owner ủy quyền",
+  partner: "Partner",
+};
+export function decidedLine(
+  status: string,
+  name: string | null | undefined,
+  role: string | null | undefined,
+  at: string | null | undefined,
+) {
+  if (!at) return "";
+  const verb =
+    status === "approved"
+      ? "Đã duyệt"
+      : status === "rejected"
+        ? "Từ chối"
+        : status === "changes_requested" || status === "draft"
+          ? "Yêu cầu chỉnh sửa"
+          : "Quyết định";
+  const r = role && role in approverRoleLabel ? approverRoleLabel[role as ApproverRole] : "";
+  return `${verb} bởi ${name ?? "—"}${r ? ` (${r})` : ""} · ${new Date(at).toLocaleString("vi-VN")}`;
+}
+export const splitEditable = (s: SplitStatus) =>
+  s === "none" || s === "draft" || s === "rejected" || s === "changes_requested";

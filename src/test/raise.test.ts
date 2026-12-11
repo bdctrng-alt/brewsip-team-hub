@@ -33,7 +33,7 @@ beforeEach(() => {
   calls = {};
   rpc = vi.fn(async (name: string, args?: unknown) => {
     calls[name] = args;
-    return name === "brewsip_raise_contract" ? { data: 5, error: null } : { data: [], error: null };
+    return name === "brewsip_raise_contract" ? { data: 6, error: null } : { data: [], error: null };
   });
   caller.mockResolvedValue({ supabase: { rpc }, access: access() });
 });
@@ -62,13 +62,23 @@ describe("raise rules (client-safe)", () => {
       ).toBe(false);
     expect(canUseRaises(access({ owner: true, active: false }))).toBe(false);
   });
-  it("only an active Owner decides", () => {
+  it("Owner or a store Partner decides; Manager and Operating Partner never", () => {
     expect(canDecideRaise(access({ owner: true }))).toBe(true);
     expect(
       canDecideRaise(
-        access({ storeRoles: [{ store_id: store, role: "manager", can_view_compensation: true }] }),
+        access({
+          storeRoles: [{ store_id: store, role: "partner", can_view_compensation: false }],
+        }),
       ),
-    ).toBe(false);
+    ).toBe(true);
+    for (const role of ["manager", "operating_partner", "shift_leader", "staff"] as const)
+      expect(
+        canDecideRaise(
+          access({
+            storeRoles: [{ store_id: store, role, can_view_compensation: true, can_approve: true }],
+          }),
+        ),
+      ).toBe(false);
   });
   it("a proposal needs an amount and a reason", () => {
     const base = { employee_id: id, proposed_base_salary: null, reason: "Làm tốt" };
@@ -79,13 +89,14 @@ describe("raise rules (client-safe)", () => {
     ).toBe(false);
     expect(proposeInput.safeParse({ ...base, proposed_hourly_rate: -1 }).success).toBe(false);
   });
-  it("rejecting needs a reason, approving does not", () => {
-    expect(decideInput.safeParse({ id, approve: true, note: "", effective_date: "" }).success).toBe(
-      true,
-    );
+  it("rejecting or asking for changes needs a reason, approving does not", () => {
     expect(
-      decideInput.safeParse({ id, approve: false, note: "", effective_date: "" }).success,
-    ).toBe(false);
+      decideInput.safeParse({ id, action: "approve", note: "", effective_date: "" }).success,
+    ).toBe(true);
+    for (const action of ["reject", "request_changes"] as const)
+      expect(decideInput.safeParse({ id, action, note: "", effective_date: "" }).success).toBe(
+        false,
+      );
   });
   it("formats money and percentages", () => {
     expect(formatVnd(null)).toBe("—");
@@ -96,7 +107,7 @@ describe("raise rules (client-safe)", () => {
 });
 
 describe("raise server paths (synthetic client, not live database)", () => {
-  it("missing SQL 07 blocks every request", async () => {
+  it("missing SQL 14 blocks every request", async () => {
     rpc.mockImplementation(async () => ({ data: 4, error: null }));
     await expect(readCandidates({})).rejects.toThrow("đang khóa");
     expect(rpc).toHaveBeenCalledTimes(1);
@@ -106,7 +117,7 @@ describe("raise server paths (synthetic client, not live database)", () => {
     expect(calls["brewsip_raise_candidates"]).toEqual({ _store: store });
     rpc.mockImplementation(async (name: string) =>
       name === "brewsip_raise_contract"
-        ? { data: 5, error: null }
+        ? { data: 6, error: null }
         : { data: [{ id, total: 21 }], error: null },
     );
     const r = await readProposals({ status: "pending", page: 2 });
@@ -126,18 +137,18 @@ describe("raise server paths (synthetic client, not live database)", () => {
       _reason: "Làm tốt",
     });
   });
-  it("a non-Owner cannot reach the decision RPC", async () => {
-    await expect(decide({ id, approve: true, note: "", effective_date: "" })).rejects.toThrow(
+  it("a caller who is neither Owner nor Partner cannot reach the decision RPC", async () => {
+    await expect(decide({ id, action: "approve", note: "", effective_date: "" })).rejects.toThrow(
       "Chỉ Owner",
     );
     expect(calls["brewsip_decide_raise"]).toBeUndefined();
   });
   it("Owner decision passes an empty date as today (null)", async () => {
     caller.mockResolvedValue({ supabase: { rpc }, access: access({ owner: true }) });
-    await decide({ id, approve: true, note: "", effective_date: "" });
+    await decide({ id, action: "approve", note: "", effective_date: "" });
     expect(calls["brewsip_decide_raise"]).toEqual({
       _id: id,
-      _approve: true,
+      _action: "approve",
       _note: "",
       _effective: null,
     });
@@ -145,7 +156,7 @@ describe("raise server paths (synthetic client, not live database)", () => {
   it("database messages in Vietnamese are shown; others are replaced", async () => {
     rpc.mockImplementation(async (name: string) =>
       name === "brewsip_raise_contract"
-        ? { data: 5, error: null }
+        ? { data: 6, error: null }
         : { data: null, error: { message: "Nhân viên này đã có đề xuất đang chờ duyệt" } },
     );
     await expect(
@@ -158,7 +169,7 @@ describe("raise server paths (synthetic client, not live database)", () => {
     ).rejects.toThrow("đang chờ duyệt");
     rpc.mockImplementation(async (name: string) =>
       name === "brewsip_raise_contract"
-        ? { data: 5, error: null }
+        ? { data: 6, error: null }
         : { data: null, error: { message: "permission denied for table raise_proposals" } },
     );
     await expect(cancel(id)).rejects.toThrow("Không hủy được đề xuất.");

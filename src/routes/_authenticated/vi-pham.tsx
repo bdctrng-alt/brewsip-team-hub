@@ -267,6 +267,7 @@ function Violations() {
               store={store}
               rules={query.data?.rules ?? []}
               employees={employees}
+              reportable={query.data?.reportable ?? null}
               onSaved={(id) => {
                 setForm(null);
                 setDetail(id);

@@ -30,11 +30,14 @@ export type Permission =
   | "content.manage"
   | "content.approve"
   | "checklist.perform"
+  | "checklist.close"
   | "violations.report"
   | "violations.approve"
   | "raises.propose"
+  | "raises.decide"
   | "access.manage"
-  | "compensation.read";
+  | "compensation.read"
+  | "compensation.manage";
 // An Operating Partner works like a store Manager; it approves only where the Owner delegated.
 const grants: Record<Permission, readonly Role[]> = {
   "employees.read": ["operating_partner", "partner", "manager"],
@@ -43,15 +46,20 @@ const grants: Record<Permission, readonly Role[]> = {
   "content.manage": ["operating_partner", "manager"],
   "content.approve": [],
   "checklist.perform": ["operating_partner", "manager", "shift_leader", "staff"],
+  // N4: staff tick items; only a Trưởng ca or above confirms and closes the shared shift run.
+  "checklist.close": ["operating_partner", "manager", "shift_leader"],
   "violations.report": ["operating_partner", "manager", "shift_leader"],
   "violations.approve": ["manager"],
   "raises.propose": ["operating_partner", "partner", "manager"],
+  // Owner decision 2026-12-11: a Partner approves raises and edits salaries in assigned stores.
+  "raises.decide": ["partner"],
   "access.manage": [],
-  "compensation.read": [],
+  // Operating Partner and Partner see salaries in their stores; a Manager only with the Owner's tick.
+  "compensation.read": ["operating_partner", "partner"],
+  "compensation.manage": ["partner"],
 };
 function granted(r: StoreRole, permission: Permission) {
-  if (permission === "compensation.read")
-    return (r.role === "manager" || r.role === "operating_partner") && r.can_view_compensation;
+  if (permission === "compensation.read" && r.role === "manager") return r.can_view_compensation;
   // Delegated approvals: training, violations, KPI target and bonus split.
   if (
     (permission === "content.approve" || permission === "violations.approve") &&
