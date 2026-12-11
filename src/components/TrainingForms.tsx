@@ -286,14 +286,17 @@ export function CategoryForm({
             <span>Tên danh mục</span>
             <Input required value={name} onChange={(e) => setName(e.target.value)} />
           </label>
-          <label className="flex gap-2">
-            <input
-              type="checkbox"
-              checked={archived}
-              onChange={(e) => setArchived(e.target.checked)}
-            />
-            Lưu trữ danh mục
-          </label>
+          {/* Archiving only applies to an existing category, so the add form hides it. */}
+          {category && (
+            <label className="flex gap-2">
+              <input
+                type="checkbox"
+                checked={archived}
+                onChange={(e) => setArchived(e.target.checked)}
+              />
+              Lưu trữ danh mục
+            </label>
+          )}
           <OperationError error={mutation.error} />
           <Button disabled={mutation.isPending}>Lưu danh mục</Button>
         </form>
