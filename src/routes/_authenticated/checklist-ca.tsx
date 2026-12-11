@@ -9,10 +9,10 @@ import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { can } from "@/lib/access";
-import { listChecklists } from "@/lib/operations.functions";
-import { kinds, type Template } from "@/lib/operations";
+import { listChecklists, startDay } from "@/lib/operations.functions";
+import { kinds, weekdayText, type Template } from "@/lib/operations";
 import { TemplateForm, StartShiftForm, ShiftDetails } from "@/components/ChecklistForms";
-import { OperationError, Pagination } from "@/components/OperationalUI";
+import { OperationError, Pagination, useOperationalWrite } from "@/components/OperationalUI";
 export const Route = createFileRoute("/_authenticated/checklist-ca")({
   validateSearch: z.object({
     q: z.string().optional(),
@@ -50,7 +50,10 @@ function Checklists() {
     ...(store && store !== "all" ? { store } : {}),
     date,
     ...(search.q ? { q: search.q } : {}),
-    ...(search.kind === "opening" || search.kind === "handover" || search.kind === "closing"
+    ...(search.kind === "shift" ||
+    search.kind === "opening" ||
+    search.kind === "handover" ||
+    search.kind === "closing"
       ? { kind: search.kind }
       : {}),
     page,
@@ -66,6 +69,11 @@ function Checklists() {
   const [detail, setDetail] = useState<string | null>(null);
   const manage = store !== "all" && can(access, "content.manage", store);
   const templates = search.tab === "templates";
+  const openDay = useServerFn(startDay);
+  const day = useOperationalWrite((d: { store_id: string; run_date: string }) =>
+    openDay({ data: d }),
+  );
+  const canOpenDay = store !== "all" && can(access, "checklist.perform", store);
   return (
     <>
       <PageHeader
@@ -161,7 +169,9 @@ function Checklists() {
                 <ol className="list-inside list-decimal space-y-1 text-sm">
                   {t.items.map((i) => (
                     <li key={i.id}>
+                      {i.time ? `${i.time} · ` : ""}
                       {i.label}
+                      {weekdayText(i.weekdays) ? ` (${weekdayText(i.weekdays)})` : ""}
                       {i.required ? " *" : ""}
                       {i.evidence_required ? " · Có ảnh" : ""}
                     </li>
@@ -195,6 +205,21 @@ function Checklists() {
         </>
       ) : (
         <>
+          {canOpenDay && (
+            <div className="mb-4 space-y-2 rounded-xl border bg-card p-4">
+              <p className="text-sm text-muted-foreground">
+                Mở cùng lúc checklist của tất cả các ca trong ngày (mẫu loại “Ca làm việc”). Ca
+                trước rảnh có thể làm trước việc của ca sau; app ghi lại ai làm và lúc mấy giờ.
+              </p>
+              <Button
+                disabled={day.isPending}
+                onClick={() => day.mutate({ store_id: store, run_date: date })}
+              >
+                {day.isPending ? "Đang mở…" : "Mở checklist cả ngày"}
+              </Button>
+              <OperationError error={day.error} />
+            </div>
+          )}
           <div className="space-y-3">
             {rows.data?.runs.map((r) => (
               <article

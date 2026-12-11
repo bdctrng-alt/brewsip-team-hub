@@ -273,6 +273,33 @@ export async function startRun(input: { template_id: string; run_date: string; s
   if (!r.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
   return { id: r.data.id as string };
 }
+/** Opens every active shift checklist of a store for one day, so anyone can do later shifts' tasks early. */
+export async function startDayRuns(input: { store_id: string; run_date: string }) {
+  const { supabase, access } = await caller();
+  if (!can(access, "checklist.perform", input.store_id))
+    throw new Error("Không có quyền tham gia checklist tại cửa hàng này.");
+  const t = await supabase
+    .from("checklist_templates")
+    .select("id,name")
+    .eq("store_id", input.store_id)
+    .eq("kind", "shift")
+    .eq("is_active", true)
+    .order("name");
+  failure(t.error);
+  const templates = (t.data ?? []) as { id: string; name: string }[];
+  if (!templates.length)
+    throw new Error("Cửa hàng chưa có mẫu checklist loại “Ca làm việc” đang áp dụng.");
+  const ids: string[] = [];
+  for (const template of templates) {
+    const run = await startRun({
+      template_id: template.id,
+      run_date: input.run_date,
+      shift: template.name.trim().slice(0, 80),
+    });
+    ids.push(run.id);
+  }
+  return { count: ids.length };
+}
 export async function readRun(id: string) {
   const { supabase } = await caller();
   const [r, q] = await Promise.all([
@@ -307,6 +334,27 @@ export async function writeResponse(input: {
       { onConflict: "run_id,item_id" },
     );
   failure(r.error);
+  return { saved: true };
+}
+/** "Khách đông" + "Ghi chú" for a shift; the database allows it only while the run is open. */
+export async function writeRunInfo(input: { id: string; busy: boolean; note: string }) {
+  const { supabase, access } = await caller();
+  const r = await supabase
+    .from("checklist_shift_runs")
+    .select("store_id,status")
+    .eq("id", input.id)
+    .single();
+  failure(r.error);
+  if (!r.data || r.data.status !== "open" || !can(access, "checklist.perform", r.data.store_id))
+    throw new Error("Phiên ca đã hoàn thành hoặc bạn không có quyền ghi.");
+  const saved = await supabase
+    .from("checklist_shift_runs")
+    .update({ busy: input.busy, note: input.note || null })
+    .eq("id", input.id)
+    .eq("status", "open")
+    .select("id")
+    .single();
+  failure(saved.error);
   return { saved: true };
 }
 export async function finishRun(id: string) {

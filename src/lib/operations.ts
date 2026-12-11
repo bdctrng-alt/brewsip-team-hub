@@ -1,6 +1,40 @@
 import { z } from "zod";
 import { can, type Access, type Role } from "./access";
-export const kinds = { opening: "Mở ca", handover: "Giao ca", closing: "Đóng ca" } as const;
+export const kinds = {
+  shift: "Ca làm việc",
+  opening: "Mở ca",
+  handover: "Giao ca",
+  closing: "Đóng ca",
+} as const;
+/** ISO weekdays: 1 = Thứ 2 … 7 = Chủ nhật. */
+export const WEEKDAYS = [
+  [1, "T2"],
+  [2, "T3"],
+  [3, "T4"],
+  [4, "T5"],
+  [5, "T6"],
+  [6, "T7"],
+  [7, "CN"],
+] as const;
+export function weekdayText(days: readonly number[] | undefined) {
+  if (!days?.length || days.length === 7) return "";
+  return WEEKDAYS.filter(([d]) => days.includes(d))
+    .map(([, l]) => l)
+    .join(", ");
+}
+/** ISO weekday of a YYYY-MM-DD date, matching Postgres extract(isodow). */
+export function isoWeekday(date: string) {
+  const d = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+/** Tasks a run on this date will contain (the database snapshots the same set). */
+export function itemsForDate<T extends { weekdays?: number[] | undefined }>(
+  items: T[],
+  date: string,
+) {
+  const day = isoWeekday(date);
+  return items.filter((i) => !i.weekdays?.length || i.weekdays.includes(day));
+}
 export const statuses = {
   draft: "Bản nháp",
   review: "Chờ duyệt",
@@ -60,6 +94,10 @@ export const itemSchema = z.object({
   label: z.string().trim().min(1).max(500),
   required: z.boolean(),
   evidence_required: z.boolean(),
+  /** Target time shown next to the task, e.g. "15h30". */
+  time: z.string().trim().max(20).optional(),
+  /** Days the task applies (1 = Thứ 2 … 7 = CN); empty = every day. */
+  weekdays: z.array(z.number().int().min(1).max(7)).max(7).optional(),
 });
 export type ChecklistItem = z.infer<typeof itemSchema>;
 export const templateInput = z.object({
@@ -67,7 +105,7 @@ export const templateInput = z.object({
   expected_version: z.number().int().positive().optional(),
   store_id: z.uuid(),
   name: z.string().trim().min(1).max(200),
-  kind: z.enum(["opening", "handover", "closing"]),
+  kind: z.enum(["shift", "opening", "handover", "closing"]),
   is_active: z.boolean(),
   items: z
     .array(itemSchema)
@@ -93,6 +131,9 @@ export type Run = {
   created_by: string;
   completed_at: string | null;
   template_snapshot: Template;
+  /** "Khách đông" and "Ghi chú" for the whole shift. */
+  busy?: boolean;
+  note?: string | null;
 };
 export type ItemResponse = {
   id: string;

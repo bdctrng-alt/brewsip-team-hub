@@ -8,9 +8,12 @@ import {
   getShift,
   saveResponse,
   completeShift,
+  saveShiftInfo,
 } from "@/lib/operations.functions";
 import {
   kinds,
+  WEEKDAYS,
+  weekdayText,
   templateInput,
   completionReady,
   type Template,
@@ -38,7 +41,7 @@ export function TemplateForm({
   const [form, setForm] = useState<TemplateInput>(
     template
       ? { ...template, expected_version: template.version }
-      : { store_id: storeId, name: "", kind: "opening", is_active: true, items: [] },
+      : { store_id: storeId, name: "", kind: "shift", is_active: true, items: [] },
   );
   const [validation, setValidation] = useState("");
   const save = useServerFn(saveTemplate);
@@ -120,6 +123,34 @@ export function TemplateForm({
                 required
                 onChange={(e) => update(item.id, { label: e.target.value })}
               />
+              <label className="block space-y-1 text-sm">
+                <span>Giờ làm (tùy chọn, ví dụ 15h30)</span>
+                <Input
+                  aria-label={`Giờ làm hạng mục ${index + 1}`}
+                  maxLength={20}
+                  value={item.time ?? ""}
+                  onChange={(e) => update(item.id, { time: e.target.value || undefined })}
+                />
+              </label>
+              <div className="space-y-1 text-sm">
+                <span>Chỉ làm vào thứ (bỏ trống = ngày nào cũng làm)</span>
+                <div className="flex flex-wrap gap-3">
+                  {WEEKDAYS.map(([d, text]) => (
+                    <label key={d} className="flex gap-1">
+                      <input
+                        type="checkbox"
+                        checked={item.weekdays?.includes(d) ?? false}
+                        onChange={(e) => {
+                          const rest = (item.weekdays ?? []).filter((x) => x !== d);
+                          const next = e.target.checked ? [...rest, d].sort() : rest;
+                          update(item.id, { weekdays: next.length ? next : undefined });
+                        }}
+                      />
+                      {text}
+                    </label>
+                  ))}
+                </div>
+              </div>
               <div className="flex flex-wrap gap-4 text-sm">
                 <label className="flex gap-2">
                   <input
@@ -207,7 +238,7 @@ export function StartShiftForm({
   onClose: () => void;
   onStarted: (id: string) => void;
 }) {
-  const [shift, setShift] = useState("Ca 1");
+  const [shift, setShift] = useState(template.kind === "shift" ? template.name : "Ca 1");
   const [runDate, setDate] = useState(date);
   const start = useServerFn(startShift);
   const mutation = useOperationalWrite(
@@ -280,10 +311,14 @@ function ResponseEditor({
   );
   return (
     <article className="space-y-3 rounded-lg border p-4">
-      <h3 className="font-medium">{item.label}</h3>
+      <h3 className="font-medium">
+        {item.time ? `${item.time} · ` : ""}
+        {item.label}
+      </h3>
       <p className="text-xs text-muted-foreground">
         {item.required ? "Bắt buộc" : "Không bắt buộc"}
         {item.evidence_required ? " · Yêu cầu ảnh bằng chứng" : ""}
+        {weekdayText(item.weekdays) ? ` · Chỉ làm ${weekdayText(item.weekdays)}` : ""}
       </p>
       {response && (
         <p className="text-xs">
@@ -404,6 +439,9 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
                   />
                 );
               })}
+              {run.kind === "shift" && (
+                <ShiftInfo key={`${run.busy}:${run.note ?? ""}`} run={run} writable={writable} />
+              )}
               <OperationError error={mutation.error} />
               {writable && (
                 <Button
@@ -427,5 +465,48 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+function ShiftInfo({ run, writable }: { run: Run; writable: boolean }) {
+  const [busy, setBusy] = useState(run.busy ?? false);
+  const [note, setNote] = useState(run.note ?? "");
+  const save = useServerFn(saveShiftInfo);
+  const mutation = useOperationalWrite((data: { id: string; busy: boolean; note: string }) =>
+    save({ data }),
+  );
+  if (!writable) {
+    return (
+      <section className="space-y-1 rounded-lg border p-4 text-sm">
+        <p>Khách đông: {run.busy ? "Có" : "Không"}</p>
+        <p className="whitespace-pre-wrap">Ghi chú ca: {run.note || "Không có ghi chú."}</p>
+      </section>
+    );
+  }
+  return (
+    <section className="space-y-3 rounded-lg border p-4">
+      <h3 className="font-medium">Thông tin ca</h3>
+      <label className="flex gap-2 text-sm">
+        <input type="checkbox" checked={busy} onChange={(e) => setBusy(e.target.checked)} />
+        Khách đông
+      </label>
+      <label className="block space-y-1 text-sm">
+        <span>Ghi chú ca</span>
+        <textarea
+          className="min-h-20 w-full rounded-md border bg-background p-2"
+          maxLength={2000}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+      <OperationError error={mutation.error} />
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={mutation.isPending}
+        onClick={() => mutation.mutate({ id: run.id, busy, note })}
+      >
+        Lưu thông tin ca
+      </Button>
+    </section>
   );
 }
