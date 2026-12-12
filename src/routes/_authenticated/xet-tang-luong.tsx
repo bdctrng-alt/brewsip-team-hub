@@ -9,9 +9,11 @@ import {
   listRaiseCandidates,
   listRaiseProposals,
   proposeRaise,
+  resubmitRaise,
 } from "@/lib/raise.functions";
 import {
   RAISE_STATUS,
+  ROLE_LABEL,
   canDecideRaise,
   canUseRaises,
   formatVnd,
@@ -31,7 +33,10 @@ import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/xet-tang-luong")({
   validateSearch: z.object({
-    status: z.enum(["", "pending", "approved", "rejected", "cancelled"]).default("").catch(""),
+    status: z
+      .enum(["", "pending", "changes_requested", "approved", "rejected", "cancelled"])
+      .default("")
+      .catch(""),
     page: z.number().default(1).catch(1),
   }),
   head: () => ({
@@ -65,7 +70,12 @@ function useRaiseWrite<T>(action: (d: T) => Promise<unknown>, onSaved?: () => vo
     onSuccess: async (err) => {
       setError(err);
       if (err) return;
-      await client.invalidateQueries({ queryKey: ["v1-raises"] });
+      // L3: every list that shows pay or proposals refreshes at once, no reload needed.
+      await Promise.all(
+        ["v1-raises", "v1-employees", "v1-my-pay", "v1-compensation"].map((k) =>
+          client.invalidateQueries({ queryKey: [k] }),
+        ),
+      );
       onSaved?.();
     },
   });
@@ -195,7 +205,7 @@ function DecideForm({ p, onDone }: { p: RaiseProposal; onDone: () => void }) {
         value={date}
         onChange={(e) => setDate(e.target.value)}
       />
-      <Label htmlFor={`n-${p.id}`}>Ghi chú (bắt buộc khi từ chối)</Label>
+      <Label htmlFor={`n-${p.id}`}>Lý do (bắt buộc khi từ chối hoặc yêu cầu chỉnh sửa)</Label>
       <Textarea
         id={`n-${p.id}`}
         maxLength={2000}
@@ -206,19 +216,92 @@ function DecideForm({ p, onDone }: { p: RaiseProposal; onDone: () => void }) {
       <div className="flex flex-wrap gap-2">
         <Button
           disabled={m.isPending}
-          onClick={() => m.mutate({ id: p.id, approve: true, note, effective_date: date })}
+          onClick={() => m.mutate({ id: p.id, action: "approve", note, effective_date: date })}
         >
           Duyệt và cập nhật lương
         </Button>
         <Button
           variant="outline"
           disabled={m.isPending || !note.trim()}
-          onClick={() => m.mutate({ id: p.id, approve: false, note, effective_date: "" })}
+          onClick={() =>
+            m.mutate({ id: p.id, action: "request_changes", note, effective_date: "" })
+          }
+        >
+          Yêu cầu chỉnh sửa
+        </Button>
+        <Button
+          variant="outline"
+          disabled={m.isPending || !note.trim()}
+          onClick={() => m.mutate({ id: p.id, action: "reject", note, effective_date: "" })}
         >
           Từ chối
         </Button>
       </div>
     </div>
+  );
+}
+
+/** N2: the proposer edits a returned proposal and sends it again. */
+function ResubmitForm({ p, onDone }: { p: RaiseProposal; onDone: () => void }) {
+  const action = useServerFn(resubmitRaise);
+  const [hourly, setHourly] = useState(
+    p.proposed_hourly_rate === null ? "" : String(p.proposed_hourly_rate),
+  );
+  const [base, setBase] = useState(
+    p.proposed_base_salary === null ? "" : String(p.proposed_base_salary),
+  );
+  const [reason, setReason] = useState(p.reason);
+  const m = useRaiseWrite((data: Parameters<typeof action>[0]["data"]) => action({ data }), onDone);
+  const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/\D/g, "")));
+  return (
+    <form
+      className="mt-3 space-y-3 rounded-lg border p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        m.mutate({
+          id: p.id,
+          proposed_hourly_rate: num(hourly),
+          proposed_base_salary: num(base),
+          reason,
+        });
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label htmlFor={`rh-${p.id}`}>Lương theo giờ đề xuất (đ)</Label>
+          <Input
+            id={`rh-${p.id}`}
+            inputMode="numeric"
+            value={hourly}
+            onChange={(e) => setHourly(e.target.value)}
+          />
+        </div>
+        <div>
+          <Label htmlFor={`rb-${p.id}`}>Lương tháng đề xuất (đ)</Label>
+          <Input
+            id={`rb-${p.id}`}
+            inputMode="numeric"
+            value={base}
+            onChange={(e) => setBase(e.target.value)}
+          />
+        </div>
+      </div>
+      <Label htmlFor={`rr-${p.id}`}>Lý do đề xuất</Label>
+      <Textarea
+        id={`rr-${p.id}`}
+        required
+        maxLength={2000}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      {m.error && <p role="alert">{m.error}</p>}
+      <div className="flex gap-2">
+        <Button disabled={m.isPending}>Gửi lại để duyệt</Button>
+        <Button variant="outline" type="button" onClick={onDone}>
+          Đóng
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -233,13 +316,17 @@ function Raises() {
   const cancelFn = useServerFn(cancelRaise);
   const [proposing, setProposing] = useState("");
   const [deciding, setDeciding] = useState("");
+  const [editing, setEditing] = useState("");
   const allowed = canUseRaises(access);
-  const owner = canDecideRaise(access);
+  const owner = !!access?.owner;
+  const decider = canDecideRaise(access);
   const candidates = useQuery({
     queryKey: ["v1-raises", "candidates", access?.userId, store],
     queryFn: () => fetchCandidates({ data: storeArg }),
     enabled: allowed && !!store,
     retry: false,
+    // L3: the proposer's and the approver's screens stay in sync without a reload.
+    refetchInterval: 15_000,
   });
   const proposals = useQuery({
     queryKey: ["v1-raises", "proposals", access?.userId, store, s],
@@ -249,6 +336,7 @@ function Raises() {
       }),
     enabled: allowed && !!store,
     retry: false,
+    refetchInterval: 15_000,
   });
   const cancel = useRaiseWrite((id: string) => cancelFn({ data: { id } }));
   if (!allowed)
@@ -256,7 +344,7 @@ function Raises() {
       <>
         <PageHeader title="Xét tăng lương" desc="Đề xuất và phê duyệt tăng lương" />
         <p className="rounded-xl border p-8 text-center text-muted-foreground">
-          Trang này dành cho Quản lý cửa hàng và Owner.
+          Bạn không có quyền vào trang này.
         </p>
       </>
     );
@@ -266,9 +354,9 @@ function Raises() {
       <PageHeader
         title="Xét tăng lương"
         desc={
-          owner
-            ? "Duyệt đề xuất của Quản lý · lương mới được lưu khi Owner duyệt"
-            : "Đề xuất tăng lương cho nhân viên cửa hàng · Owner sẽ duyệt"
+          decider
+            ? "Duyệt đề xuất tăng lương · lương mới chỉ được lưu khi đề xuất được duyệt"
+            : "Đề xuất tăng lương cho nhân viên cửa hàng · Owner hoặc Partner của cửa hàng sẽ duyệt"
         }
       />
       <p className="mb-4 rounded-lg bg-muted p-3 text-sm">
@@ -277,16 +365,18 @@ function Raises() {
 
       <h2 className="mb-2 text-lg font-semibold">Đề xuất</h2>
       <div className="mb-3 flex flex-wrap gap-2">
-        {(["", "pending", "approved", "rejected", "cancelled"] as const).map((st) => (
-          <Button
-            key={st || "all"}
-            size="sm"
-            variant={s.status === st ? "default" : "outline"}
-            onClick={() => navigate({ search: { status: st, page: 1 } })}
-          >
-            {st ? RAISE_STATUS[st] : "Tất cả"}
-          </Button>
-        ))}
+        {(["", "pending", "changes_requested", "approved", "rejected", "cancelled"] as const).map(
+          (st) => (
+            <Button
+              key={st || "all"}
+              size="sm"
+              variant={s.status === st ? "default" : "outline"}
+              onClick={() => navigate({ search: { status: st, page: 1 } })}
+            >
+              {st ? RAISE_STATUS[st] : "Tất cả"}
+            </Button>
+          ),
+        )}
       </div>
       {proposals.isPending && <p role="status">Đang tải đề xuất…</p>}
       {proposals.error && (
@@ -306,7 +396,12 @@ function Raises() {
                 {p.employee_name} · {storeName(p.store_id)} · {RAISE_STATUS[p.status]}
               </h3>
               <p className="my-1 text-sm">
-                Đề xuất: <Pay base={p.proposed_base_salary} hourly={p.proposed_hourly_rate} />
+                Đề xuất:{" "}
+                {p.pay_visible === false ? (
+                  <span className="text-muted-foreground">ẩn (bạn không có quyền xem lương)</span>
+                ) : (
+                  <Pay base={p.proposed_base_salary} hourly={p.proposed_hourly_rate} />
+                )}
                 {(p.current_hourly_rate !== null || p.current_base_salary !== null) && (
                   <>
                     {" "}
@@ -316,7 +411,7 @@ function Raises() {
                 )}
               </p>
               <p className="mb-2 text-xs text-muted-foreground">
-                Người đề xuất <PersonName id={p.proposed_by} /> ·{" "}
+                Người đề xuất {p.proposed_by_name ?? <PersonName id={p.proposed_by} />} ·{" "}
                 {new Date(p.created_at).toLocaleString("vi-VN")}
               </p>
               <p className="mb-3 whitespace-pre-wrap text-sm">{p.reason}</p>
@@ -324,16 +419,30 @@ function Raises() {
               {p.status !== "pending" && p.decided_at && (
                 <p className="mt-3 text-xs text-muted-foreground">
                   {RAISE_STATUS[p.status]} bởi{" "}
-                  {p.decided_by ? <PersonName id={p.decided_by} /> : "—"} ·{" "}
-                  {new Date(p.decided_at).toLocaleString("vi-VN")}
+                  {p.decided_by_name ?? (p.decided_by ? <PersonName id={p.decided_by} /> : "—")}
+                  {p.decided_role
+                    ? ` (${ROLE_LABEL[p.decided_role] ?? p.decided_role})`
+                    : ""} · {new Date(p.decided_at).toLocaleString("vi-VN")}
                   {p.effective_date &&
                     ` · áp dụng từ ${new Date(p.effective_date).toLocaleDateString("vi-VN")}`}
                   {p.decision_note && ` · ${p.decision_note}`}
                 </p>
               )}
-              {p.status === "pending" && (
+              {p.status === "pending" && p.decision_note && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Lần trước được yêu cầu chỉnh sửa: {p.decision_note}
+                </p>
+              )}
+              {(p.status === "pending" || p.status === "changes_requested") && (
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {owner && deciding !== p.id && (
+                  {p.status === "changes_requested" &&
+                    p.proposed_by === access?.userId &&
+                    editing !== p.id && (
+                      <Button size="sm" onClick={() => setEditing(p.id)}>
+                        Sửa và gửi lại
+                      </Button>
+                    )}
+                  {p.can_decide && deciding !== p.id && (
                     <Button size="sm" onClick={() => setDeciding(p.id)}>
                       Xem xét và quyết định
                     </Button>
@@ -350,7 +459,10 @@ function Raises() {
                   )}
                 </div>
               )}
-              {owner && deciding === p.id && <DecideForm p={p} onDone={() => setDeciding("")} />}
+              {p.can_decide && deciding === p.id && (
+                <DecideForm p={p} onDone={() => setDeciding("")} />
+              )}
+              {editing === p.id && <ResubmitForm p={p} onDone={() => setEditing("")} />}
             </article>
           );
         })}
@@ -394,7 +506,7 @@ function Raises() {
                 {c.full_name} · {c.employee_code} · {storeName(c.store_id)}
               </h3>
               {c.pending_id ? (
-                <span className="text-sm text-muted-foreground">Đang có đề xuất chờ duyệt</span>
+                <span className="text-sm text-muted-foreground">Đang có đề xuất mở</span>
               ) : (
                 proposing !== c.employee_id && (
                   <Button size="sm" onClick={() => setProposing(c.employee_id)}>

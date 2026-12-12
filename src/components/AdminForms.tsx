@@ -540,7 +540,11 @@ export function AccountDetail({
                 >
                   <span>
                     {storeName(r.store_id)} · {ROLE_LABEL[r.role]}
-                    {r.can_view_compensation ? " · Xem lương" : ""}
+                    {r.can_view_compensation ||
+                    r.role === "operating_partner" ||
+                    r.role === "partner"
+                      ? " · Xem lương"
+                      : ""}
                     {r.can_approve ? " · Được ủy quyền phê duyệt" : ""}
                   </span>
                   <ReasonAction
@@ -597,7 +601,8 @@ export function AccountDetail({
                   </option>
                 ))}
               </select>
-              {(draft.role === "manager" || draft.role === "operating_partner") && (
+              {/* Operating Partner and Partner always see salaries of their stores (Owner 2026-12-11). */}
+              {draft.role === "manager" && (
                 <label className="flex items-center gap-2 sm:col-span-2">
                   <input
                     type="checkbox"
@@ -619,8 +624,8 @@ export function AccountDetail({
                     Ủy quyền phê duyệt
                     <span className="block text-xs text-muted-foreground">
                       Được duyệt tài liệu đào tạo, biên bản vi phạm, chỉ tiêu KPI và bảng chia
-                      thưởng của cửa hàng này. Tăng lương vẫn chỉ Owner duyệt. Không ai được tự
-                      duyệt đề xuất của chính mình.
+                      thưởng của cửa hàng này. Tăng lương do Owner hoặc Partner duyệt. Không ai được
+                      tự duyệt đề xuất của chính mình.
                     </span>
                   </span>
                 </label>

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import type { Access } from "@/lib/access";
 
 import { useAuth } from "./AuthProvider";
@@ -10,10 +10,35 @@ const Ctx = createContext<{ store: string; setStore: (s: string) => void }>({
 
 // Everyone starts on their first store, so create buttons are visible right away.
 // An Owner can still switch to "Tất cả cửa hàng" to see every store at once.
+// L5: the choice survives a reload. It is kept per account in localStorage and is only ever a
+// hint: resolveStore accepts it only when it is one of the caller's verified stores.
+const KEY = "brewsip.store.";
+function readSaved(userId: string | undefined) {
+  if (!userId || typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(KEY + userId) ?? "";
+  } catch {
+    return "";
+  }
+}
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [chosen, setStore] = useState("");
   const { access } = useAuth();
+  const userId = access?.userId;
+  const [picked, setPicked] = useState<{ user: string | undefined; store: string } | null>(null);
+  const chosen = picked && picked.user === userId ? picked.store : readSaved(userId);
   const store = resolveStore(access, chosen);
+  const setStore = useCallback(
+    (s: string) => {
+      setPicked({ user: userId, store: s });
+      if (!userId) return;
+      try {
+        window.localStorage.setItem(KEY + userId, s);
+      } catch {
+        // Private mode: the choice simply lasts until reload.
+      }
+    },
+    [userId],
+  );
   return <Ctx.Provider value={{ store, setStore }}>{children}</Ctx.Provider>;
 }
 export function resolveStore(access: Access | null, chosen: string) {

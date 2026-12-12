@@ -13,10 +13,10 @@ const tiers = [
 ];
 let rpc: ReturnType<typeof vi.fn>;
 let calls: Record<string, unknown>;
-let contract = 7;
+let contract = 8;
 beforeEach(() => {
   calls = {};
-  contract = 7;
+  contract = 8;
   rpc = vi.fn(async (name: string, args?: unknown) => {
     calls[name] = args;
     return name === "brewsip_kpi_contract"
@@ -57,7 +57,7 @@ describe("revenue tiers", () => {
         tiers: [tiers[0], tiers[0]],
       }).success,
     ).toBe(false);
-    expect(decisionInput.safeParse({ id, approve: false, note: "" }).success).toBe(false);
+    expect(decisionInput.safeParse({ id, action: "reject", note: "" }).success).toBe(false);
     expect(
       splitInput.safeParse({
         id,
@@ -69,21 +69,22 @@ describe("revenue tiers", () => {
 });
 
 describe("revenue server", () => {
-  it("stays locked until SQL 11b is applied", async () => {
+  it("stays locked until SQL 14 is applied", async () => {
     contract = 6;
-    await expect(readMonth({ month: "2026-12" })).rejects.toThrow(/SQL 11b/);
+    await expect(readMonth({ month: "2026-12" })).rejects.toThrow(/SQL 14/);
   });
   it("passes the month and store to the database", async () => {
     await readMonth({ month: "2026-12", store });
     expect(calls["brewsip_kpi_month"]).toEqual({ _month: "2026-12", _store: store });
   });
   it("sends targets and splits through the guarded RPCs", async () => {
-    await setTarget({ store, month: "2026-12", target: 100, tiers });
+    await setTarget({ store, month: "2026-12", target: 100, tiers, submit: true });
     expect(calls["brewsip_kpi_set_target"]).toEqual({
       _store: store,
       _month: "2026-12",
       _target: 100,
       _tiers: tiers,
+      _submit: true,
     });
     await saveSplit({ id, submit: true, shares: [{ employee_id: id, amount: 5, note: "" }] });
     expect(calls["brewsip_kpi_save_split"]).toMatchObject({ _id: id, _submit: true });
@@ -91,19 +92,19 @@ describe("revenue server", () => {
   it("leaves approval rights to the database (Owner or delegated OP, never self)", async () => {
     rpc.mockImplementation(async (name: string) =>
       name === "brewsip_kpi_contract"
-        ? { data: 7, error: null }
+        ? { data: 8, error: null }
         : {
             data: null,
             error: { message: "Không được tự duyệt chỉ tiêu do chính mình đề xuất" },
           },
     );
-    await expect(decideTarget({ id, approve: true, note: "" })).rejects.toThrow(/tự duyệt/);
-    await expect(decideSplit({ id, approve: true, note: "" })).rejects.toThrow(/tự duyệt/);
+    await expect(decideTarget({ id, action: "approve", note: "" })).rejects.toThrow(/tự duyệt/);
+    await expect(decideSplit({ id, action: "approve", note: "" })).rejects.toThrow(/tự duyệt/);
   });
   it("keeps the database's Vietnamese message", async () => {
     rpc.mockImplementation(async (name: string) =>
       name === "brewsip_kpi_contract"
-        ? { data: 7, error: null }
+        ? { data: 8, error: null }
         : { data: null, error: { message: "Tổng chia (5) vượt quỹ thưởng (1)" } },
     );
     await expect(

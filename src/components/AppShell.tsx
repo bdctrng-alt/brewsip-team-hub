@@ -23,7 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { NAV_ITEMS } from "@/lib/nav";
+import { NAV_ITEMS, canOpenPage } from "@/lib/nav";
 import { StoreProvider, useStore } from "./StoreContext";
 import { useAuth } from "./AuthProvider";
 import { AccountMenu } from "./AccountMenu";
@@ -32,6 +32,7 @@ function AppSidebar() {
   const { state, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed";
   const path = useRouterState({ select: (r) => r.location.pathname });
+  const { access } = useAuth();
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
@@ -51,7 +52,7 @@ function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {NAV_ITEMS.map((item) => (
+              {NAV_ITEMS.filter((item) => canOpenPage(access, item.url)).map((item) => (
                 <SidebarMenuItem key={item.url}>
                   <SidebarMenuButton asChild isActive={path === item.url} tooltip={item.title}>
                     <Link to={item.url} onClick={() => setOpenMobile(false)}>
@@ -95,6 +96,26 @@ function StoreSwitcher() {
   );
 }
 
+/** L6: a page typed into the address bar that the role may not open shows a notice instead. */
+function PageGate({ children }: { children: ReactNode }) {
+  const { access } = useAuth();
+  const path = useRouterState({ select: (r) => r.location.pathname });
+  const page = NAV_ITEMS.find((i) => i.url === path);
+  if (page && !canOpenPage(access, page.url))
+    return (
+      <section className="mx-auto max-w-xl rounded-xl border bg-card p-6 text-center">
+        <h1 className="text-xl font-semibold">Bạn không có quyền vào trang này</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Trang “{page.title}” không dành cho vai trò của bạn.
+        </p>
+        <Link to="/" className="mt-4 inline-block text-primary underline">
+          Về trang Tổng quan
+        </Link>
+      </section>
+    );
+  return <>{children}</>;
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <StoreProvider>
@@ -109,7 +130,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <AccountMenu />
               </div>
             </header>
-            <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+            <main className="flex-1 p-4 sm:p-6 lg:p-8">
+              <PageGate>{children}</PageGate>
+            </main>
           </div>
         </div>
       </SidebarProvider>

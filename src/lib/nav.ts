@@ -11,6 +11,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import type { Access } from "./access";
+import { can } from "./access";
+
 export type NavItem = { title: string; url: string; icon: LucideIcon; desc: string };
 
 export const NAV_ITEMS = [
@@ -78,3 +81,22 @@ export const ROLES = [
     desc: "Thực hiện công việc, học tập và theo dõi kết quả cá nhân",
   },
 ];
+
+/**
+ * L6: which pages a role may open. Hides menu items and blocks direct URLs in the app shell;
+ * the database still checks every read and write on its own.
+ */
+export function canOpenPage(access: Access | null, url: string) {
+  if (!access?.active) return false;
+  if (access.owner) return true;
+  const stores = access.stores.filter((s) => s.is_active).map((s) => s.id);
+  const any = (p: Parameters<typeof can>[1]) => stores.some((id) => can(access, p, id));
+  switch (url) {
+    case "/cai-dat":
+      return false;
+    case "/xet-tang-luong":
+      return any("raises.propose") || any("raises.decide");
+    default:
+      return true;
+  }
+}

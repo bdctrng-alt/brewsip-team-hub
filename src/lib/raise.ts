@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { can, type Access } from "./access";
 
-// Xét tăng lương: a store Manager proposes, only an active Owner approves (decided 2026-12-10).
+// Xét tăng lương: a Manager / Partner / Operating Partner proposes; the Owner, or a Partner of the
+// store (Owner decision 2026-12-11), approves. Nobody approves their own proposal except the Owner.
 // Violations are never part of a raise decision: they affect KPI points only.
 const money = (max: number) => z.number().int().min(0).max(max).nullable();
 export const proposeInput = z
@@ -18,14 +19,65 @@ export const proposeInput = z
 export const decideInput = z
   .object({
     id: z.uuid(),
-    approve: z.boolean(),
+    action: z.enum(["approve", "reject", "request_changes"]),
     note: z.string().trim().max(2000),
     effective_date: z.union([z.iso.date(), z.literal("")]),
   })
-  .refine((v) => v.approve || v.note.length > 0, "Cần lý do khi từ chối");
+  .refine(
+    (v) => v.action === "approve" || v.note.length > 0,
+    "Cần lý do khi từ chối hoặc yêu cầu chỉnh sửa",
+  );
+export const resubmitInput = z
+  .object({
+    id: z.uuid(),
+    proposed_base_salary: money(1_000_000_000),
+    proposed_hourly_rate: money(10_000_000),
+    reason: z.string().trim().min(1, "Cần lý do đề xuất").max(2000),
+  })
+  .refine(
+    (v) => v.proposed_base_salary !== null || v.proposed_hourly_rate !== null,
+    "Nhập lương theo giờ hoặc lương tháng đề xuất",
+  );
+/** N1: Owner (anywhere) or Partner (assigned store) enters / changes a salary. */
+export const compensationInput = z
+  .object({
+    employee_id: z.uuid(),
+    base_salary: money(1_000_000_000),
+    hourly_rate: money(10_000_000),
+    effective_date: z.union([z.iso.date(), z.literal("")]),
+    note: z.string().trim().max(2000),
+  })
+  .refine(
+    (v) => v.base_salary !== null || v.hourly_rate !== null,
+    "Nhập lương theo giờ hoặc lương tháng",
+  );
+export type CompensationHistory = {
+  id: string;
+  old_base_salary: number | null;
+  old_hourly_rate: number | null;
+  base_salary: number | null;
+  hourly_rate: number | null;
+  effective_date: string;
+  source: "initial" | "manual" | "raise" | "legacy";
+  note: string | null;
+  created_at: string;
+  changed_by_name: string | null;
+  changed_by_role: string | null;
+};
+export type Compensation = {
+  can_edit: boolean;
+  current: { base_salary: number | null; hourly_rate: number | null; updated_at: string } | null;
+  history: CompensationHistory[];
+} | null;
+export const SOURCE_LABEL: Record<CompensationHistory["source"], string> = {
+  initial: "Lương khởi điểm",
+  manual: "Điều chỉnh",
+  raise: "Duyệt tăng lương",
+  legacy: "Mức có sẵn",
+};
 export const raiseFilter = z.object({
   store: z.uuid().optional(),
-  status: z.enum(["pending", "approved", "rejected", "cancelled"]).optional(),
+  status: z.enum(["pending", "approved", "rejected", "cancelled", "changes_requested"]).optional(),
   page: z.number().int().min(1).max(10000).default(1),
 });
 export type RaiseFacts = {
@@ -55,25 +107,42 @@ export type RaiseProposal = {
   employee_name: string;
   store_id: string;
   proposed_by: string;
+  proposed_by_name?: string | null;
   current_base_salary: number | null;
   current_hourly_rate: number | null;
   proposed_base_salary: number | null;
   proposed_hourly_rate: number | null;
+  /** false: the caller may not see this person's pay, amounts are hidden by the database. */
+  pay_visible?: boolean;
   reason: string;
   facts: RaiseFacts;
-  status: "pending" | "approved" | "rejected" | "cancelled";
+  status: RaiseStatus;
   decided_by: string | null;
+  decided_by_name?: string | null;
+  decided_role?: string | null;
+  /** The database's verdict: caller may approve this proposal now. */
+  can_decide?: boolean;
   decided_at: string | null;
   decision_note: string | null;
   effective_date: string | null;
   created_at: string;
   total: number;
 };
-export const RAISE_STATUS: Record<RaiseProposal["status"], string> = {
-  pending: "Chờ Owner duyệt",
-  approved: "Đã duyệt",
+export type RaiseStatus = "pending" | "approved" | "rejected" | "cancelled" | "changes_requested";
+export const RAISE_STATUS: Record<RaiseStatus, string> = {
+  pending: "Chờ phê duyệt",
+  changes_requested: "Yêu cầu chỉnh sửa",
+  approved: "Đã duyệt · Đang áp dụng",
   rejected: "Từ chối",
   cancelled: "Đã hủy",
+};
+export const ROLE_LABEL: Record<string, string> = {
+  owner: "Owner",
+  operating_partner: "Operating Partner",
+  partner: "Partner",
+  manager: "Quản lý",
+  shift_leader: "Trưởng ca",
+  staff: "Nhân viên",
 };
 /** Who may open the page: Owner, or a Manager / Operating Partner / Partner of an active store. */
 export function canUseRaises(access: Access | null) {
@@ -82,8 +151,12 @@ export function canUseRaises(access: Access | null) {
     (access.owner || access.stores.some((s) => can(access, "raises.propose", s.id)))
   );
 }
+/** Owner, or a Partner of at least one active store (the database checks each proposal). */
 export function canDecideRaise(access: Access | null) {
-  return !!access?.active && access.owner;
+  return (
+    !!access?.active &&
+    (access.owner || access.stores.some((s) => can(access, "raises.decide", s.id)))
+  );
 }
 export function formatVnd(v: number | null | undefined) {
   return v === null || v === undefined ? "—" : `${v.toLocaleString("vi-VN")} đ`;

@@ -122,6 +122,24 @@ export async function writeMaterial(input: MaterialInput) {
   failure(r.error, "Không lưu được tài liệu; có thể phiên bản đã thay đổi. Tải lại trước khi sửa.");
   return r.data as Material;
 }
+/** N2: Owner or delegated Operating Partner returns a material with a reason (never their own). */
+export async function decideMaterial(input: {
+  id: string;
+  action: "reject" | "request_changes";
+  note: string;
+}) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_training_decide", {
+    _id: input.id,
+    _action: input.action,
+    _note: input.note,
+  });
+  if (r.error) {
+    const own = r.error.message && /[À-ỹ]/.test(r.error.message) ? r.error.message : "";
+    throw new Error(own || "Không lưu được quyết định.");
+  }
+  return { ok: true };
+}
 export async function writeCategory(input: {
   id?: string | undefined;
   store_id: string;
@@ -362,8 +380,8 @@ export async function finishRun(id: string) {
   const r = await supabase.from("checklist_shift_runs").select("*").eq("id", id).single();
   failure(r.error);
   if (!r.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
-  if (!can(access, "checklist.perform", r.data.store_id))
-    throw new Error("Không có quyền hoàn thành checklist.");
+  if (!can(access, "checklist.close", r.data.store_id))
+    throw new Error("Chỉ Trưởng ca hoặc Quản lý được xác nhận hoàn thành và đóng ca.");
   const q = await supabase.from("checklist_item_responses").select("*").eq("run_id", id);
   failure(q.error);
   if (!completionReady((r.data as Run).template_snapshot.items, (q.data ?? []) as ItemResponse[]))

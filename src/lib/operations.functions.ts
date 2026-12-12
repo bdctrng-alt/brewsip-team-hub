@@ -1,14 +1,16 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { attachSession } from "./v1.functions";
-import { materialInput, templateInput, pathSchema } from "./operations";
+import { materialDecision, materialInput, templateInput, pathSchema } from "./operations";
 export const listTraining = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(
     z.object({
       store: z.uuid().optional(),
       q: z.string().max(200).optional(),
-      status: z.enum(["draft", "review", "published", "archived"]).optional(),
+      status: z
+        .enum(["draft", "review", "published", "archived", "rejected", "changes_requested"])
+        .optional(),
       category: z.uuid().optional(),
       page: z.number().int().positive().optional(),
     }),
@@ -18,6 +20,10 @@ export const saveMaterial = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(materialInput)
   .handler(async ({ data }) => (await import("./operations.server")).writeMaterial(data));
+export const decideMaterial = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(materialDecision)
+  .handler(async ({ data }) => (await import("./operations.server")).decideMaterial(data));
 export const saveCategory = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(

@@ -106,7 +106,8 @@ export function EmployeeForm({
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogTitle>{employee ? "Chỉnh sửa nhân viên" : "Thêm nhân viên"}</DialogTitle>
         <DialogDescription>
-          Hồ sơ có thể được tạo trước khi có tài khoản. Không nhập thông tin lương.
+          Hồ sơ có thể được tạo trước khi có tài khoản. Lương nhập sau khi lưu: mở hồ sơ, bấm “Nhập
+          lương khởi điểm” (Owner hoặc Partner).
         </DialogDescription>
         <form onSubmit={submit} className="space-y-4">
           {!isNew && (

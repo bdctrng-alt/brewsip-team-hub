@@ -8,6 +8,7 @@ import { Label } from "./ui/label";
 import {
   decideBonusSplit,
   decideRevenueTarget,
+  getMyBonusHistory,
   getRevenueMonth,
   saveBonusSplit,
   setRevenueActual,
@@ -15,10 +16,13 @@ import {
 } from "@/lib/revenue.functions";
 import {
   BIRTHDAY_BONUS,
+  decidedLine,
   dots,
+  splitEditable,
   splitStatusLabel,
   targetStatusLabel,
   vnd,
+  type DecisionAction,
   type StoreMonth,
   type Tier,
 } from "@/lib/revenue";
@@ -79,9 +83,10 @@ export function RevenueBonus({ month, store }: { month: string; store: string })
           Bạn chưa có quyền xem KPI doanh thu của cửa hàng nào.
         </p>
       )}
+      {!access?.owner && <MyBonusHistory />}
       {query.data?.map((s) => (
         <StoreCard
-          key={`${s.store_id}-${month}-${s.kpi?.id ?? "new"}-${s.kpi?.split_status ?? ""}-${s.kpi?.actual_revenue ?? ""}`}
+          key={`${s.store_id}-${month}-${s.kpi?.id ?? "new"}-${s.kpi?.target_status ?? ""}-${s.kpi?.split_status ?? ""}-${s.kpi?.actual_revenue ?? ""}`}
           s={s}
           month={month}
           owner={!!access?.owner}
@@ -129,8 +134,21 @@ function StoreCard({
             Chỉ tiêu: <strong>{vnd(k.target_revenue)}</strong>
           </p>
           <TierTable tiers={k.tiers} target={k.target_revenue} reached={k.reached?.tier ?? null} />
+          {k.set_by_name && (
+            <p className="text-xs text-muted-foreground">Người đề xuất: {k.set_by_name}</p>
+          )}
+          {k.target_status !== "draft" && k.target_status !== "pending" && (
+            <p className="text-xs text-muted-foreground">
+              {decidedLine(
+                k.target_status,
+                k.target_decided_by_name,
+                k.target_decided_role,
+                k.target_decided_at,
+              )}
+            </p>
+          )}
           {k.target_note && (
-            <p className="text-muted-foreground">Ghi chú người duyệt: {k.target_note}</p>
+            <p className="text-muted-foreground">Lý do của người duyệt: {k.target_note}</p>
           )}
         </div>
       )}
@@ -152,9 +170,7 @@ function StoreCard({
         s.can_approve &&
         (owner || k.set_by !== me) &&
         k.target_status === "pending" &&
-        !editing && (
-          <Decision kind="target" id={k.id} approveLabel="Duyệt chỉ tiêu" rejectLabel="Từ chối" />
-        )}
+        !editing && <Decision kind="target" id={k.id} approveLabel="Duyệt chỉ tiêu" />}
       {k && s.view !== "leader" && k.target_status === "approved" && <ActualBlock s={s} />}
       {k && s.view === "leader" && k.reached && (
         <p className="text-sm">
@@ -162,6 +178,7 @@ function StoreCard({
           {k.reached.tier ? ` · mốc ${k.reached.tier.percent}%` : ""}.
         </p>
       )}
+      {s.view === "leader" && <YourShare s={s} />}
       {k && s.view !== "leader" && k.actual_revenue !== null && k.target_status === "approved" && (
         <SplitBlock s={s} approver={!!s.can_approve && (owner || k.split_by !== me)} />
       )}
@@ -233,11 +250,13 @@ function TargetForm({
       className="space-y-3 rounded-lg border p-4"
       onSubmit={(e) => {
         e.preventDefault();
+        const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
         w.run({
           store,
           month,
           target: toNumber(target),
           tiers: tiers.map((t) => ({ percent: Number(t.percent), pool: toNumber(t.pool) })),
+          submit: submitter?.value !== "draft",
         });
       }}
     >
@@ -295,7 +314,10 @@ function TargetForm({
       </Button>
       <Err text={w.error} />
       <div className="flex gap-2">
-        <Button type="submit" disabled={w.pending}>
+        <Button type="submit" value="draft" variant="outline" disabled={w.pending}>
+          Lưu nháp
+        </Button>
+        <Button type="submit" value="submit" disabled={w.pending}>
           {owner ? "Lưu chỉ tiêu" : "Gửi duyệt"}
         </Button>
         <Button type="button" variant="ghost" onClick={onDone}>
@@ -310,35 +332,42 @@ function Decision({
   kind,
   id,
   approveLabel,
-  rejectLabel,
 }: {
   kind: "target" | "split";
   id: string;
   approveLabel: string;
-  rejectLabel: string;
 }) {
   const [note, setNote] = useState("");
   const target = useServerFn(decideRevenueTarget);
   const split = useServerFn(decideBonusSplit);
   const action = kind === "target" ? target : split;
-  const w = useWrite((d: { id: string; approve: boolean; note: string }) => action({ data: d }));
+  const w = useWrite((d: { id: string; action: DecisionAction; note: string }) =>
+    action({ data: d }),
+  );
   return (
     <div className="space-y-2 rounded-lg bg-muted p-3">
       <Label htmlFor={`note-${kind}-${id}`}>
-        Ghi chú (bắt buộc khi {rejectLabel.toLowerCase()})
+        Lý do (bắt buộc khi từ chối hoặc yêu cầu chỉnh sửa)
       </Label>
       <Input id={`note-${kind}-${id}`} value={note} onChange={(e) => setNote(e.target.value)} />
       <Err text={w.error} />
-      <div className="flex gap-2">
-        <Button disabled={w.pending} onClick={() => w.run({ id, approve: true, note })}>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={w.pending} onClick={() => w.run({ id, action: "approve", note })}>
           {approveLabel}
         </Button>
         <Button
           variant="outline"
-          disabled={w.pending}
-          onClick={() => w.run({ id, approve: false, note })}
+          disabled={w.pending || !note.trim()}
+          onClick={() => w.run({ id, action: "request_changes", note })}
         >
-          {rejectLabel}
+          Yêu cầu chỉnh sửa
+        </Button>
+        <Button
+          variant="outline"
+          disabled={w.pending || !note.trim()}
+          onClick={() => w.run({ id, action: "reject", note })}
+        >
+          Từ chối
         </Button>
       </div>
     </div>
@@ -350,7 +379,7 @@ function ActualBlock({ s }: { s: StoreMonth }) {
   const [value, setValue] = useState(k.actual_revenue === null ? "" : String(k.actual_revenue));
   const action = useServerFn(setRevenueActual);
   const w = useWrite((d: { id: string; actual: number }) => action({ data: d }));
-  const editable = s.can_split && (k.split_status === "none" || k.split_status === "draft");
+  const editable = s.can_split && splitEditable(k.split_status);
   return (
     <div className="space-y-2 text-sm">
       {k.reached && (
@@ -397,17 +426,20 @@ function ActualBlock({ s }: { s: StoreMonth }) {
 function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
   const k = s.kpi!;
   const pool = k.reached?.pool ?? 0;
-  const editable = s.can_split && (k.split_status === "none" || k.split_status === "draft");
+  const editable = s.can_split && splitEditable(k.split_status);
   const initial = new Map(s.shares.map((x) => [x.employee_id, x]));
   const [rows, setRows] = useState(
-    s.staff.map((e) => ({
-      employee_id: e.employee_id,
-      name: e.full_name,
-      position: e.position,
-      birthday: !!e.birthday,
-      amount: String(initial.get(e.employee_id)?.amount ?? ""),
-      note: initial.get(e.employee_id)?.note ?? "",
-    })),
+    // R4: Quản lý, Operating Partner, Partner (and Owner) are never in the store pool.
+    s.staff
+      .filter((e) => e.eligible !== false)
+      .map((e) => ({
+        employee_id: e.employee_id,
+        name: e.full_name,
+        position: e.position,
+        birthday: !!e.birthday,
+        amount: String(initial.get(e.employee_id)?.amount ?? ""),
+        note: initial.get(e.employee_id)?.note ?? "",
+      })),
   );
   const action = useServerFn(saveBonusSplit);
   const w = useWrite((d: Parameters<typeof action>[0]["data"]) => action({ data: d }));
@@ -416,8 +448,21 @@ function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
     return (
       <div className="space-y-2 text-sm">
         <p className="font-medium">Bảng chia thưởng · {splitStatusLabel[k.split_status]}</p>
+        {k.split_by_name && (
+          <p className="text-xs text-muted-foreground">Người chia: {k.split_by_name}</p>
+        )}
+        {k.split_status !== "submitted" && (
+          <p className="text-xs text-muted-foreground">
+            {decidedLine(
+              k.split_status,
+              k.split_decided_by_name,
+              k.split_decided_role,
+              k.split_decided_at,
+            )}
+          </p>
+        )}
         {k.split_note && (
-          <p className="text-muted-foreground">Ghi chú người duyệt: {k.split_note}</p>
+          <p className="text-muted-foreground">Lý do của người duyệt: {k.split_note}</p>
         )}
         <ul className="space-y-1">
           {s.shares.map((x) => (
@@ -428,7 +473,7 @@ function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
           ))}
         </ul>
         {approver && k.split_status === "submitted" && (
-          <Decision kind="split" id={k.id} approveLabel="Duyệt chia thưởng" rejectLabel="Trả lại" />
+          <Decision kind="split" id={k.id} approveLabel="Duyệt chia thưởng" />
         )}
       </div>
     );
@@ -445,7 +490,21 @@ function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
       <p className="font-medium">
         Chia quỹ thưởng {vnd(pool)} · đã chia {vnd(total)} · còn lại {vnd(pool - total)}
       </p>
-      {k.split_note && <p className="text-muted-foreground">Người duyệt trả lại: {k.split_note}</p>}
+      {(k.split_status === "rejected" || k.split_status === "changes_requested") && (
+        <p className="rounded-md bg-amber-50 p-2 text-amber-900">
+          {splitStatusLabel[k.split_status]} ·{" "}
+          {decidedLine(
+            k.split_status,
+            k.split_decided_by_name,
+            k.split_decided_role,
+            k.split_decided_at,
+          )}
+          {k.split_note ? ` · Lý do: ${k.split_note}` : ""}. Sửa rồi gửi duyệt lại.
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Quản lý, Operating Partner và Partner không nằm trong quỹ thưởng cửa hàng.
+      </p>
       {rows.length === 0 && (
         <p className="text-muted-foreground">Cửa hàng chưa có nhân viên đang làm.</p>
       )}
@@ -491,15 +550,51 @@ function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
   );
 }
 
-/** Nhân viên: only their own approved revenue bonus and birthday bonus, never other people's. */
+/** Trưởng ca: their own approved share only (L2). */
+function YourShare({ s }: { s: StoreMonth }) {
+  const mine = s.shares[0];
+  return (
+    <p className="rounded-lg bg-muted p-3 text-sm">
+      Thưởng doanh thu của bạn:{" "}
+      <strong>{mine ? vnd(mine.amount) : "Chưa có (chờ chia và duyệt cuối tháng)"}</strong>
+      {mine?.note ? ` · ${mine.note}` : ""}
+    </p>
+  );
+}
+
+/**
+ * Nhân viên (N5): the store's approved target, tiers and reached tier, plus their own bonus.
+ * Never other people's shares and never the store's revenue figure.
+ */
 function OwnBonus({ s }: { s: StoreMonth }) {
   const mine = s.shares[0];
   const birthday = s.staff.some((e) => e.birthday);
+  const k = s.kpi;
   return (
-    <article className="space-y-2 rounded-xl border bg-card p-5 text-sm">
-      <h3 className="font-semibold">{s.store_name} · Thưởng của bạn</h3>
+    <article className="space-y-3 rounded-xl border bg-card p-5 text-sm">
+      <h3 className="font-semibold">{s.store_name} · KPI và thưởng của bạn</h3>
+      {k ? (
+        <div className="space-y-2">
+          <p>
+            Chỉ tiêu doanh thu cửa hàng: <strong>{vnd(k.target_revenue)}</strong>
+          </p>
+          <TierTable tiers={k.tiers} target={k.target_revenue} reached={k.reached?.tier ?? null} />
+          <p className="text-muted-foreground">
+            Cách tính: cuối tháng, nếu cửa hàng đạt một mốc, quỹ thưởng của mốc đó được Quản lý chia
+            cho Trưởng ca và Nhân viên theo đóng góp, rồi người có thẩm quyền duyệt.
+          </p>
+          {k.reached && (
+            <p>
+              Cửa hàng đạt <strong>{k.reached.percent_achieved}%</strong> chỉ tiêu
+              {k.reached.tier ? ` · mốc ${k.reached.tier.percent}%` : " · chưa đạt mốc thưởng"}.
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="text-muted-foreground">Chỉ tiêu tháng này chưa được duyệt.</p>
+      )}
       <p>
-        Thưởng doanh thu:{" "}
+        Thưởng doanh thu của bạn:{" "}
         <strong>{mine ? vnd(mine.amount) : "Chưa có (chờ chia và duyệt cuối tháng)"}</strong>
       </p>
       {mine?.note && <p className="text-muted-foreground">Ghi chú: {mine.note}</p>}
@@ -509,6 +604,34 @@ function OwnBonus({ s }: { s: StoreMonth }) {
         </p>
       )}
     </article>
+  );
+}
+
+/** N5: the caller's own approved bonuses month by month. */
+function MyBonusHistory() {
+  const { access } = useAuth();
+  const fetch = useServerFn(getMyBonusHistory);
+  const q = useQuery({
+    queryKey: ["v1-revenue", "my-history", access?.userId],
+    queryFn: () => fetch(),
+    enabled: !!access,
+    retry: false,
+  });
+  if (!q.data?.length) return null;
+  return (
+    <details className="rounded-xl border bg-card p-4 text-sm">
+      <summary className="cursor-pointer font-medium">Lịch sử thưởng của bạn</summary>
+      <ul className="mt-2 space-y-1">
+        {q.data.map((h) => (
+          <li key={`${h.month}-${h.store_name}`} className="flex justify-between gap-4">
+            <span>
+              Tháng {h.month} · {h.store_name}
+            </span>
+            <span>{vnd(h.amount)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

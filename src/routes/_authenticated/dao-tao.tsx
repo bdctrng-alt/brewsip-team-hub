@@ -7,7 +7,8 @@ import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { can } from "@/lib/access";
-import { listTraining, saveMaterial } from "@/lib/operations.functions";
+import { decideMaterial, listTraining, saveMaterial } from "@/lib/operations.functions";
+import { PersonName } from "@/components/PersonName";
 import {
   statuses,
   canApproveMaterial,
@@ -57,7 +58,9 @@ function Training() {
     ...(search.status === "draft" ||
     search.status === "review" ||
     search.status === "published" ||
-    search.status === "archived"
+    search.status === "archived" ||
+    search.status === "rejected" ||
+    search.status === "changes_requested"
       ? { status: search.status }
       : {}),
     ...(z.uuid().safeParse(search.category).success ? { category: search.category! } : {}),
@@ -249,9 +252,25 @@ function Training() {
                     </Button>
                   )}
                 </div>
+                {m.status === "review" && canApproveMaterial(access, m, m.store_id) && (
+                  <ReturnMaterial id={m.id} />
+                )}
                 {m.status === "review" && (
                   <p className="text-xs text-muted-foreground">
                     Đang chờ Owner hoặc người được ủy quyền duyệt. Người soạn không tự duyệt được.
+                  </p>
+                )}
+                {(m.status === "rejected" || m.status === "changes_requested") && (
+                  <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">
+                    {statuses[m.status]}
+                    {m.reviewed_by ? (
+                      <>
+                        {" "}
+                        bởi <PersonName id={m.reviewed_by} />
+                      </>
+                    ) : null}
+                    {m.review_note ? ` · Lý do: ${m.review_note}` : ""}. Người soạn bấm “Chỉnh sửa”,
+                    sửa rồi chọn “Gửi duyệt”.
                   </p>
                 )}
               </article>
@@ -315,5 +334,50 @@ function Training() {
         />
       )}
     </>
+  );
+}
+
+/** N2: return a material to its author with a reason ("Yêu cầu chỉnh sửa") or reject it. */
+function ReturnMaterial({ id }: { id: string }) {
+  const [note, setNote] = useState("");
+  const decide = useServerFn(decideMaterial);
+  const w = useOperationalWrite((d: { action: "reject" | "request_changes" }) =>
+    decide({ data: { id, action: d.action, note } }),
+  );
+  return (
+    <div className="space-y-2 rounded-lg bg-muted p-2">
+      <label className="block text-xs">
+        Lý do trả lại (bắt buộc)
+        <input
+          className="mt-1 w-full rounded-md border bg-background px-2 py-1 text-sm"
+          aria-label="Lý do trả lại tài liệu"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={w.isPending || !note.trim()}
+          onClick={() => w.mutate({ action: "request_changes" })}
+        >
+          Yêu cầu chỉnh sửa
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={w.isPending || !note.trim()}
+          onClick={() => w.mutate({ action: "reject" })}
+        >
+          Từ chối
+        </Button>
+      </div>
+      {w.error && (
+        <p role="alert" className="text-xs text-destructive">
+          {w.error}
+        </p>
+      )}
+    </div>
   );
 }
