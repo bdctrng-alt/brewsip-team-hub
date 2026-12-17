@@ -1,0 +1,49 @@
+import { createServerFn } from "@tanstack/react-start";
+import { attachSession } from "./v1.functions";
+import {
+  dayInput,
+  fixInput,
+  kioskCreateInput,
+  kioskTokenInput,
+  myAttendanceInput,
+  punchInput,
+  scanInput,
+} from "./attendance";
+import { z } from "zod";
+
+const load = () => import("./attendance.server");
+export const scanAttendance = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(scanInput)
+  .handler(async ({ data }) => (await load()).scan(data));
+export const punchAttendance = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(punchInput)
+  .handler(async ({ data }) => (await load()).punch(data));
+export const getAttendanceDay = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(dayInput)
+  .handler(async ({ data }) => (await load()).readDay(data));
+export const fixAttendance = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(fixInput)
+  .handler(async ({ data }) => (await load()).fix(data));
+export const getMyAttendance = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(myAttendanceInput)
+  .handler(async ({ data }) => (await load()).readMine(data));
+export const listKiosks = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .handler(async () => (await load()).listKiosks());
+export const createKiosk = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(kioskCreateInput)
+  .handler(async ({ data }) => (await load()).createKiosk(data));
+export const revokeKiosk = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(z.object({ id: z.uuid() }))
+  .handler(async ({ data }) => (await load()).revokeKiosk(data.id));
+// The counter screen has no login: no session middleware, only the secret link.
+export const getKioskCode = createServerFn({ method: "POST" })
+  .inputValidator(kioskTokenInput)
+  .handler(async ({ data }) => (await load()).kioskCode(data));

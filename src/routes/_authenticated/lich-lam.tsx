@@ -27,6 +27,7 @@ import {
 } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
+import { AttendanceTab } from "@/components/AttendanceAdmin";
 import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
@@ -38,7 +39,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 export const Route = createFileRoute("/_authenticated/lich-lam")({
   validateSearch: z.object({
     week: z.string().default("").catch(""),
-    tab: z.enum(["", "dang-ky", "xep-lich", "lich", "khung-ca"]).default("").catch(""),
+    tab: z.enum(["", "dang-ky", "xep-lich", "lich", "cham-cong", "khung-ca"]).default("").catch(""),
   }),
   head: () => ({
     meta: [
@@ -151,6 +152,7 @@ function SchedulePage() {
                 {d.my_employee_id && <TabsTrigger value="dang-ky">Đăng ký ca</TabsTrigger>}
                 {d.can_manage && <TabsTrigger value="xep-lich">Xếp lịch</TabsTrigger>}
                 <TabsTrigger value="lich">Lịch làm</TabsTrigger>
+                {d.can_manage && <TabsTrigger value="cham-cong">Chấm công</TabsTrigger>}
                 {d.can_manage && <TabsTrigger value="khung-ca">Khung ca</TabsTrigger>}
               </TabsList>
               <TabsContent value="dang-ky">
@@ -173,6 +175,11 @@ function SchedulePage() {
                 />
                 <WeekView d={d} />
               </TabsContent>
+              {d.can_manage && (
+                <TabsContent value="cham-cong">
+                  <AttendanceTab store={store} />
+                </TabsContent>
+              )}
               {d.can_manage && (
                 <TabsContent value="khung-ca">
                   <ShiftTypesTab d={d} store={store} />

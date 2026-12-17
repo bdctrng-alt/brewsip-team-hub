@@ -17,7 +17,7 @@ export const SCHEDULE_LOCKED = "Lịch làm đang khóa: cơ sở dữ liệu ch
 async function caller() {
   const ctx = await v1Caller();
   const c = await ctx.supabase.rpc("brewsip_schedule_contract");
-  if (c.error || c.data !== 16) throw new Error(SCHEDULE_LOCKED);
+  if (c.error || (c.data as number) < 16) throw new Error(SCHEDULE_LOCKED);
   return ctx;
 }
 function fail(error: { message?: string } | null, message: string) {

@@ -9,6 +9,7 @@ import {
   TrendingUp,
   Settings,
   CalendarDays,
+  QrCode,
   type LucideIcon,
 } from "lucide-react";
 
@@ -26,6 +27,12 @@ export const NAV_ITEMS = [
     url: "/lich-lam",
     icon: CalendarDays,
     desc: "Đăng ký ca, xếp lịch và xem lịch làm",
+  },
+  {
+    title: "Chấm công",
+    url: "/cham-cong",
+    icon: QrCode,
+    desc: "Vào ca / Ra ca bằng mã QR ở quầy",
   },
   {
     title: "Checklist ca",
