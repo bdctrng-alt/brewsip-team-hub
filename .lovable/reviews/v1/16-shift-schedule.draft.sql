@@ -13,6 +13,10 @@
 -- * Quản lý trở lên assign people to shifts and press "Công bố lịch". Staff see only a
 --   published schedule (the whole store's, so they know who they work with), in the app only.
 -- * One person cannot be put in two overlapping shifts on the same day.
+-- * Registering = "free during those hours": any shift the registered hours cover counts as
+--   registered (Sáng + Chiều → Full sáng). A shift outside them may still be assigned; it is
+--   marked "extra", the person is told once the week is published, and the manager sees
+--   whether they have seen it (Owner 2026-12-17, also shipped to Staging as 16b).
 -- * Each assignment keeps a copy of the shift's times, so later edits to the shift list never
 --   change a past schedule (needed for check-in, late count and pay in phases 2-4).
 BEGIN;
@@ -77,6 +81,8 @@ CREATE TABLE public.schedule_assignments (
   end_time time NOT NULL CHECK (end_time > start_time),
   assigned_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
   created_at timestamptz NOT NULL DEFAULT now(),
+  extra boolean NOT NULL DEFAULT false,   -- outside the hours the person registered (16b)
+  seen_at timestamptz,                    -- when the person confirmed they saw it (16b)
   UNIQUE (employee_id, work_date, shift_type_id)
 );
 CREATE INDEX schedule_assignments_store_date ON public.schedule_assignments(store_id, work_date);
@@ -127,6 +133,32 @@ LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $$
 BEGIN
   IF _week IS NULL OR extract(isodow FROM _week) <> 1 THEN RAISE EXCEPTION 'Tuần phải bắt đầu từ thứ Hai'; END IF;
 END $$;
+
+-- Do the shifts this person registered that day cover the whole time from _start to _end?
+CREATE FUNCTION private.v1_reg_covers(_emp uuid, _date date, _start time, _end time) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE reach time := _start; r record;
+BEGIN
+  FOR r IN SELECT t.start_time, t.end_time FROM public.shift_registrations g
+           JOIN public.shift_types t ON t.id = g.shift_type_id
+           WHERE g.employee_id = _emp AND g.work_date = _date ORDER BY t.start_time LOOP
+    EXIT WHEN r.start_time > reach;
+    IF r.end_time > reach THEN reach := r.end_time; END IF;
+    IF reach >= _end THEN RETURN true; END IF;
+  END LOOP;
+  RETURN reach >= _end;
+END $$;
+
+-- Recompute "extra" for a week; a newly extra shift needs to be seen again.
+CREATE FUNCTION private.v1_mark_extra(_week_id uuid) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
+  UPDATE public.schedule_assignments a SET
+    extra = x.ex,
+    seen_at = CASE WHEN x.ex AND NOT a.extra THEN NULL ELSE a.seen_at END
+  FROM (SELECT id, NOT private.v1_reg_covers(employee_id, work_date, start_time, end_time) AS ex
+        FROM public.schedule_assignments WHERE week_id = _week_id) x
+  WHERE a.id = x.id AND a.extra IS DISTINCT FROM x.ex
+$$;
 
 -- ───────────── shift list ─────────────
 CREATE FUNCTION public.brewsip_shift_types(_store uuid) RETURNS jsonb
@@ -196,8 +228,9 @@ BEGIN
     'registrations', coalesce((SELECT jsonb_agg(jsonb_build_object('employee_id',r.employee_id,'date',r.work_date,'shift_type_id',r.shift_type_id))
         FROM public.shift_registrations r WHERE r.store_id=_store AND r.work_date BETWEEN _week AND _week+6
           AND (adm OR r.employee_id = me)), '[]'::jsonb),
-    'assignments', CASE WHEN show THEN coalesce((SELECT jsonb_agg(jsonb_build_object('employee_id',a.employee_id,'date',a.work_date,
-        'shift_type_id',a.shift_type_id,'shift_name',a.shift_name,'start',to_char(a.start_time,'HH24:MI'),'end',to_char(a.end_time,'HH24:MI')))
+    'assignments', CASE WHEN show THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id',a.id,'employee_id',a.employee_id,'date',a.work_date,
+        'shift_type_id',a.shift_type_id,'shift_name',a.shift_name,'start',to_char(a.start_time,'HH24:MI'),'end',to_char(a.end_time,'HH24:MI'),
+        'extra',a.extra,'seen',a.seen_at IS NOT NULL))
         FROM public.schedule_assignments a WHERE a.week_id=w.id), '[]'::jsonb) ELSE '[]'::jsonb END
   );
 END $$;
@@ -304,6 +337,7 @@ BEGIN
   IF FOUND THEN
     RAISE EXCEPTION '% bị xếp 2 ca trùng giờ ngày %: % và %', bad.who, to_char(bad.d,'DD/MM'), bad.s1, bad.s2;
   END IF;
+  PERFORM private.v1_mark_extra(wid);
 END $$;
 
 CREATE FUNCTION public.brewsip_schedule_publish(_store uuid, _week date, _publish boolean) RETURNS void
@@ -326,8 +360,9 @@ END $$;
 -- The caller's own published shifts in a date range (all their stores), for the home page.
 CREATE FUNCTION public.brewsip_my_shifts(_from date, _to date) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
-  SELECT coalesce(jsonb_agg(jsonb_build_object('date',a.work_date,'store_id',a.store_id,'store_name',s.store_name,
-    'shift_name',a.shift_name,'start',to_char(a.start_time,'HH24:MI'),'end',to_char(a.end_time,'HH24:MI'))
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id',a.id,'date',a.work_date,'store_id',a.store_id,'store_name',s.store_name,
+    'shift_name',a.shift_name,'start',to_char(a.start_time,'HH24:MI'),'end',to_char(a.end_time,'HH24:MI'),
+    'extra',a.extra,'seen',a.seen_at IS NOT NULL)
     ORDER BY a.work_date, a.start_time), '[]'::jsonb)
   FROM public.schedule_assignments a
   JOIN public.schedule_weeks w ON w.id=a.week_id AND w.status='published'
@@ -336,14 +371,26 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   WHERE private.is_active_user() AND a.work_date BETWEEN _from AND least(_to, _from + 62)
 $$;
 
+-- The person confirms they saw shifts they were assigned outside their registration.
+CREATE FUNCTION public.brewsip_shift_seen(_ids uuid[]) RETURNS int
+LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
+  WITH u AS (
+    UPDATE public.schedule_assignments a SET seen_at = now()
+    FROM public.employees e, public.schedule_weeks w
+    WHERE a.id = ANY(_ids) AND a.extra AND a.seen_at IS NULL AND e.id = a.employee_id AND e.user_id = auth.uid()
+      AND w.id = a.week_id AND w.status = 'published' AND private.is_active_user()
+    RETURNING 1)
+  SELECT count(*)::int FROM u
+$$;
+
 CREATE FUNCTION public.brewsip_schedule_contract() RETURNS int LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT 16 $$;
 
 REVOKE ALL ON FUNCTION private.v1_sched_admin(uuid), private.v1_my_employee(uuid), private.v1_reg_deadline(date),
-  private.v1_check_week(date) FROM PUBLIC, anon, authenticated, service_role;
+  private.v1_check_week(date), private.v1_reg_covers(uuid,date,time,time), private.v1_mark_extra(uuid) FROM PUBLIC, anon, authenticated, service_role;
 DO $$ DECLARE f text; BEGIN
   FOREACH f IN ARRAY ARRAY['brewsip_shift_types(uuid)','brewsip_shift_type_save(uuid,uuid,text,time,time,int,boolean)',
     'brewsip_schedule_week(uuid,date)','brewsip_registration_save(uuid,date,uuid,jsonb)','brewsip_schedule_save(uuid,date,jsonb)',
-    'brewsip_schedule_publish(uuid,date,boolean)','brewsip_my_shifts(date,date)','brewsip_schedule_contract()'] LOOP
+    'brewsip_schedule_publish(uuid,date,boolean)','brewsip_my_shifts(date,date)','brewsip_shift_seen(uuid[])','brewsip_schedule_contract()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC, anon, service_role', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION public.%s TO authenticated', f);
   END LOOP;
