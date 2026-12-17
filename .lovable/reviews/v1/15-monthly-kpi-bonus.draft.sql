@@ -164,4 +164,58 @@ END $$;
 CREATE TRIGGER trg_bonus_lines_lock BEFORE INSERT OR UPDATE OR DELETE ON public.monthly_bonus_lines
   FOR EACH ROW EXECUTE FUNCTION private.v1_bonus_lock_guard();
 
+-- Guards for the new checklist/run columns. Staff keep ticking items as today (existing RLS),
+-- but only a Trưởng ca or above may assign, verify or mark a result, record who worked the
+-- shift or enter shift revenue; the verifier is always the caller, and nobody verifies a task
+-- they are responsible for themselves (the Owner excepted).
+CREATE FUNCTION private.v1_checklist_kpi_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.assigned_to IS NULL AND NEW.result IS NULL AND NEW.verified_by IS NULL THEN RETURN NEW; END IF;
+  ELSIF NEW.assigned_to IS NOT DISTINCT FROM OLD.assigned_to AND NEW.result IS NOT DISTINCT FROM OLD.result
+     AND NEW.result_reason IS NOT DISTINCT FROM OLD.result_reason
+     AND NEW.verified_by IS NOT DISTINCT FROM OLD.verified_by AND NEW.verified_at IS NOT DISTINCT FROM OLD.verified_at THEN
+    RETURN NEW;
+  END IF;
+  IF NOT private.has_store_role(NEW.store_id, ARRAY['manager','shift_leader']::public.app_role[]) THEN
+    RAISE EXCEPTION 'Chỉ Trưởng ca trở lên được giao việc và xác nhận kết quả' USING ERRCODE='42501';
+  END IF;
+  IF NEW.assigned_to IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.employees e WHERE e.id=NEW.assigned_to AND e.store_id=NEW.store_id) THEN
+    RAISE EXCEPTION 'Người được giao phải thuộc cửa hàng này';
+  END IF;
+  IF NEW.result = 'exempt' AND length(btrim(coalesce(NEW.result_reason,''))) = 0 THEN
+    RAISE EXCEPTION 'Cần lý do miễn thực hiện';
+  END IF;
+  IF NEW.result IS NULL THEN
+    NEW.verified_by := NULL; NEW.verified_at := NULL;
+  ELSE
+    NEW.verified_by := auth.uid(); NEW.verified_at := now();
+    IF NOT private.is_owner() AND EXISTS (SELECT 1 FROM public.employees e WHERE e.id=NEW.assigned_to AND e.user_id=auth.uid()) THEN
+      RAISE EXCEPTION 'Không tự xác nhận việc của chính mình' USING ERRCODE='42501';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_checklist_kpi_guard BEFORE INSERT OR UPDATE ON public.checklist_item_responses
+  FOR EACH ROW EXECUTE FUNCTION private.v1_checklist_kpi_guard();
+
+CREATE FUNCTION private.v1_run_kpi_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  IF (TG_OP = 'INSERT' AND cardinality(NEW.staff_ids) = 0 AND NEW.shift_revenue IS NULL)
+     OR (TG_OP = 'UPDATE' AND NEW.staff_ids IS NOT DISTINCT FROM OLD.staff_ids AND NEW.shift_revenue IS NOT DISTINCT FROM OLD.shift_revenue) THEN
+    RETURN NEW;
+  END IF;
+  IF NOT private.has_store_role(NEW.store_id, ARRAY['manager','shift_leader']::public.app_role[]) THEN
+    RAISE EXCEPTION 'Chỉ Trưởng ca trở lên được ghi người làm ca và doanh thu ca' USING ERRCODE='42501';
+  END IF;
+  IF EXISTS (SELECT 1 FROM unnest(NEW.staff_ids) x WHERE NOT EXISTS (
+       SELECT 1 FROM public.employees e WHERE e.id=x AND e.store_id=NEW.store_id)) THEN
+    RAISE EXCEPTION 'Người làm ca phải thuộc cửa hàng này';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_run_kpi_guard BEFORE INSERT OR UPDATE ON public.checklist_shift_runs
+  FOR EACH ROW EXECUTE FUNCTION private.v1_run_kpi_guard();
+REVOKE ALL ON FUNCTION private.v1_checklist_kpi_guard(), private.v1_run_kpi_guard(), private.v1_bonus_lock_guard() FROM PUBLIC, anon;
+
 COMMIT;
