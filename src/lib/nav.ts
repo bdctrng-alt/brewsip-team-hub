@@ -5,7 +5,6 @@ import {
   ClipboardCheck,
   TriangleAlert,
   Trophy,
-  Calculator,
   History,
   TrendingUp,
   Settings,
@@ -38,12 +37,6 @@ export const NAV_ITEMS = [
     url: "/kpi-thuong",
     icon: Trophy,
     desc: "Chỉ số KPI và thưởng hàng tháng",
-  },
-  {
-    title: "Bảng thưởng tháng",
-    url: "/bang-thuong",
-    icon: Calculator,
-    desc: "KPI, hệ số và tiền thưởng từng người",
   },
   {
     title: "Lịch sử đánh giá",

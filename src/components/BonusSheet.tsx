@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
+import { useStore as useStoreCtx } from "./StoreContext";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -19,6 +20,7 @@ import {
 import {
   decideBonusSheet,
   getBonusMonth,
+  getBonusSettings,
   reopenBonusSheet,
   saveBonusSettings,
   saveBonusSheet,
@@ -26,6 +28,7 @@ import {
   setProbation,
 } from "@/lib/bonus-sheet.functions";
 import {
+  kindLabel as kindLabels,
   kindLabel,
   resultLabel,
   sheetStatusLabel,
@@ -837,5 +840,75 @@ export function useBonusPeople(data: StoreBonus[] | undefined) {
         ).map((p) => ({ id: p.employee_id, name: p.full_name, kind: p.kind as Kind })),
       ),
     [data],
+  );
+}
+
+/** Tab "Bảng thưởng tháng" of the KPI & Thưởng page. */
+export function BonusTab({
+  month,
+  employee,
+  kind,
+  onFilter,
+}: {
+  month: string;
+  employee: string;
+  kind: string;
+  onFilter: (f: Partial<BonusFilters>) => void;
+}) {
+  const { access } = useAuth();
+  const { store } = useStoreCtx();
+  const fetch = useServerFn(getBonusMonth);
+  const q = useQuery({
+    queryKey: ["v1-bonus", access?.userId, store, month],
+    queryFn: () => fetch({ data: { month, ...(store !== "all" ? { store } : {}) } }),
+    enabled: !!access && !!store,
+    retry: false,
+  });
+  const fetchSettings = useServerFn(getBonusSettings);
+  const cfg = useQuery({
+    queryKey: ["v1-bonus", "settings", access?.userId],
+    queryFn: () => fetchSettings(),
+    enabled: !!access?.owner,
+    retry: false,
+  });
+  const people = useBonusPeople(q.data);
+  const full = q.data?.some((x) => x.view === "full");
+  return (
+    <>
+      {full && (
+        <div className="mb-4 grid gap-3 sm:grid-cols-2">
+          <select
+            aria-label="Nhân viên"
+            className={select}
+            value={employee}
+            onChange={(e) => onFilter({ employee: e.target.value })}
+          >
+            <option value="">Tất cả nhân viên</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Loại nhân viên"
+            className={select}
+            value={kind}
+            onChange={(e) => onFilter({ kind: e.target.value })}
+          >
+            <option value="">Mọi loại nhân viên</option>
+            {Object.entries(kindLabels).map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {access?.owner && cfg.data && (
+        <BonusSettingsCard key={JSON.stringify(cfg.data)} settings={cfg.data} />
+      )}
+      <BonusSheetView month={month} store={store} filters={{ employee, kind }} />
+    </>
   );
 }

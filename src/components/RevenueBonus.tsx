@@ -186,8 +186,8 @@ function StoreCard({
       )}
       {k && s.view !== "leader" && k.split_status === "none" && (
         <p className="text-sm text-muted-foreground">
-          Tiền thưởng từng người được tính tự động ở trang{" "}
-          <a className="underline" href="/bang-thuong">
+          Tiền thưởng từng người được tính tự động ở tab{" "}
+          <a className="underline" href="/kpi-thuong?tab=bang-thuong">
             Bảng thưởng tháng
           </a>
           .
