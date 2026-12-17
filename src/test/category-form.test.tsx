@@ -22,17 +22,17 @@ function open(category: Parameters<typeof CategoryForm>[0]["category"]) {
   );
 }
 describe("training category form", () => {
-  it("hides 'Lưu trữ danh mục' when adding a category", () => {
+  it("hides 'Ngừng dùng danh mục này' when adding a category", () => {
     open(null);
-    expect(screen.queryByLabelText("Lưu trữ danh mục")).toBeNull();
+    expect(screen.queryByLabelText("Ngừng dùng danh mục này")).toBeNull();
   });
-  it("keeps 'Lưu trữ danh mục' when editing a category", () => {
+  it("keeps 'Ngừng dùng danh mục này' when editing a category", () => {
     open({
       id: "3f1f1c2e-6f55-4a57-9a3e-0c1c1d2e3f40",
       store_id: store,
       name: "Pha chế",
       is_archived: false,
     });
-    expect(screen.getByLabelText("Lưu trữ danh mục")).toBeTruthy();
+    expect(screen.getByLabelText("Ngừng dùng danh mục này")).toBeTruthy();
   });
 });

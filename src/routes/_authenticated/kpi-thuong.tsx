@@ -10,7 +10,7 @@ import { RevenueBonus } from "@/components/RevenueBonus";
 import { useAuth } from "@/components/AuthProvider";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Ratio, MetricCards, EmployeeSelect } from "@/components/PerformanceUI";
+import { Ratio, MetricCards, EmployeeSelect, violationText } from "@/components/PerformanceUI";
 import { BonusTab } from "@/components/BonusSheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -66,10 +66,7 @@ function Performance() {
   });
   return (
     <>
-      <PageHeader
-        title="KPI & Thưởng"
-        desc="Chỉ tiêu doanh thu, bảng thưởng tháng tự động và số liệu checklist, đào tạo, vi phạm"
-      />
+      <PageHeader title="KPI & Thưởng" desc="Mục tiêu doanh thu và tiền thưởng hằng tháng" />
       <Tabs
         value={s.tab}
         onValueChange={(v) => navigate({ search: (p) => ({ ...p, tab: v as typeof s.tab }) })}
@@ -81,7 +78,7 @@ function Performance() {
         <TabsContent value="bang-thuong">
           <div className="mb-4 max-w-xs">
             <Input
-              aria-label="Tháng bảng thưởng"
+              aria-label="Chọn tháng"
               type="month"
               value={month}
               onChange={(e) =>
@@ -105,9 +102,9 @@ function Performance() {
           />
         </TabsContent>
         <TabsContent value="muc-tieu">
-          <div className="mb-5 grid gap-3 sm:grid-cols-4">
+          <div className="mb-4 max-w-xs">
             <Input
-              aria-label="Tháng KPI"
+              aria-label="Tháng"
               type="month"
               value={month}
               onChange={(e) =>
@@ -116,8 +113,15 @@ function Performance() {
                 })
               }
             />
+          </div>
+          <RevenueBonus month={month} store={store} />
+          <h2 className="mb-1 text-lg font-semibold">Việc đã làm của từng người</h2>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Chỉ để tham khảo. Điểm KPI và tiền thưởng chính thức xem ở tab “Bảng thưởng tháng”.
+          </p>
+          <div className="mb-5 grid gap-3 sm:grid-cols-3">
             <Input
-              aria-label="KPI từ ngày"
+              aria-label="Từ ngày"
               type="date"
               value={s.from || range.from}
               onChange={(e) =>
@@ -125,31 +129,18 @@ function Performance() {
               }
             />
             <Input
-              aria-label="KPI đến ngày"
+              aria-label="Đến ngày"
               type="date"
               value={s.to || range.to}
               onChange={(e) => navigate({ search: (p) => ({ ...p, to: e.target.value, page: 1 }) })}
             />
             <EmployeeSelect
-              label="Nhân viên KPI"
+              label="Chọn nhân viên"
               value={s.employee}
               onChange={(v) => navigate({ search: (p) => ({ ...p, employee: v, page: 1 }) })}
             />
           </div>
-          <RevenueBonus month={month} store={store} />
-          <h2 className="mb-3 text-lg font-semibold">Số liệu vận hành</h2>
-          <div className="mb-5 rounded-xl border bg-muted p-4 text-sm">
-            <p>
-              Số liệu vận hành chỉ để tham khảo khi chia thưởng. Vi phạm pending và rejected không
-              tính điểm trừ.
-            </p>
-            <p className="mt-2 text-muted-foreground">
-              Checklist được giao từng người, điểm KPI, hệ số và tiền thưởng xem ở tab Bảng thưởng
-              tháng. Đào tạo hiện hành tính phiên bản đang phân công. Lịch sử học trong kỳ đếm phiên
-              bản đã xác nhận, kể cả tài liệu đã lưu trữ.
-            </p>
-          </div>
-          {query.isPending && <p role="status">Đang tải KPI…</p>}
+          {query.isPending && <p role="status">Đang tải…</p>}
           {query.error && (
             <div role="alert">
               {query.error.message}
@@ -165,16 +156,13 @@ function Performance() {
                   {access?.stores.find((t) => t.id === v.store_id)?.store_name ?? v.store_id}
                 </h2>
                 <p className="mt-2 text-sm">
-                  Phiên checklist: <Ratio done={v.completed_runs} total={v.runs} />
+                  Checklist ca đã xong: <Ratio done={v.completed_runs} total={v.runs} />
                 </p>
                 <p className="text-sm">
-                  Đào tạo hiện hành:{" "}
+                  Bài đào tạo đã học xong:{" "}
                   <Ratio done={v.training_completed} total={v.training_assigned} />
-                  <span> · {v.training_historical_completed} phiên bản học trong kỳ</span>
                 </p>
-                <p className="text-sm">
-                  Vi phạm: {v.pending} chờ · {v.approved} đã duyệt · {v.points} điểm
-                </p>
+                <p className="text-sm">Vi phạm: {violationText(v.approved, v.points, v.pending)}</p>
               </article>
             ))}
           </section>
@@ -194,7 +182,7 @@ function Performance() {
             ))}
             {query.data && !query.data.rows.length && (
               <p className="rounded-xl border p-8 text-center text-muted-foreground">
-                Chưa có nhân viên trong phạm vi được phép xem.
+                Chưa có nhân viên nào.
               </p>
             )}
           </section>

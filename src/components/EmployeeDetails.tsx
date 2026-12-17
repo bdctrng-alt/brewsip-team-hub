@@ -59,7 +59,7 @@ export function EmployeeDetails({
           </dd>
         </dl>
         {employee.id && <SalarySection employeeId={employee.id} />}
-        <h2 className="font-semibold">Lịch sử trạng thái</h2>
+        <h2 className="font-semibold">Các lần đổi trạng thái</h2>
         {history.isPending ? (
           <p role="status">Đang tải lịch sử…</p>
         ) : history.error ? (
@@ -80,13 +80,17 @@ export function EmployeeDetails({
               <li key={h.id} className="rounded-lg bg-muted p-3">
                 <time>{new Date(h.created_at).toLocaleString("vi-VN")}</time>
                 <p>
-                  {h.action} · {h.old_status || "—"} → {h.new_status || "—"}
+                  {!h.old_status
+                    ? `Tạo hồ sơ (${statusText(h.new_status)})`
+                    : h.old_status === h.new_status
+                      ? "Cập nhật hồ sơ"
+                      : `${statusText(h.old_status)} → ${statusText(h.new_status)}`}
                 </p>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">Chưa có lịch sử được phép xem.</p>
+          <p className="text-sm text-muted-foreground">Chưa có thay đổi nào.</p>
         )}
       </DialogContent>
     </Dialog>
@@ -272,4 +276,14 @@ function SalaryForm({
       </div>
     </form>
   );
+}
+
+function statusText(s: string | null | undefined) {
+  return s === "active"
+    ? "Đang làm"
+    : s === "inactive"
+      ? "Tạm ngừng"
+      : s === "resigned"
+        ? "Đã nghỉ việc"
+        : (s ?? "—");
 }

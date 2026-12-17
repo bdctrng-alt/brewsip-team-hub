@@ -154,8 +154,8 @@ function StoreSheet({
         <h2 className="text-lg font-semibold">{s.store_name}</h2>
         {!mine ? (
           <p className="mt-2 text-sm text-muted-foreground">
-            Bảng thưởng tháng {month} chưa được duyệt. Khi Owner duyệt, kết quả của bạn sẽ hiện ở
-            đây.
+            Bảng thưởng tháng {month.split("-").reverse().join("/")} chưa được duyệt. Duyệt xong,
+            tiền thưởng của bạn sẽ hiện ở đây.
           </p>
         ) : (
           <>
@@ -192,7 +192,7 @@ function StoreSheet({
           <h2 className="text-lg font-semibold">{s.store_name}</h2>
           <p className="text-sm text-muted-foreground">
             Trạng thái:{" "}
-            <b>{saved ? sheetStatusLabel[saved.status] : "Chưa lập (đang tính trực tiếp)"}</b>
+            <b>{saved ? sheetStatusLabel[saved.status] : "Chưa lưu (số liệu đang tạm tính)"}</b>
             {saved?.prepared_by_name && ` · Lập bởi ${saved.prepared_by_name}`}
             {saved?.decided_at &&
               ` · ${saved.status === "approved" ? "Duyệt" : "Trả lại"} bởi ${saved.decided_by_name ?? "—"}${
@@ -245,16 +245,16 @@ function StoreSheet({
         <div className="mb-3 grid gap-2 text-sm sm:grid-cols-4">
           <Fact label="Tổng giờ cả cửa hàng" value={`${hrs(totals.hours)} giờ`} />
           <Fact
-            label="Quỹ hiệu suất"
+            label="Quỹ thưởng hiệu suất"
             value={`${vnd(totals.perf)} / ${vnd(settings.performance_fund)}`}
           />
           <Fact
-            label={`Quỹ doanh thu (${revenueReached ? "đạt KPI" : "chưa đạt KPI"})`}
+            label={`Quỹ thưởng doanh thu (${revenueReached ? "đạt mục tiêu" : "chưa đạt mục tiêu"})`}
             value={`${vnd(totals.rev)} / ${vnd(revenueReached ? settings.revenue_fund : 0)}`}
             hint={`Doanh thu thực tế: ${vnd(revenueActual ?? null)}`}
           />
           <Fact
-            label="Quỹ chuyên cần"
+            label="Quỹ thưởng chuyên cần"
             value={`${vnd(totals.att)} / ${vnd(settings.attendance_fund)}`}
           />
         </div>
@@ -273,15 +273,15 @@ function StoreSheet({
               <TableHead className="text-right">Checklist giao</TableHead>
               <TableHead className="text-right">Hoàn thành</TableHead>
               <TableHead className="text-right">Điểm checklist</TableHead>
-              <TableHead className="text-right">Số lần VP</TableHead>
+              <TableHead className="text-right">Số lần vi phạm</TableHead>
               <TableHead className="text-right">Điểm trừ VP</TableHead>
               <TableHead className="text-right">Tổng điểm (KPI)</TableHead>
               <TableHead className="text-right">Hệ số</TableHead>
               <TableHead>Chuyên cần</TableHead>
               <TableHead className="text-right">Thưởng hiệu suất</TableHead>
-              <TableHead className="text-right">Thưởng DT tháng</TableHead>
-              <TableHead className="text-right">Thưởng DT ca</TableHead>
-              <TableHead className="text-right">Chuyên cần + SN</TableHead>
+              <TableHead className="text-right">Thưởng doanh thu tháng</TableHead>
+              <TableHead className="text-right">Thưởng doanh thu ca</TableHead>
+              <TableHead className="text-right">Chuyên cần + sinh nhật</TableHead>
               <TableHead className="text-right">Tổng thưởng</TableHead>
             </TableRow>
           </TableHeader>
@@ -364,7 +364,7 @@ function StoreSheet({
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
         Bấm vào tên nhân viên để xem chi tiết checklist, vi phạm và cách tính từng khoản thưởng.
-        Quản lý, Partner, Operating Partner không nằm trong quỹ thưởng cửa hàng.
+        Quản lý, Partner, Operating Partner không được chia các quỹ thưởng này.
       </p>
       {open && settings && (
         <PersonDetail p={open} settings={settings} onClose={() => setOpen(null)} />
@@ -432,7 +432,7 @@ function PersonDetail({
             Điểm checklist ={" "}
             {p.checklist_score === null
               ? "chưa có việc được giao (tính là 100)"
-              : `${p.weight_done} / ${p.weight_assigned} trọng số × 100 = ${pct(p.checklist_score)}`}
+              : `${p.weight_done} / ${p.weight_assigned} điểm việc × 100 = ${pct(p.checklist_score)}`}
           </li>
           <li>Tổng điểm vi phạm (đã duyệt) = {p.violation_points}</li>
           <li>
@@ -460,7 +460,7 @@ function PersonDetail({
             Doanh thu tháng:{" "}
             {p.revenue_bonus > 0
               ? share(settings.revenue_fund, p.coef, p.revenue_bonus, true, null)
-              : "0 đ (cửa hàng chưa đạt KPI doanh thu hoặc không đủ điều kiện)"}
+              : "0 đ (cửa hàng chưa đạt mục tiêu doanh thu hoặc người này chưa đủ điều kiện)"}
           </li>
           <li>
             Chuyên cần:{" "}
@@ -499,8 +499,7 @@ function PersonDetail({
           <ul className="max-h-60 overflow-y-auto text-sm">
             {p.tasks.map((t, i) => (
               <li key={i}>
-                {t.date} · {t.shift} · {t.label} · trọng số {t.weight} ·{" "}
-                <b>{resultLabel[t.result]}</b>
+                {t.date} · {t.shift} · {t.label} · {t.weight} điểm · <b>{resultLabel[t.result]}</b>
                 {t.reason ? ` (${t.reason})` : ""}
                 {t.verified ? " · đã xác nhận" : ""}
               </li>
@@ -658,7 +657,7 @@ function DecideDialog({ id, onClose }: { id: string; onClose: () => void }) {
       <DialogContent>
         <DialogTitle>Duyệt bảng thưởng</DialogTitle>
         <DialogDescription>
-          Duyệt = chốt bảng thưởng; sau đó không ai sửa được, chỉ Owner mở lại kèm lý do.
+          Duyệt xong là chốt, không ai sửa được nữa. Chỉ Owner mở lại được (phải ghi lý do).
         </DialogDescription>
         <Label htmlFor="bonus-note">Ghi chú (bắt buộc khi trả lại)</Label>
         <Textarea id="bonus-note" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -669,7 +668,7 @@ function DecideDialog({ id, onClose }: { id: string; onClose: () => void }) {
             disabled={w.pending}
             onClick={() => w.run({ data: { id, action: "request_changes", note } })}
           >
-            Yêu cầu chỉnh sửa
+            Trả lại để sửa
           </Button>
           <Button
             disabled={w.pending}
@@ -690,7 +689,7 @@ function ReopenDialog({ id, onClose }: { id: string; onClose: () => void }) {
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogTitle>Mở lại bảng thưởng đã chốt</DialogTitle>
-        <DialogDescription>Lý do được lưu vào lịch sử.</DialogDescription>
+        <DialogDescription>Lý do sẽ được lưu lại.</DialogDescription>
         <Label htmlFor="reopen-reason">Lý do</Label>
         <Textarea id="reopen-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
         <Err text={w.error} />
@@ -724,7 +723,7 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
   const w = useWrite(useServerFn(saveBonusSettings), () => setDone(true));
   const money: [keyof typeof f, string][] = [
     ["performance_fund", "Quỹ thưởng hiệu suất / cửa hàng / tháng"],
-    ["revenue_fund", "Quỹ thưởng doanh thu tháng (khi đạt KPI)"],
+    ["revenue_fund", "Quỹ thưởng doanh thu tháng (khi đạt mục tiêu)"],
     ["revenue_target", "Doanh thu mục tiêu tháng (mặc định)"],
     ["attendance_fund", "Quỹ thưởng chuyên cần / cửa hàng / tháng"],
     ["shift_bonus", "Thưởng mỗi người khi ca đạt doanh thu"],

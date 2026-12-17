@@ -17,7 +17,7 @@ import { can } from "./access";
 export type NavItem = { title: string; url: string; icon: LucideIcon; desc: string };
 
 export const NAV_ITEMS = [
-  { title: "Tổng quan", url: "/", icon: LayoutDashboard, desc: "Tình hình nhân sự toàn chuỗi" },
+  { title: "Tổng quan", url: "/", icon: LayoutDashboard, desc: "Tình hình chung của cửa hàng" },
   { title: "Nhân sự", url: "/nhan-su", icon: Users, desc: "Hồ sơ nhân viên theo cửa hàng" },
   { title: "Đào tạo", url: "/dao-tao", icon: BookOpen, desc: "Thư viện và tiến độ đào tạo" },
   {
