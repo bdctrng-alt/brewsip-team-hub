@@ -9,7 +9,7 @@ import {
   uploadViolationEvidence,
   getPerformanceEmployees,
 } from "@/lib/performance.functions";
-import { percentage, type Metric } from "@/lib/performance";
+import { percentage, employeeScore, SCORE_RULES, type Metric } from "@/lib/performance";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 export function usePerformanceWrite<T, R>(action: (d: T) => Promise<R>, onSaved?: (r: R) => void) {
@@ -53,6 +53,39 @@ export function Ratio({ done, total }: { done: number; total: number }) {
     <span>
       {done}/{total} · {p === null ? "Chưa có dữ liệu" : `${p}%`}
     </span>
+  );
+}
+export function ScoreBadge({ m }: { m: Metric }) {
+  const s = employeeScore(m);
+  const tone =
+    s.total >= s.base
+      ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+      : s.total >= 70
+        ? "border-amber-300 bg-amber-50 text-amber-800"
+        : "border-red-300 bg-red-50 text-red-800";
+  return (
+    <div
+      className={`mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border p-3 text-sm ${tone}`}
+      aria-label={`Tổng điểm của ${m.full_name}: ${s.total}`}
+    >
+      <p>
+        <span className="font-medium">Tổng điểm: </span>
+        <span className="text-2xl font-bold tabular-nums">{s.total}</span>
+      </p>
+      <p className="tabular-nums">
+        {s.base} gốc · +{s.checklist} checklist · −{s.violations} vi phạm
+      </p>
+    </div>
+  );
+}
+export function ScoreRuleNote() {
+  return (
+    <p className="mt-2">
+      Tổng điểm: mỗi kỳ bắt đầu {SCORE_RULES.base} điểm, trừ điểm vi phạm đã duyệt, cộng{" "}
+      {SCORE_RULES.perChecklistItem} điểm cho mỗi việc checklist tự tích hoàn thành (tối đa +
+      {SCORE_RULES.checklistBonusCap}), thấp nhất {SCORE_RULES.min}. Chỉ để xem, chưa ảnh hưởng tiền
+      thưởng.
+    </p>
   );
 }
 export function MetricCards({

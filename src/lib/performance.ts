@@ -154,6 +154,31 @@ export function officialPoints(
     0,
   );
 }
+/**
+ * Điểm nhân viên trong kỳ (Trung, 2026-12-17): bắt đầu 100, trừ điểm vi phạm đã duyệt,
+ * cộng điểm cho mỗi việc checklist người đó tích hoàn thành. Chỉ để xem, không ảnh hưởng thưởng.
+ */
+export const SCORE_RULES = {
+  base: 100,
+  perChecklistItem: 1,
+  checklistBonusCap: 50,
+  min: 0,
+} as const;
+export function employeeScore(
+  m: Pick<Metric, "points" | "checklist_completed_contributions">,
+  rules: {
+    base: number;
+    perChecklistItem: number;
+    checklistBonusCap: number | null;
+    min: number;
+  } = SCORE_RULES,
+) {
+  const raw = Math.max(0, m.checklist_completed_contributions) * rules.perChecklistItem;
+  const checklist = rules.checklistBonusCap === null ? raw : Math.min(raw, rules.checklistBonusCap);
+  const violations = Math.max(0, m.points);
+  const total = Math.max(rules.min, rules.base + checklist - violations);
+  return { base: rules.base, checklist, violations, total };
+}
 export function monthRange(month: string) {
   const d = new Date(`${month}-01T00:00:00Z`);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !Number.isFinite(d.getTime()))

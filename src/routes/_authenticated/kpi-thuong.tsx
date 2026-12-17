@@ -10,7 +10,13 @@ import { RevenueBonus } from "@/components/RevenueBonus";
 import { useAuth } from "@/components/AuthProvider";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Ratio, MetricCards, EmployeeSelect } from "@/components/PerformanceUI";
+import {
+  Ratio,
+  MetricCards,
+  EmployeeSelect,
+  ScoreBadge,
+  ScoreRuleNote,
+} from "@/components/PerformanceUI";
 
 export const Route = createFileRoute("/_authenticated/kpi-thuong")({
   validateSearch: z.object({
@@ -101,6 +107,7 @@ function Performance() {
           Số liệu vận hành chỉ để tham khảo khi chia thưởng. Vi phạm pending và rejected không tính
           điểm trừ.
         </p>
+        <ScoreRuleNote />
         <p className="mt-2 text-muted-foreground">
           Checklist là phiên chung, chưa có phân công cá nhân: số được giao và tỷ lệ hoàn thành cá
           nhân chưa xác định. Chỉ hiển thị đóng góp hạng mục; tỷ lệ phiên là chỉ số cửa hàng. Đào
@@ -140,6 +147,7 @@ function Performance() {
         {query.data?.rows.map((m) => (
           <article key={m.employee_id} className="rounded-xl border bg-card p-4">
             <h2 className="mb-3 font-semibold">{m.full_name}</h2>
+            <ScoreBadge m={m} />
             <MetricCards
               m={m}
               violations={{
