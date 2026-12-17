@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useStore } from "./StoreContext";
 import { useAuth } from "./AuthProvider";
 import { useState } from "react";
@@ -54,7 +55,22 @@ export function Ratio({ done, total }: { done: number; total: number }) {
     </span>
   );
 }
-export function MetricCards({ m }: { m: Metric }) {
+export function MetricCards({
+  m,
+  violations,
+}: {
+  m: Metric;
+  /** When set, the "Vi phạm" tile opens the Vi phạm page filtered to this person and period. */
+  violations?: { employee: string; from: string; to: string };
+}) {
+  const tile = (
+    <>
+      <p className="font-medium">Vi phạm</p>
+      <p>
+        {m.pending} chờ · {m.approved} đã duyệt · {m.points} điểm
+      </p>
+    </>
+  );
   return (
     <div className="grid gap-3 sm:grid-cols-3 text-sm">
       <div className="rounded-lg bg-muted p-3">
@@ -66,12 +82,19 @@ export function MetricCards({ m }: { m: Metric }) {
         <Ratio done={m.training_completed} total={m.training_assigned} />
         <p>{m.training_historical_completed} phiên bản đã học trong kỳ (lịch sử)</p>
       </div>
-      <div className="rounded-lg bg-muted p-3">
-        <p className="font-medium">Vi phạm</p>
-        <p>
-          {m.pending} chờ · {m.approved} đã duyệt · {m.points} điểm
-        </p>
-      </div>
+      {violations ? (
+        <Link
+          to="/vi-pham"
+          search={{ tab: "records", status: "", page: 1, ...violations }}
+          className="block rounded-lg bg-muted p-3 transition-colors hover:bg-accent focus-visible:outline-2"
+          aria-label={`Xem biên bản vi phạm của ${m.full_name} trong kỳ`}
+        >
+          {tile}
+          <p className="mt-1 text-xs text-primary underline">Xem biên bản →</p>
+        </Link>
+      ) : (
+        <div className="rounded-lg bg-muted p-3">{tile}</div>
+      )}
     </div>
   );
 }
