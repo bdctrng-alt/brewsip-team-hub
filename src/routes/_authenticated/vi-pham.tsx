@@ -281,6 +281,11 @@ function Violations() {
               own={ownIds.includes(
                 query.data?.records.find((r) => r.id === detail)?.employee_id ?? "",
               )}
+              name={
+                employees.find(
+                  (e) => e.id === query.data?.records.find((r) => r.id === detail)?.employee_id,
+                )?.full_name
+              }
               onClose={() => setDetail("")}
             />
           )}

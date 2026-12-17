@@ -140,7 +140,14 @@ function Performance() {
         {query.data?.rows.map((m) => (
           <article key={m.employee_id} className="rounded-xl border bg-card p-4">
             <h2 className="mb-3 font-semibold">{m.full_name}</h2>
-            <MetricCards m={m} />
+            <MetricCards
+              m={m}
+              violations={{
+                employee: m.employee_id,
+                from: s.from || range.from,
+                to: s.to || range.to,
+              }}
+            />
             <p className="mt-2 text-xs text-muted-foreground">
               Checklist cá nhân được giao: chưa có mô hình phân công. Không suy đoán từ người tạo
               ca.

@@ -69,6 +69,15 @@ export type Violation = {
   rule_snapshot: { violation_name: string; severity: string; point_deduction: number };
   employee_name?: string;
 };
+/** Non-pay profile fields of the person a violation report is about. */
+export type ViolatorProfile = {
+  id: string;
+  employee_code: string | null;
+  full_name: string;
+  position: string | null;
+  store_id: string;
+  status: string | null;
+};
 export type Event = {
   id: string;
   event_type: string;

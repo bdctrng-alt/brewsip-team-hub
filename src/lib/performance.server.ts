@@ -6,6 +6,7 @@ import {
   type Violation,
   type Event,
   type Evidence,
+  type ViolatorProfile,
   type MetricResult,
   type Review,
   type ruleInput,
@@ -146,10 +147,18 @@ export async function readViolation(id: string) {
     r.error || h.error || e.error,
     "Không có quyền xem biên bản này hoặc biên bản không tồn tại.",
   );
+  // Who the report is about. Caller RLS decides; only non-pay profile columns are read,
+  // and a hidden profile simply leaves the block to the name from the list.
+  const p = await supabase
+    .from("employees")
+    .select("id,employee_code,full_name,position,store_id,status")
+    .eq("id", (r.data as Violation).employee_id)
+    .maybeSingle();
   return {
     record: r.data as Violation,
     events: (h.data ?? []) as Event[],
     evidence: (e.data ?? []) as Evidence[],
+    violator: p.error || !p.data ? null : (p.data as ViolatorProfile),
   };
 }
 export async function decide(input: z.infer<typeof decisionInput>) {
