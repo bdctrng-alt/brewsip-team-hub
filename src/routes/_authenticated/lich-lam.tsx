@@ -14,6 +14,7 @@ import {
 import {
   addDays,
   cellKey,
+  coveredBy,
   dayLabel,
   formatDeadline,
   overlaps,
@@ -329,6 +330,21 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
   const typeById = useMemo(() => new Map(d.shift_types.map((t) => [t.id, t])), [d]);
   const name = useMemo(() => new Map(d.employees.map((e) => [e.id, e.name])), [d]);
   const registered = useMemo(() => new Set(d.registrations.map(pickKey)), [d]);
+  // Free hours per person per day = the shifts they registered (any shift inside is fine).
+  const freeHours = useMemo(() => {
+    const m = new Map<string, { start: string; end: string }[]>();
+    for (const r of d.registrations) {
+      const t = d.shift_types.find((x) => x.id === r.shift_type_id);
+      if (!t) continue;
+      const k = `${r.employee_id}|${r.date}`;
+      m.set(k, [...(m.get(k) ?? []), t]);
+    }
+    return m;
+  }, [d]);
+  const isFree = (p: Pick) => {
+    const t = typeById.get(p.shift_type_id);
+    return !!t && coveredBy(t, freeHours.get(`${p.employee_id}|${p.date}`) ?? []);
+  };
   const items = () =>
     [...picks].map((k) => {
       const [employee_id, date, shift_type_id] = k.split("|");
@@ -370,8 +386,9 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
           )}
         </p>
         <p className="mt-1 text-muted-foreground">
-          Bấm vào tên để xếp người vào ca (tên có dấu ✓ là đã xếp). Người đã đăng ký ca hiện trước.
-          Xếp xong bấm <b>Lưu lịch</b>, rồi <b>Công bố lịch</b> để nhân viên thấy.
+          Bấm vào tên để xếp người vào ca (tên có dấu ✓ là đã xếp). Ai rảnh trong giờ ca (theo các
+          ca đã đăng ký trong ngày) hiện sẵn, ví dụ đăng ký Ca Sáng + Ca Chiều thì xếp được Full
+          sáng. Xếp xong bấm <b>Lưu lịch</b>, rồi <b>Công bố lịch</b> để nhân viên thấy.
         </p>
       </div>
       {weekDays(d.week_start).map((day) => (
@@ -380,7 +397,7 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
           <div className="space-y-3">
             {types.map((t) => {
               const reg = d.employees.filter((e) =>
-                registered.has(pickKey({ employee_id: e.id, date: day, shift_type_id: t.id })),
+                isFree({ employee_id: e.id, date: day, shift_type_id: t.id }),
               );
               const on = d.employees.filter((e) =>
                 picks.has(pickKey({ employee_id: e.id, date: day, shift_type_id: t.id })),
@@ -408,13 +425,13 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
                           hint={
                             registered.has(pickKey(p))
                               ? "Đã đăng ký ca này"
-                              : "Không đăng ký ca này"
+                              : isFree(p)
+                                ? "Rảnh trong giờ ca này (theo các ca đã đăng ký)"
+                                : "Không rảnh giờ này theo đăng ký"
                           }
                         >
                           {e.name}
-                          {!registered.has(pickKey(p)) && (
-                            <span className="opacity-75">(không ĐK)</span>
-                          )}
+                          {!isFree(p) && <span className="opacity-75">(không ĐK)</span>}
                           {bad && <span className="font-bold text-red-200">trùng giờ</span>}
                         </Chip>
                       );

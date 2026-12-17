@@ -129,3 +129,21 @@ export function formatDeadline(iso: string) {
     month: "2-digit",
   }).format(new Date(iso));
 }
+/**
+ * Owner 2026-12-17: registering for shifts means "free during those hours". A shift is
+ * available for a person when the shifts they registered that day cover its whole time,
+ * e.g. Ca Sáng 07–12 + Ca Chiều 12–18 cover Full sáng 07–15.
+ */
+export function coveredBy(
+  shift: { start: string; end: string },
+  registered: { start: string; end: string }[],
+) {
+  let reach = shift.start;
+  const sorted = [...registered].sort((a, b) => a.start.localeCompare(b.start));
+  for (const r of sorted) {
+    if (r.start > reach) break;
+    if (r.end > reach) reach = r.end;
+    if (reach >= shift.end) return true;
+  }
+  return reach >= shift.end;
+}

@@ -71,3 +71,22 @@ describe("lịch làm: kiểm tra dữ liệu gửi đi", () => {
     expect(ok.success).toBe(true);
   });
 });
+
+describe("lịch làm: rảnh theo các ca đã đăng ký", () => {
+  const sang = { start: "07:00", end: "12:00" };
+  const chieu = { start: "12:00", end: "18:00" };
+  const toi = { start: "18:00", end: "23:00" };
+  it("Sáng + Chiều + Tối = rảnh cả ngày", async () => {
+    const { coveredBy } = await import("@/lib/schedule");
+    expect(coveredBy({ start: "07:00", end: "15:00" }, [toi, sang, chieu])).toBe(true);
+    expect(coveredBy({ start: "15:00", end: "23:00" }, [sang, chieu, toi])).toBe(true);
+    expect(coveredBy({ start: "08:00", end: "16:00" }, [sang, chieu])).toBe(true);
+  });
+  it("thiếu giờ thì không tính là rảnh", async () => {
+    const { coveredBy } = await import("@/lib/schedule");
+    expect(coveredBy({ start: "07:00", end: "15:00" }, [sang])).toBe(false);
+    expect(coveredBy({ start: "07:00", end: "23:00" }, [sang, toi])).toBe(false);
+    expect(coveredBy(sang, [])).toBe(false);
+    expect(coveredBy(sang, [sang])).toBe(true);
+  });
+});
