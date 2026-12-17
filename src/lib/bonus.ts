@@ -89,9 +89,9 @@ export type ShareInput = {
 
 /**
  * Personal share = fund × (personal hours / hours of EVERYONE with valid hours) × coefficient.
- * Each share is rounded to the nearest đồng; if rounding would pay out more than the exact
- * total (or more than the fund) the excess đồng are taken back from the shares whose
- * rounding went up the most, so the total never exceeds the budget. Unpaid money is kept,
+ * Each share is rounded to the nearest đồng; if that would pay out more than the fund the
+ * excess đồng are taken back from the shares whose rounding went up the most, so the total
+ * never exceeds the budget. Unpaid money is kept,
  * never shared out again.
  */
 export function splitFund(fund: number, rows: ShareInput[]) {
@@ -102,8 +102,13 @@ export function splitFund(fund: number, rows: ShareInput[]) {
       : 0,
   );
   const amounts = exact.map((x) => Math.round(x));
-  const cap = Math.min(fund, Math.round(exact.reduce((s, x) => s + x, 0)));
-  let diff = amounts.reduce((s, x) => s + x, 0) - cap;
+  // Plain rounding per person (what an Excel check gives). Adjust only when the rounded total
+  // would exceed the fund, or when the whole fund is owed (everyone eligible at 1,0) and
+  // rounding left it a few đồng short.
+  const exactTotal = exact.reduce((s, x) => s + x, 0);
+  const rounded = amounts.reduce((s, x) => s + x, 0);
+  const cap = Math.abs(exactTotal - fund) < 1e-6 ? fund : Math.min(fund, rounded);
+  let diff = rounded - cap;
   if (diff !== 0) {
     // Positive diff: take 1đ back from those rounded up the most. Negative: give 1đ to those
     // rounded down the most (only ever up to the exact total, which is ≤ the fund).
