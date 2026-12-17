@@ -1,0 +1,50 @@
+# Keeps the Production Supabase project (free plan) from auto-pausing for
+# inactivity. A paused project makes every login fail with
+# "Không thể hoàn tất yêu cầu..." until it wakes up (~4 minutes).
+#
+# The ping uses the public (publishable) key that the web app already ships
+# in src/integrations/supabase/client.ts. Postgres answers the REST query with
+# "permission denied" for the anonymous role, which is expected: the query
+# still reaches the database, and that is what counts as activity.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    # 01:17 and 13:17 UTC (08:17 and 20:17 Vietnam time), every day.
+    - cron: "17 1,13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: https://aisvhznkfeyvwtzeekzp.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_eKnO_sMdJfjIXlUNeUwsjA_rlqJnGaO
+    steps:
+      - name: Ping auth and database
+        run: |
+          set -u
+          # If the project was already paused, the first calls can fail with
+          # 5xx (e.g. 526) while it wakes up, so retry for up to ~8 minutes.
+          for attempt in $(seq 1 16); do
+            auth=$(curl -s -o /dev/null -w '%{http_code}' \
+              -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+              "$SUPABASE_URL/auth/v1/health" || echo 000)
+            db_body=$(curl -s -w '\n%{http_code}' \
+              -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+              "$SUPABASE_URL/rest/v1/stores?select=id&limit=1" || echo 000)
+            db=$(printf '%s' "$db_body" | tail -n1)
+            echo "attempt $attempt: auth=$auth db=$db"
+            # 2xx, or 401 with a Postgres error code, means the database answered.
+            if [ "$auth" = "200" ] && { [ "${db#2}" != "$db" ] || printf '%s' "$db_body" | grep -q '"code":"42501"'; }; then
+              echo "Supabase is awake."
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "Supabase did not answer normally after retries." >&2
+          exit 1
