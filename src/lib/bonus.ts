@@ -113,18 +113,23 @@ export function splitFund(fund: number, rows: ShareInput[]) {
     // Positive diff: take 1đ back from those rounded up the most. Negative: give 1đ to those
     // rounded down the most (only ever up to the exact total, which is ≤ the fund).
     const order = exact
-      .map((x, i) => ({ i, d: amounts[i] - x }))
-      .filter(({ i }) => exact[i] > 0)
+      .map((x, i) => ({ i, x, d: (amounts[i] ?? 0) - x }))
+      .filter((o) => o.x > 0)
       .sort((a, b) => (diff > 0 ? b.d - a.d : a.d - b.d));
-    for (let k = 0; diff !== 0 && k < order.length; k++) {
-      amounts[order[k].i] -= Math.sign(diff);
+    for (const o of order) {
+      if (diff === 0) break;
+      amounts[o.i] = (amounts[o.i] ?? 0) - Math.sign(diff);
       diff -= Math.sign(diff);
     }
   }
   const paid = amounts.reduce((s, x) => s + x, 0);
   return {
     total_hours: totalHours,
-    shares: rows.map((r, i) => ({ employee_id: r.employee_id, amount: amounts[i], exact: exact[i] })),
+    shares: rows.map((r, i) => ({
+      employee_id: r.employee_id,
+      amount: amounts[i] ?? 0,
+      exact: exact[i] ?? 0,
+    })),
     paid,
     kept: fund - paid,
   };

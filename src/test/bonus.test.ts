@@ -48,16 +48,22 @@ describe("Owner's worked example", () => {
 
 describe("Owner's extra cases", () => {
   it("1. only one eligible person gets their hours share, not the whole fund", () => {
-    const r = splitFund(1_000_000, team({ eligible: false }).map((x) =>
-      x.employee_id === "uyen" ? x : { ...x, eligible: false },
-    ));
+    const r = splitFund(
+      1_000_000,
+      team({ eligible: false }).map((x) =>
+        x.employee_id === "uyen" ? x : { ...x, eligible: false },
+      ),
+    );
     expect(amount(r, "uyen")).toBe(99_041);
     expect(r.paid).toBe(99_041);
     expect(r.kept).toBe(900_959);
   });
   it("2. all 11 at coefficient 1,0: the fund is paid out exactly", () => {
     for (const fund of [1_000_000, 2_000_000, 999_999]) {
-      const r = splitFund(fund, team({ coef: 1 }).map((x) => ({ ...x, coef: 1 })));
+      const r = splitFund(
+        fund,
+        team({ coef: 1 }).map((x) => ({ ...x, coef: 1 })),
+      );
       expect(r.paid).toBe(fund);
       expect(r.kept).toBe(0);
     }
@@ -70,7 +76,10 @@ describe("Owner's extra cases", () => {
     expect(r.kept).toBeGreaterThan(260_000);
   });
   it("4. nobody eligible: nothing paid, the fund is kept", () => {
-    const r = splitFund(1_000_000, team().map((x) => ({ ...x, eligible: false })));
+    const r = splitFund(
+      1_000_000,
+      team().map((x) => ({ ...x, eligible: false })),
+    );
     expect(r.paid).toBe(0);
     expect(r.kept).toBe(1_000_000);
   });
@@ -80,7 +89,11 @@ describe("Owner's extra cases", () => {
   });
   it("6. part-timer with 95 h: no attendance bonus, still in the performance split", () => {
     const att = attendance({
-      kind: "part_time", hours: 95, late_count: 0, unexcused_absences: 0, abandoned_shifts: 0,
+      kind: "part_time",
+      hours: 95,
+      late_count: 0,
+      unexcused_absences: 0,
+      abandoned_shifts: 0,
     });
     expect(att.eligible).toBe(false);
     const r = splitFund(1_000_000, [
@@ -90,7 +103,12 @@ describe("Owner's extra cases", () => {
     expect(amount(r, "pt")).toBe(322_034);
   });
   it("7. 200 h but often late: hours alone don't earn the attendance bonus", () => {
-    const base = { kind: "full_time" as const, hours: 200, unexcused_absences: 0, abandoned_shifts: 0 };
+    const base = {
+      kind: "full_time" as const,
+      hours: 200,
+      unexcused_absences: 0,
+      abandoned_shifts: 0,
+    };
     expect(attendance({ ...base, late_count: 0 }).coef).toBe(1);
     expect(attendance({ ...base, late_count: 3 }).coef).toBe(0.7);
     expect(attendance({ ...base, late_count: 10 }).eligible).toBe(false);
@@ -101,7 +119,12 @@ describe("Owner's extra cases", () => {
       { id: "b", late: 3, h: 200 },
       { id: "c", late: 0, h: 95, kind: "part_time" as const },
     ].map((x) => {
-      const att = attendance({ ...base, kind: x.kind ?? "full_time", hours: x.h, late_count: x.late });
+      const att = attendance({
+        ...base,
+        kind: x.kind ?? "full_time",
+        hours: x.h,
+        late_count: x.late,
+      });
       return { employee_id: x.id, hours: x.h, coef: att.coef, eligible: att.eligible };
     });
     const r = splitFund(DEFAULT_CONFIG.attendance_fund, rows);
@@ -120,20 +143,20 @@ describe("shift revenue bonus", () => {
     expect(shiftBonus("Ca sáng", 3_999_999, people).reached).toBe(false);
     const day = shiftBonus("Ca sáng", 4_000_000, people);
     expect(day.awards.map((a) => a.amount)).toEqual([50_000, 0, 0]);
-    expect(shiftBonus("Ca tối", 2_000_000, people).awards[0].amount).toBe(50_000);
-    expect(shiftBonus("Ca tối", null, people).awards[0].amount).toBe(0);
+    expect(shiftBonus("Ca tối", 2_000_000, people).awards[0]?.amount).toBe(50_000);
+    expect(shiftBonus("Ca tối", null, people).awards[0]?.amount).toBe(0);
   });
 });
 
 describe("rounding and budget", () => {
   it("never pays more than the fund, whatever the hours", () => {
     let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let n = 0; n < 300; n++) {
       const rows = Array.from({ length: 1 + Math.floor(rnd() * 20) }, (_, i) => ({
         employee_id: String(i),
         hours: Math.round(rnd() * 25000) / 100,
-        coef: rnd() < 0.3 ? 1 : [0, 0.5, 0.7, 0.85, 0.95][Math.floor(rnd() * 5)],
+        coef: rnd() < 0.3 ? 1 : ([0, 0.5, 0.7, 0.85, 0.95][Math.floor(rnd() * 5)] ?? 0),
         eligible: rnd() > 0.1,
       }));
       const fund = Math.floor(rnd() * 3_000_000);
