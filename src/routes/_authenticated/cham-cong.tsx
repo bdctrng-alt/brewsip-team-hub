@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -59,7 +59,10 @@ function CheckIn() {
   const punchFn = useServerFn(punchAttendance);
   const mineFn = useServerFn(getMyAttendance);
   const today = localDate();
-  const [done, setDone] = useState<{ action: "in" | "out"; r: AttendanceRecord } | null>(null);
+  const [done, setDone] = useState<{
+    action: "in" | "out";
+    r: AttendanceRecord & { checklists_opened?: number };
+  } | null>(null);
   const status = useQuery({
     queryKey: ["v1-attendance-scan", access?.userId, c],
     queryFn: () => scanFn({ data: { code: c } }),
@@ -107,6 +110,15 @@ function CheckIn() {
             {done.action === "in" && done.r.late && ` · Muộn ${done.r.late_minutes} phút.`}
             {done.action === "out" && ` · Tính công ${hoursText(done.r.paid_minutes)}.`}
           </p>
+          {done.action === "in" && (
+            <p className="mt-2">
+              <Link to="/checklist-ca" className="font-medium underline">
+                {done.r.checklists_opened
+                  ? "Checklist ca hôm nay đã mở. Bấm vào đây để làm."
+                  : "Mở checklist ca"}
+              </Link>
+            </p>
+          )}
         </section>
       )}
       {!c && !done && (

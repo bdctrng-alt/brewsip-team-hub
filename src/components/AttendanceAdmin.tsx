@@ -6,6 +6,8 @@ import {
   fixAttendance,
   getAttendanceDay,
   listKiosks,
+  approveOvertime,
+  markShiftLeave,
   revokeKiosk,
 } from "@/lib/attendance.functions";
 import {
@@ -47,6 +49,7 @@ function useAct<T>(action: (d: T) => Promise<unknown>, keys: string[], onDone?: 
 
 function statusOf(s: DayShift) {
   const r = s.record;
+  if (!r?.check_in && s.leave_reason) return `Nghỉ có phép · “${s.leave_reason}”`;
   if (!r?.check_in)
     return s.ended ? "Vắng (không vào ca)" : s.started ? "Chưa vào ca" : "Chưa tới giờ";
   if (r.check_out) return `Đã ra ca · ${hoursText(r.paid_minutes)}`;
@@ -154,8 +157,9 @@ function History({ r }: { r: AttendanceRecord }) {
 
 function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string }) {
   const [edit, setEdit] = useState(false);
+  const [extra, setExtra] = useState<"ot" | "leave" | null>(null);
   const r = s.record;
-  const warn = (!r?.check_in && s.ended) || r?.forgot_out || r?.late;
+  const warn = (!r?.check_in && s.ended && !s.leave_reason) || r?.forgot_out || r?.late;
   return (
     <li className={`rounded-xl border bg-card p-3 text-sm ${warn ? "border-amber-400" : ""}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -171,13 +175,40 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
             )}
             <span className={warn ? "text-amber-700" : ""}>{statusOf(s)}</span>
             {r?.late && <span className="text-amber-700"> · muộn {r.late_minutes} phút</span>}
+            {!!r?.ot_minutes && (
+              <span className="text-green-700">
+                {" "}
+                · tăng ca {hoursText(r.ot_minutes)} (đã duyệt)
+              </span>
+            )}
           </div>
         </div>
-        <Button size="sm" variant="outline" onClick={() => setEdit((v) => !v)}>
-          {r ? "Sửa" : "Chấm hộ"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {r?.check_in ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setExtra((v) => (v === "ot" ? null : "ot"))}
+            >
+              Duyệt tăng ca
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setExtra((v) => (v === "leave" ? null : "leave"))}
+            >
+              {s.leave_reason ? "Bỏ nghỉ có phép" : "Nghỉ có phép"}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setEdit((v) => !v)}>
+            {r ? "Sửa" : "Chấm hộ"}
+          </Button>
+        </div>
       </div>
       {r && <History r={r} />}
+      {extra === "ot" && r && <OtForm r={r} onDone={() => setExtra(null)} />}
+      {extra === "leave" && <LeaveForm s={s} onDone={() => setExtra(null)} />}
       {edit && (
         <FixForm
           store={store}
@@ -311,6 +342,124 @@ function FixForm({
       <div className="flex gap-2 sm:col-span-2">
         <Button size="sm" disabled={m.isPending || !tin || !reason.trim()}>
           Lưu
+        </Button>
+        <Button size="sm" type="button" variant="ghost" onClick={onDone}>
+          Hủy
+        </Button>
+        {m.error && (
+          <span role="alert" className="text-red-700">
+            {m.error}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** Overtime: only time a manager approves counts beyond the shift hours (Owner spec). */
+function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
+  const [minutes, setMinutes] = useState(String(r.ot_minutes || ""));
+  const [reason, setReason] = useState(r.ot_reason ?? "");
+  const action = useServerFn(approveOvertime);
+  const m = useAct(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    ["v1-attendance-day"],
+    onDone,
+  );
+  const n = Math.round(Number(minutes.replace(",", ".")) || 0);
+  return (
+    <form
+      className="mt-3 grid gap-2 rounded-lg border p-3 sm:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        m.mutate({ record: r.id, minutes: n, reason });
+      }}
+    >
+      <div>
+        <Label htmlFor={`ot-${r.id}`}>Số phút tăng ca được tính (0 = bỏ)</Label>
+        <Input
+          id={`ot-${r.id}`}
+          inputMode="numeric"
+          value={minutes}
+          onChange={(e) => setMinutes(e.target.value)}
+        />
+      </div>
+      <div>
+        <Label htmlFor={`otr-${r.id}`}>Lý do (bắt buộc)</Label>
+        <Input
+          id={`otr-${r.id}`}
+          maxLength={500}
+          placeholder="Ví dụ: ở lại dọn kho"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </div>
+      <div className="flex gap-2 sm:col-span-2">
+        <Button size="sm" disabled={m.isPending || !reason.trim() || n < 0 || n > 720}>
+          Lưu tăng ca
+        </Button>
+        <Button size="sm" type="button" variant="ghost" onClick={onDone}>
+          Hủy
+        </Button>
+        {m.error && (
+          <span role="alert" className="text-red-700">
+            {m.error}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** A scheduled shift the person was allowed to miss: not counted as nghỉ không phép. */
+function LeaveForm({ s, onDone }: { s: DayShift; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const action = useServerFn(markShiftLeave);
+  const m = useAct(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    ["v1-attendance-day"],
+    onDone,
+  );
+  if (s.leave_reason)
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border p-3">
+        Bỏ đánh dấu nghỉ có phép? Ca này sẽ lại tính là vắng nếu không vào ca.
+        <Button
+          size="sm"
+          disabled={m.isPending}
+          onClick={() => m.mutate({ assignment: s.assignment_id, reason: null })}
+        >
+          Bỏ nghỉ có phép
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onDone}>
+          Hủy
+        </Button>
+        {m.error && (
+          <span role="alert" className="text-red-700">
+            {m.error}
+          </span>
+        )}
+      </div>
+    );
+  return (
+    <form
+      className="mt-3 grid gap-2 rounded-lg border p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        m.mutate({ assignment: s.assignment_id, reason });
+      }}
+    >
+      <Label htmlFor={`lv-${s.assignment_id}`}>Lý do nghỉ có phép (bắt buộc)</Label>
+      <Input
+        id={`lv-${s.assignment_id}`}
+        maxLength={500}
+        placeholder="Ví dụ: ốm, đã báo trước"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <div className="flex gap-2">
+        <Button size="sm" disabled={m.isPending || !reason.trim()}>
+          Lưu nghỉ có phép
         </Button>
         <Button size="sm" type="button" variant="ghost" onClick={onDone}>
           Hủy

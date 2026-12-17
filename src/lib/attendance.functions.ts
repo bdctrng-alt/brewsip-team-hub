@@ -5,7 +5,11 @@ import {
   fixInput,
   kioskCreateInput,
   kioskTokenInput,
+  leaveInput,
+  monthSummaryInput,
   myAttendanceInput,
+  onShiftInput,
+  otInput,
   punchInput,
   scanInput,
 } from "./attendance";
@@ -47,3 +51,19 @@ export const revokeKiosk = createServerFn({ method: "POST" })
 export const getKioskCode = createServerFn({ method: "POST" })
   .inputValidator(kioskTokenInput)
   .handler(async ({ data }) => (await load()).kioskCode(data));
+export const approveOvertime = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(otInput)
+  .handler(async ({ data }) => (await load()).approveOt(data));
+export const markShiftLeave = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(leaveInput)
+  .handler(async ({ data }) => (await load()).markLeave(data));
+export const getAttendanceMonth = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(monthSummaryInput)
+  .handler(async ({ data }) => (await load()).monthSummary(data));
+export const getOnShift = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(onShiftInput)
+  .handler(async ({ data }) => (await load()).onShift(data));

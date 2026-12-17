@@ -38,6 +38,7 @@ import {
   type StoreBonus,
 } from "@/lib/bonus-sheet";
 import { dots, vnd } from "@/lib/revenue";
+import { getAttendanceMonth } from "@/lib/attendance.functions";
 
 const select = "h-9 rounded-md border bg-background px-3 text-sm";
 const hrs = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n);
@@ -538,6 +539,52 @@ function HoursDialog({
   );
   const save = useWrite(useServerFn(saveTimesheet), onClose);
   const probation = useWrite(useServerFn(setProbation));
+  const fromAttendance = useServerFn(getAttendanceMonth);
+  const [pull, setPull] = useState<{ pending: boolean; text: string; error: string }>({
+    pending: false,
+    text: "",
+    error: "",
+  });
+  // Fills hours, OT, late and absences from QR check-in; the manager reviews and saves as before.
+  const pullFromAttendance = async () => {
+    setPull({ pending: true, text: "", error: "" });
+    try {
+      const data = await fromAttendance({ data: { store, month } });
+      const byId = new Map(data.map((d) => [d.employee_id, d]));
+      const num = (n: number) => (n ? String(n) : "");
+      setRows((rs) =>
+        rs.map((r) => {
+          const d = byId.get(r.employee_id);
+          if (!d) return r;
+          return {
+            ...r,
+            hours: num(d.hours),
+            ot_hours: num(d.ot_hours),
+            late_count: num(d.late_count),
+            late_minutes: num(d.late_minutes),
+            unexcused_absences: num(d.unexcused_absences),
+            approved_leave_days: num(d.approved_leave_days),
+          };
+        }),
+      );
+      const forgot = data.reduce((a, d) => a + d.forgot_out, 0);
+      setPull({
+        pending: false,
+        error: "",
+        text:
+          `Đã lấy số liệu chấm công của ${data.filter((d) => d.records || d.shifts).length} người. Kiểm tra rồi bấm Lưu giờ làm.` +
+          (forgot
+            ? ` Còn ${forgot} ca quên Ra ca (đang tạm tính đến hết ca): nên sửa ở Lịch làm → Chấm công trước.`
+            : ""),
+      });
+    } catch (e) {
+      setPull({
+        pending: false,
+        text: "",
+        error: e instanceof Error ? e.message : "Không lấy được.",
+      });
+    }
+  };
   const set = (i: number, k: string, v: string) =>
     setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const cols: [string, string][] = [
@@ -557,6 +604,21 @@ function HoursDialog({
           Nhập tổng giờ làm thực tế và chuyên cần của từng người trong tháng. Nghỉ phép và đổi ca đã
           duyệt không tính là vi phạm.
         </DialogDescription>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            disabled={pull.pending}
+            onClick={() => void pullFromAttendance()}
+          >
+            {pull.pending ? "Đang lấy…" : "Lấy từ chấm công QR"}
+          </Button>
+          {pull.text && <span className="text-sm text-green-800">{pull.text}</span>}
+          {pull.error && (
+            <span role="alert" className="text-sm text-red-700">
+              {pull.error}
+            </span>
+          )}
+        </div>
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>

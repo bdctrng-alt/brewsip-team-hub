@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { can } from "@/lib/access";
 import { listChecklists, startDay } from "@/lib/operations.functions";
+import { getOnShift } from "@/lib/attendance.functions";
 import { kinds, weekdayText, type Template } from "@/lib/operations";
 import { TemplateForm, StartShiftForm, ShiftDetails } from "@/components/ChecklistForms";
 import { OperationError, Pagination, useOperationalWrite } from "@/components/OperationalUI";
@@ -74,6 +75,13 @@ function Checklists() {
     openDay({ data: d }),
   );
   const canOpenDay = store !== "all" && can(access, "checklist.perform", store);
+  const onShiftFn = useServerFn(getOnShift);
+  const shift = useQuery({
+    queryKey: ["v1-on-shift", access?.userId, store],
+    queryFn: () => onShiftFn({ data: { store } }),
+    enabled: !!access && store !== "all",
+    retry: false,
+  });
   return (
     <>
       <PageHeader
@@ -82,6 +90,15 @@ function Checklists() {
         action={manage && <Button onClick={() => setEdit(null)}>Thêm mẫu checklist</Button>}
       />
       <PickStoreNotice what="tạo mẫu checklist và mở ca" />
+      {shift.data?.required && !shift.data.on_shift && (
+        <p
+          role="alert"
+          className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+        >
+          Bạn chưa Vào ca nên chưa tick checklist được. Hãy quét mã QR ở quầy và bấm{" "}
+          <strong>Vào ca</strong> trước.
+        </p>
+      )}
       <div className="mb-4 flex gap-2">
         <Button
           variant={!templates ? "default" : "outline"}

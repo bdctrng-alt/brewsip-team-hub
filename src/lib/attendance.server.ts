@@ -13,7 +13,13 @@ import type {
   fixInput,
   kioskCreateInput,
   kioskTokenInput,
+  leaveInput,
+  monthSummaryInput,
   myAttendanceInput,
+  OnShift,
+  onShiftInput,
+  otInput,
+  TimesheetRow,
   punchInput,
   scanInput,
 } from "./attendance";
@@ -45,7 +51,21 @@ export async function punch(input: z.infer<typeof punchInput>) {
     _action: input.action,
   });
   fail(r.error, "Không chấm công được.");
-  return r.data as AttendanceRecord;
+  const rec = r.data as AttendanceRecord;
+  // Vào ca opens today's shift checklists of the store (Owner spec, phase 3). Best effort: the
+  // check-in already succeeded, so a store without shift templates just opens nothing.
+  let checklists = 0;
+  if (input.action === "in" && rec.store_id) {
+    try {
+      const ops = await import("./operations.server");
+      checklists = (await ops.startDayRuns({ store_id: rec.store_id, run_date: rec.date })).count;
+    } catch {
+      checklists = 0;
+    }
+  }
+  return { ...rec, checklists_opened: checklists } as AttendanceRecord & {
+    checklists_opened: number;
+  };
 }
 export async function readDay(input: z.infer<typeof dayInput>) {
   const { supabase } = await caller();
@@ -117,4 +137,40 @@ export async function kioskCode(input: z.infer<typeof kioskTokenInput>) {
   const r = await supabase.rpc("brewsip_kiosk_code", { _token: input.token });
   fail(r.error, "Không tải được mã QR.");
   return r.data as KioskCode;
+}
+
+export async function approveOt(input: z.infer<typeof otInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_attendance_ot", {
+    _record: input.record,
+    _minutes: input.minutes,
+    _reason: input.reason,
+  });
+  fail(r.error, "Không lưu được tăng ca.");
+  return { ok: true };
+}
+export async function markLeave(input: z.infer<typeof leaveInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_attendance_leave", {
+    _assignment: input.assignment,
+    _reason: input.reason ?? "",
+  });
+  fail(r.error, "Không lưu được nghỉ có phép.");
+  return { ok: true };
+}
+export async function monthSummary(input: z.infer<typeof monthSummaryInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_timesheet_from_attendance", {
+    _store: input.store,
+    _month: input.month,
+  });
+  fail(r.error, "Không lấy được số liệu chấm công (cần SQL 18).");
+  return (r.data ?? []) as TimesheetRow[];
+}
+export async function onShift(input: z.infer<typeof onShiftInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_on_shift", { _store: input.store });
+  // Before SQL 18 nobody is required to check in first.
+  if (r.error) return { on_shift: false, required: false } as OnShift;
+  return (r.data ?? { on_shift: false, required: false }) as OnShift;
 }

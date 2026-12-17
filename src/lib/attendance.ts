@@ -14,6 +14,7 @@ export type Correction = {
 };
 export type AttendanceRecord = {
   id: string;
+  store_id?: string;
   employee_id: string;
   date: string;
   assignment_id: string | null;
@@ -27,6 +28,9 @@ export type AttendanceRecord = {
   late_minutes: number;
   late: boolean;
   paid_minutes: number;
+  /** Overtime a manager approved (SQL 18); absent on SQL 17. */
+  ot_minutes?: number;
+  ot_reason?: string | null;
   forgot_out: boolean;
   corrections: Correction[];
   name?: string;
@@ -45,6 +49,8 @@ export type DayShift = {
   end: string;
   started: boolean;
   ended: boolean;
+  /** "Nghỉ có phép" reason (SQL 18). */
+  leave_reason?: string | null;
   record: AttendanceRecord | null;
 };
 export type AttendanceDay = {
@@ -129,3 +135,33 @@ export function vnTime(iso: string | null) {
     hourCycle: "h23",
   }).format(new Date(iso));
 }
+
+// ───────────── SQL 18: bảng công tháng, tăng ca, nghỉ có phép, chỉ người trong ca tick ─────────────
+export type TimesheetRow = {
+  employee_id: string;
+  full_name: string;
+  hours: number;
+  ot_hours: number;
+  late_count: number;
+  late_minutes: number;
+  unexcused_absences: number;
+  approved_leave_days: number;
+  forgot_out: number;
+  records: number;
+  shifts: number;
+};
+export type OnShift = { on_shift: boolean; required: boolean };
+export const otInput = z.object({
+  record: z.uuid(),
+  minutes: z.number().int().min(0, "Số phút không hợp lệ").max(720, "Tối đa 720 phút"),
+  reason: z.string().trim().min(1, "Cần ghi lý do tăng ca").max(500),
+});
+export const leaveInput = z.object({
+  assignment: z.uuid(),
+  reason: z.string().trim().max(500).nullable(),
+});
+export const monthSummaryInput = z.object({
+  store: z.uuid(),
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Tháng không hợp lệ"),
+});
+export const onShiftInput = z.object({ store: z.uuid() });

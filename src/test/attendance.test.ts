@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { fixInput, hoursText, punchInput, qrLink, vnIso, vnTime } from "@/lib/attendance";
+import {
+  fixInput,
+  hoursText,
+  leaveInput,
+  monthSummaryInput,
+  otInput,
+  punchInput,
+  qrLink,
+  vnIso,
+  vnTime,
+} from "@/lib/attendance";
 
 const id = "54e7b1bc-f6f9-496b-9cab-fd12bb207316";
 describe("chấm công QR", () => {
@@ -34,5 +44,23 @@ describe("chấm công QR", () => {
     expect(fixInput.safeParse({ ...ok, check_out: "2026-12-21T06:00:00+07:00" }).success).toBe(
       false,
     );
+  });
+});
+
+describe("SQL 18 inputs", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  it("OT needs a reason and 0–720 minutes", () => {
+    expect(otInput.safeParse({ record: id, minutes: 30, reason: "dọn kho" }).success).toBe(true);
+    expect(otInput.safeParse({ record: id, minutes: 30, reason: "  " }).success).toBe(false);
+    expect(otInput.safeParse({ record: id, minutes: 721, reason: "x" }).success).toBe(false);
+    expect(otInput.safeParse({ record: id, minutes: -1, reason: "x" }).success).toBe(false);
+  });
+  it("leave reason may be cleared with null", () => {
+    expect(leaveInput.safeParse({ assignment: id, reason: null }).success).toBe(true);
+    expect(leaveInput.safeParse({ assignment: id, reason: "ốm" }).success).toBe(true);
+  });
+  it("month summary takes YYYY-MM", () => {
+    expect(monthSummaryInput.safeParse({ store: id, month: "2026-12" }).success).toBe(true);
+    expect(monthSummaryInput.safeParse({ store: id, month: "2026-13" }).success).toBe(false);
   });
 });
