@@ -259,6 +259,10 @@ function StoreSheet({
           />
         </div>
       )}
+      <p className="text-sm text-muted-foreground">
+        Tổng điểm (KPI) = Điểm checklist (100 nếu chưa được giao việc) − Điểm trừ vi phạm đã duyệt,
+        thấp nhất là 0. Tiền thưởng chỉ tính khi đã nhập giờ làm.
+      </p>
       <div className="overflow-x-auto rounded-xl border">
         <Table>
           <TableHeader>
@@ -268,10 +272,10 @@ function StoreSheet({
               <TableHead className="text-right">Giờ làm</TableHead>
               <TableHead className="text-right">Checklist giao</TableHead>
               <TableHead className="text-right">Hoàn thành</TableHead>
-              <TableHead className="text-right">Tỷ lệ %</TableHead>
+              <TableHead className="text-right">Điểm checklist</TableHead>
               <TableHead className="text-right">Số lần VP</TableHead>
-              <TableHead className="text-right">Điểm VP</TableHead>
-              <TableHead className="text-right">Điểm KPI</TableHead>
+              <TableHead className="text-right">Điểm trừ VP</TableHead>
+              <TableHead className="text-right">Tổng điểm (KPI)</TableHead>
               <TableHead className="text-right">Hệ số</TableHead>
               <TableHead>Chuyên cần</TableHead>
               <TableHead className="text-right">Thưởng hiệu suất</TableHead>
@@ -301,10 +305,22 @@ function StoreSheet({
                 <TableCell className="text-right">{hrs(p.hours)}</TableCell>
                 <TableCell className="text-right">{p.tasks_assigned}</TableCell>
                 <TableCell className="text-right">{p.tasks_done}</TableCell>
-                <TableCell className="text-right">{pct(p.checklist_score)}</TableCell>
+                <TableCell className="text-right">
+                  {pct(p.checklist_score ?? 100)}
+                  {p.checklist_score === null && (
+                    <span className="block text-xs text-muted-foreground">chưa giao việc</span>
+                  )}
+                </TableCell>
                 <TableCell className="text-right">{p.violation_count}</TableCell>
-                <TableCell className="text-right">{p.violation_points}</TableCell>
-                <TableCell className="text-right">{pct(p.kpi_score)}</TableCell>
+                <TableCell className="text-right">
+                  {p.violation_points > 0 ? `−${p.violation_points}` : "0"}
+                </TableCell>
+                <TableCell className="text-right">
+                  <b>{pct(p.kpi_score)}</b>
+                  <span className="block text-xs text-muted-foreground">
+                    {pct(p.checklist_score ?? 100)} − {p.violation_points}
+                  </span>
+                </TableCell>
                 <TableCell className="text-right">{coefText(p.coef)}</TableCell>
                 <TableCell>
                   {p.attendance_ok
@@ -381,7 +397,7 @@ function PersonSummary({ p }: { p: BonusPerson }) {
   return (
     <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
       <Fact label="Giờ làm" value={`${hrs(p.hours)} giờ`} />
-      <Fact label="Điểm KPI" value={`${pct(p.kpi_score)} · hệ số ${coefText(p.coef)}`} />
+      <Fact label="Tổng điểm (KPI)" value={`${pct(p.kpi_score)} · hệ số ${coefText(p.coef)}`} />
       <Fact label="Vi phạm" value={`${p.violation_count} lần · ${p.violation_points} điểm`} />
       <Fact label="Tổng thưởng" value={vnd(p.total)} />
     </dl>
@@ -410,7 +426,7 @@ function PersonDetail({
           đi muộn {p.late_count} lần / {p.late_minutes} phút · nghỉ không phép {p.absences} · bỏ ca{" "}
           {p.abandoned}
         </DialogDescription>
-        <h3 className="mt-2 font-semibold">1. Điểm KPI</h3>
+        <h3 className="mt-2 font-semibold">1. Tổng điểm (KPI)</h3>
         <ul className="list-disc pl-5 text-sm">
           <li>
             Điểm checklist ={" "}
@@ -420,7 +436,7 @@ function PersonDetail({
           </li>
           <li>Tổng điểm vi phạm (đã duyệt) = {p.violation_points}</li>
           <li>
-            Điểm KPI = MAX(0, {pct(p.checklist_score ?? 100)} − {p.violation_points}) ={" "}
+            Tổng điểm (KPI) = MAX(0, {pct(p.checklist_score ?? 100)} − {p.violation_points}) ={" "}
             <b>{pct(p.kpi_score)}</b>
             {" → "}hệ số <b>{coefText(p.coef)}</b>
             {!p.eligible && p.ineligible_reason
