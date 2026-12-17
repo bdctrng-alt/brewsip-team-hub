@@ -13,10 +13,14 @@ export type BonusConfig = {
   revenue_fund: number;
   revenue_target: number;
   shift_bonus: number;
+  /** Revenue a shift must reach for the shift bonus; evening shifts ("tối") have their own. */
+  shift_target: number;
+  shift_target_evening: number;
   coef_bands: CoefBand[];
   full_time_hours: number;
   part_time_min_hours: number;
-  attendance_max: number;
+  /** Store-wide attendance fund, split like the other funds (hours × attendance coefficient). */
+  attendance_fund: number;
   /** Coefficient lost per late arrival (0.1 = −10% per time). */
   attendance_late_step: number;
   /** Any unexcused absence or walked-off shift removes the attendance bonus. */
@@ -28,6 +32,8 @@ export const DEFAULT_CONFIG: BonusConfig = {
   revenue_fund: 2_000_000,
   revenue_target: 300_000_000,
   shift_bonus: 50_000,
+  shift_target: 4_000_000,
+  shift_target_evening: 2_000_000,
   coef_bands: [
     { min: 95, coef: 1 },
     { min: 90, coef: 0.95 },
@@ -37,7 +43,7 @@ export const DEFAULT_CONFIG: BonusConfig = {
   ],
   full_time_hours: 200,
   part_time_min_hours: 100,
-  attendance_max: 0,
+  attendance_fund: 1_000_000,
   attendance_late_step: 0.1,
   attendance_zero_on_absence: true,
 };
@@ -127,15 +133,55 @@ export type AttendanceInput = {
   abandoned_shifts: number;
 };
 
-/** Thưởng chuyên cần: independent of the performance fund; hours alone are never enough. */
+/**
+ * Thưởng chuyên cần: an independent condition; hours alone are never enough. Returns the
+ * attendance coefficient used to split the store's attendance fund (via splitFund).
+ */
 export function attendance(a: AttendanceInput, cfg: BonusConfig = DEFAULT_CONFIG) {
-  if (a.kind === "probation") return { eligible: false, coef: 0, amount: 0, reason: "Thử việc" };
+  if (a.kind === "probation") return { eligible: false, coef: 0, reason: "Thử việc" };
   const need = a.kind === "full_time" ? cfg.full_time_hours : cfg.part_time_min_hours;
-  if (a.hours < need)
-    return { eligible: false, coef: 0, amount: 0, reason: `Chưa đủ ${need} giờ` };
+  if (a.hours < need) return { eligible: false, coef: 0, reason: `Chưa đủ ${need} giờ` };
   if (cfg.attendance_zero_on_absence && (a.unexcused_absences > 0 || a.abandoned_shifts > 0))
-    return { eligible: false, coef: 0, amount: 0, reason: "Nghỉ không phép / bỏ ca" };
+    return { eligible: false, coef: 0, reason: "Nghỉ không phép / bỏ ca" };
   const coef = Math.max(0, Math.round((1 - a.late_count * cfg.attendance_late_step) * 100) / 100);
-  if (coef === 0) return { eligible: false, coef, amount: 0, reason: "Đi muộn nhiều lần" };
-  return { eligible: true, coef, amount: Math.floor(cfg.attendance_max * coef), reason: null };
+  if (coef === 0) return { eligible: false, coef, reason: "Đi muộn nhiều lần" };
+  return { eligible: true, coef, reason: null as string | null };
+}
+
+export const isEveningShift = (shift: string) => /tối/i.test(shift);
+
+export type ShiftPerson = {
+  employee_id: string;
+  /** All tasks this person was responsible for in the shift (own + shared) were done. */
+  checklist_done: boolean;
+  /** An approved violation linked to this shift. */
+  violated: boolean;
+  eligible: boolean;
+};
+
+/** Thưởng doanh thu ca: judged per person, so one person's fault never costs the others. */
+export function shiftBonus(
+  shift: string,
+  revenue: number | null,
+  people: ShiftPerson[],
+  cfg: BonusConfig = DEFAULT_CONFIG,
+) {
+  const target = isEveningShift(shift) ? cfg.shift_target_evening : cfg.shift_target;
+  const reached = revenue !== null && revenue >= target;
+  return {
+    target,
+    reached,
+    awards: people.map((p) => {
+      const reason = !reached
+        ? "Ca chưa đạt doanh thu"
+        : !p.eligible
+          ? "Không thuộc diện xét thưởng"
+          : !p.checklist_done
+            ? "Chưa hoàn thành checklist được giao"
+            : p.violated
+              ? "Có vi phạm trong ca"
+              : null;
+      return { employee_id: p.employee_id, amount: reason ? 0 : cfg.shift_bonus, reason };
+    }),
+  };
 }

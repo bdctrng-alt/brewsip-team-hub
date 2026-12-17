@@ -4,8 +4,8 @@
 -- not changed. New tables have no client grants: reads/writes go through RPCs (SECURITY DEFINER)
 -- that re-check store access with the existing helpers (private.v1_kpi_can, v1_can_approve).
 -- Every new table carries the existing audit trigger (public.write_audit_log) for history.
--- PART A (this file): data structures. PART B (RPCs) follows once the Owner's open questions
--- are answered (attendance amount, shift revenue threshold, who is in the pool).
+-- Pool members: Thử việc/Nhân viên/Trưởng ca; Quản lý, OP, Partner, Owner are neither paid from
+-- nor counted in the hours denominator (Owner 2026-12-17). Birthday 100.000 đ added to the total.
 BEGIN;
 DO $$ BEGIN
   IF to_regprocedure('private.v1_can_approve(uuid)') IS NULL THEN RAISE EXCEPTION 'V1 14 is required before 15'; END IF;
@@ -20,12 +20,14 @@ CREATE TABLE public.bonus_settings (
   revenue_fund numeric(12,0) NOT NULL DEFAULT 2000000 CHECK (revenue_fund BETWEEN 0 AND 1000000000),
   revenue_target numeric(14,0) NOT NULL DEFAULT 300000000 CHECK (revenue_target BETWEEN 1 AND 100000000000),
   shift_bonus numeric(12,0) NOT NULL DEFAULT 50000 CHECK (shift_bonus BETWEEN 0 AND 100000000),
-  -- {"default": 0, "Ca sáng": 0, ...}: revenue a shift must reach; filled after the Owner answers.
-  shift_revenue_targets jsonb NOT NULL DEFAULT '{}'::jsonb,
+  -- Revenue a shift must reach (Owner 2026-12-17): 4tr; shifts whose name contains "tối": 2tr.
+  shift_target numeric(14,0) NOT NULL DEFAULT 4000000 CHECK (shift_target >= 0),
+  shift_target_evening numeric(14,0) NOT NULL DEFAULT 2000000 CHECK (shift_target_evening >= 0),
   coef_bands jsonb NOT NULL DEFAULT '[{"min":95,"coef":1},{"min":90,"coef":0.95},{"min":80,"coef":0.85},{"min":70,"coef":0.7},{"min":60,"coef":0.5}]'::jsonb,
   full_time_hours numeric(6,2) NOT NULL DEFAULT 200,
   part_time_min_hours numeric(6,2) NOT NULL DEFAULT 100,
-  attendance_max numeric(12,0) NOT NULL DEFAULT 0 CHECK (attendance_max >= 0),
+  -- Store-wide attendance fund (Owner: 1tr/tháng/cửa hàng), split by hours × attendance coef.
+  attendance_fund numeric(12,0) NOT NULL DEFAULT 1000000 CHECK (attendance_fund BETWEEN 0 AND 1000000000),
   attendance_late_step numeric(4,2) NOT NULL DEFAULT 0.10 CHECK (attendance_late_step BETWEEN 0 AND 1),
   attendance_zero_on_absence boolean NOT NULL DEFAULT true,
   updated_by uuid REFERENCES public.profiles(id) ON DELETE RESTRICT,
@@ -99,7 +101,8 @@ CREATE TABLE public.monthly_bonus_sheets (
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (store_id, month),
   CHECK (performance_paid <= (settings_snapshot->>'performance_fund')::numeric),
-  CHECK (revenue_paid <= (settings_snapshot->>'revenue_fund')::numeric)
+  CHECK (revenue_paid <= (settings_snapshot->>'revenue_fund')::numeric),
+  CHECK (attendance_paid <= (settings_snapshot->>'attendance_fund')::numeric)
 );
 CREATE TABLE public.monthly_bonus_lines (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

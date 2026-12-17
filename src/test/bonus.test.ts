@@ -5,6 +5,7 @@ import {
   DEFAULT_CONFIG,
   kpiCoef,
   kpiScore,
+  shiftBonus,
   splitFund,
   type ShareInput,
 } from "@/lib/bonus";
@@ -78,10 +79,9 @@ describe("Owner's extra cases", () => {
     expect(amount(splitFund(1_000_000, team()), "khai")).toBe(130_145);
   });
   it("6. part-timer with 95 h: no attendance bonus, still in the performance split", () => {
-    const att = attendance(
-      { kind: "part_time", hours: 95, late_count: 0, unexcused_absences: 0, abandoned_shifts: 0 },
-      { ...DEFAULT_CONFIG, attendance_max: 300_000 },
-    );
+    const att = attendance({
+      kind: "part_time", hours: 95, late_count: 0, unexcused_absences: 0, abandoned_shifts: 0,
+    });
     expect(att.eligible).toBe(false);
     const r = splitFund(1_000_000, [
       { employee_id: "pt", hours: 95, coef: 1, eligible: true },
@@ -90,12 +90,38 @@ describe("Owner's extra cases", () => {
     expect(amount(r, "pt")).toBe(322_034);
   });
   it("7. 200 h but often late: hours alone don't earn the attendance bonus", () => {
-    const cfg = { ...DEFAULT_CONFIG, attendance_max: 300_000 };
     const base = { kind: "full_time" as const, hours: 200, unexcused_absences: 0, abandoned_shifts: 0 };
-    expect(attendance({ ...base, late_count: 0 }, cfg).amount).toBe(300_000);
-    expect(attendance({ ...base, late_count: 3 }, cfg).amount).toBe(210_000);
-    expect(attendance({ ...base, late_count: 10 }, cfg).eligible).toBe(false);
-    expect(attendance({ ...base, late_count: 0, abandoned_shifts: 1 }, cfg).eligible).toBe(false);
+    expect(attendance({ ...base, late_count: 0 }).coef).toBe(1);
+    expect(attendance({ ...base, late_count: 3 }).coef).toBe(0.7);
+    expect(attendance({ ...base, late_count: 10 }).eligible).toBe(false);
+    expect(attendance({ ...base, late_count: 0, abandoned_shifts: 1 }).eligible).toBe(false);
+    // Attendance fund 1.000.000 đ split by hours × attendance coefficient, never above the fund.
+    const rows = [
+      { id: "a", late: 0, h: 200 },
+      { id: "b", late: 3, h: 200 },
+      { id: "c", late: 0, h: 95, kind: "part_time" as const },
+    ].map((x) => {
+      const att = attendance({ ...base, kind: x.kind ?? "full_time", hours: x.h, late_count: x.late });
+      return { employee_id: x.id, hours: x.h, coef: att.coef, eligible: att.eligible };
+    });
+    const r = splitFund(DEFAULT_CONFIG.attendance_fund, rows);
+    expect(r.shares.map((s) => s.amount)).toEqual([404_040, 282_828, 0]);
+    expect(r.kept).toBe(1_000_000 - 404_040 - 282_828);
+  });
+});
+
+describe("shift revenue bonus", () => {
+  const people = [
+    { employee_id: "a", checklist_done: true, violated: false, eligible: true },
+    { employee_id: "b", checklist_done: false, violated: false, eligible: true },
+    { employee_id: "c", checklist_done: true, violated: true, eligible: true },
+  ];
+  it("4tr per shift, 2tr for the evening shift; each person judged alone", () => {
+    expect(shiftBonus("Ca sáng", 3_999_999, people).reached).toBe(false);
+    const day = shiftBonus("Ca sáng", 4_000_000, people);
+    expect(day.awards.map((a) => a.amount)).toEqual([50_000, 0, 0]);
+    expect(shiftBonus("Ca tối", 2_000_000, people).awards[0].amount).toBe(50_000);
+    expect(shiftBonus("Ca tối", null, people).awards[0].amount).toBe(0);
   });
 });
 
