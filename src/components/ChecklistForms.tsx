@@ -23,6 +23,8 @@ import {
   type ItemResponse,
 } from "@/lib/operations";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
+import { ShiftKpiPanel } from "./ShiftKpiPanel";
+import { weightLabel } from "@/lib/bonus-sheet";
 import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import { FileUpload, OperationError, PrivateFile, useOperationalWrite } from "./OperationalUI";
@@ -152,6 +154,21 @@ export function TemplateForm({
                 </div>
               </div>
               <div className="flex flex-wrap gap-4 text-sm">
+                <label className="flex items-center gap-2">
+                  Trọng số KPI
+                  <select
+                    aria-label={`Trọng số KPI ${item.label}`}
+                    className="h-8 rounded-md border bg-background px-2"
+                    value={item.weight ?? 2}
+                    onChange={(e) => update(item.id, { weight: Number(e.target.value) })}
+                  >
+                    {[1, 2, 3].map((w) => (
+                      <option key={w} value={w}>
+                        {weightLabel[w]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <label className="flex gap-2">
                   <input
                     type="checkbox"
@@ -317,6 +334,7 @@ function ResponseEditor({
       </h3>
       <p className="text-xs text-muted-foreground">
         {item.required ? "Bắt buộc" : "Không bắt buộc"}
+        {` · Trọng số ${item.weight ?? 2}`}
         {item.evidence_required ? " · Yêu cầu ảnh bằng chứng" : ""}
         {weekdayText(item.weekdays) ? ` · Chỉ làm ${weekdayText(item.weekdays)}` : ""}
       </p>
@@ -439,6 +457,7 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
                   />
                 );
               })}
+              <ShiftKpiPanel run={run} items={run.template_snapshot.items} />
               {run.kind === "shift" && (
                 <ShiftInfo key={`${run.busy}:${run.note ?? ""}`} run={run} writable={writable} />
               )}

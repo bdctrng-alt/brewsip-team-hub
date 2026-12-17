@@ -15,6 +15,7 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedBangThuongRouteImport } from './routes/_authenticated/bang-thuong'
 import { Route as AuthenticatedCaiDatRouteImport } from './routes/_authenticated/cai-dat'
 import { Route as AuthenticatedChecklistCaRouteImport } from './routes/_authenticated/checklist-ca'
 import { Route as AuthenticatedDaoTaoRouteImport } from './routes/_authenticated/dao-tao'
@@ -51,6 +52,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedBangThuongRoute = AuthenticatedBangThuongRouteImport.update({
+  id: '/bang-thuong',
+  path: '/bang-thuong',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedCaiDatRoute = AuthenticatedCaiDatRouteImport.update({
@@ -103,6 +109,7 @@ export interface FileRoutesByFullPath {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/bang-thuong': typeof AuthenticatedBangThuongRoute
   '/cai-dat': typeof AuthenticatedCaiDatRoute
   '/checklist-ca': typeof AuthenticatedChecklistCaRoute
   '/dao-tao': typeof AuthenticatedDaoTaoRoute
@@ -117,6 +124,7 @@ export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/bang-thuong': typeof AuthenticatedBangThuongRoute
   '/cai-dat': typeof AuthenticatedCaiDatRoute
   '/checklist-ca': typeof AuthenticatedChecklistCaRoute
   '/dao-tao': typeof AuthenticatedDaoTaoRoute
@@ -134,6 +142,7 @@ export interface FileRoutesById {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/_authenticated/bang-thuong': typeof AuthenticatedBangThuongRoute
   '/_authenticated/cai-dat': typeof AuthenticatedCaiDatRoute
   '/_authenticated/checklist-ca': typeof AuthenticatedChecklistCaRoute
   '/_authenticated/dao-tao': typeof AuthenticatedDaoTaoRoute
@@ -152,6 +161,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/bang-thuong'
     | '/cai-dat'
     | '/checklist-ca'
     | '/dao-tao'
@@ -166,6 +176,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/bang-thuong'
     | '/cai-dat'
     | '/checklist-ca'
     | '/dao-tao'
@@ -182,6 +193,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/_authenticated/bang-thuong'
     | '/_authenticated/cai-dat'
     | '/_authenticated/checklist-ca'
     | '/_authenticated/dao-tao'
@@ -245,6 +257,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/bang-thuong': {
+      id: '/_authenticated/bang-thuong'
+      path: '/bang-thuong'
+      fullPath: '/bang-thuong'
+      preLoaderRoute: typeof AuthenticatedBangThuongRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/cai-dat': {
       id: '/_authenticated/cai-dat'
       path: '/cai-dat'
@@ -305,6 +324,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedBangThuongRoute: typeof AuthenticatedBangThuongRoute
   AuthenticatedCaiDatRoute: typeof AuthenticatedCaiDatRoute
   AuthenticatedChecklistCaRoute: typeof AuthenticatedChecklistCaRoute
   AuthenticatedDaoTaoRoute: typeof AuthenticatedDaoTaoRoute
@@ -317,6 +337,7 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedBangThuongRoute: AuthenticatedBangThuongRoute,
   AuthenticatedCaiDatRoute: AuthenticatedCaiDatRoute,
   AuthenticatedChecklistCaRoute: AuthenticatedChecklistCaRoute,
   AuthenticatedDaoTaoRoute: AuthenticatedDaoTaoRoute,

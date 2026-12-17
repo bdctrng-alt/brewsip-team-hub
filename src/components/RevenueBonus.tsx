@@ -179,8 +179,19 @@ function StoreCard({
         </p>
       )}
       {s.view === "leader" && <YourShare s={s} />}
-      {k && s.view !== "leader" && k.actual_revenue !== null && k.target_status === "approved" && (
+      {/* Owner 2026-12-17: the revenue fund is now split automatically on "Bảng thưởng tháng".
+          The manual split stays visible only for months that already used it. */}
+      {k && s.view !== "leader" && k.split_status !== "none" && (
         <SplitBlock s={s} approver={!!s.can_approve && (owner || k.split_by !== me)} />
+      )}
+      {k && s.view !== "leader" && k.split_status === "none" && (
+        <p className="text-sm text-muted-foreground">
+          Tiền thưởng từng người được tính tự động ở trang{" "}
+          <a className="underline" href="/bang-thuong">
+            Bảng thưởng tháng
+          </a>
+          .
+        </p>
       )}
     </article>
   );

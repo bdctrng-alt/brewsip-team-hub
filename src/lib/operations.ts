@@ -114,6 +114,8 @@ export const itemSchema = z.object({
   time: z.string().trim().max(20).optional(),
   /** Days the task applies (1 = Thứ 2 … 7 = CN); empty = every day. */
   weekdays: z.array(z.number().int().min(1).max(7)).max(7).optional(),
+  /** KPI weight set by the Owner: 1 đơn giản, 2 thông thường (default), 3 quan trọng. */
+  weight: z.number().int().min(1).max(3).optional(),
 });
 export type ChecklistItem = z.infer<typeof itemSchema>;
 export const templateInput = z.object({
