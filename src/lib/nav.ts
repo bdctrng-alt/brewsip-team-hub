@@ -8,6 +8,7 @@ import {
   History,
   TrendingUp,
   Settings,
+  CalendarDays,
   type LucideIcon,
 } from "lucide-react";
 
@@ -20,6 +21,12 @@ export const NAV_ITEMS = [
   { title: "Tổng quan", url: "/", icon: LayoutDashboard, desc: "Tình hình nhân sự toàn chuỗi" },
   { title: "Nhân sự", url: "/nhan-su", icon: Users, desc: "Hồ sơ nhân viên theo cửa hàng" },
   { title: "Đào tạo", url: "/dao-tao", icon: BookOpen, desc: "Thư viện và tiến độ đào tạo" },
+  {
+    title: "Lịch làm",
+    url: "/lich-lam",
+    icon: CalendarDays,
+    desc: "Đăng ký ca, xếp lịch và xem lịch làm",
+  },
   {
     title: "Checklist ca",
     url: "/checklist-ca",

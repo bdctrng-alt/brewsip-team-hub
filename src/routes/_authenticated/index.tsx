@@ -12,6 +12,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getOperationalProgress } from "@/lib/operations.functions";
 import { getDashboard, getMyPay } from "@/lib/v1.functions";
+import { getMyShifts } from "@/lib/schedule.functions";
+import { addDays, dayLabel } from "@/lib/schedule";
 import { formatVnd } from "@/lib/raise";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
@@ -63,6 +65,14 @@ function Dashboard() {
   const myPay = useQuery({
     queryKey: ["v1-my-pay", access?.userId],
     queryFn: () => fetchMyPay(),
+    enabled: !!access,
+    retry: false,
+  });
+  const fetchMyShifts = useServerFn(getMyShifts);
+  const todayDate = localDate();
+  const myShifts = useQuery({
+    queryKey: ["v1-my-shifts", access?.userId, todayDate],
+    queryFn: () => fetchMyShifts({ data: { from: todayDate, to: addDays(todayDate, 13) } }),
     enabled: !!access,
     retry: false,
   });
@@ -145,6 +155,29 @@ function Dashboard() {
           <p className="mt-1 text-xs text-muted-foreground">
             Chỉ bạn, Owner và người được Owner cấp quyền xem lương thấy thông tin này.
           </p>
+        </section>
+      )}
+      {myShifts.data && (
+        <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Lịch làm của bạn">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="font-semibold">Lịch làm của bạn (2 tuần tới)</h2>
+            <Link to="/lich-lam" className="text-sm text-primary underline">
+              Đăng ký ca / xem lịch
+            </Link>
+          </div>
+          {myShifts.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Chưa có ca nào được công bố cho bạn.</p>
+          ) : (
+            <ul className="space-y-1 text-sm">
+              {myShifts.data.map((x) => (
+                <li key={`${x.date}-${x.shift_name}-${x.store_id}`}>
+                  <b>{x.date === todayDate ? "Hôm nay" : dayLabel(x.date)}</b>: {x.shift_name}{" "}
+                  {x.start}–{x.end}
+                  {stores.length > 1 ? ` · ${x.store_name}` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
       <div className="mb-4 grid gap-2 sm:grid-cols-2">
