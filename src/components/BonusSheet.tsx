@@ -555,7 +555,8 @@ function HoursDialog({
       setRows((rs) =>
         rs.map((r) => {
           const d = byId.get(r.employee_id);
-          if (!d) return r;
+          // Nobody's typed numbers are wiped: only people with shifts or check-ins this month.
+          if (!d || (!d.records && !d.shifts)) return r;
           return {
             ...r,
             hours: num(d.hours),
