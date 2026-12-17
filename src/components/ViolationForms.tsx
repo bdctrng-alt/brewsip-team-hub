@@ -225,10 +225,13 @@ export const statusLabels = { pending: "Chờ duyệt", approved: "Đã duyệt"
 export function ViolationDetail({
   id,
   own,
+  name,
   onClose,
 }: {
   id: string;
   own: boolean;
+  /** Violator name already shown in the list, used if the profile itself is not visible. */
+  name?: string | undefined;
   onClose: () => void;
 }) {
   const { access } = useAuth();
@@ -249,6 +252,7 @@ export function ViolationDetail({
     () => setText(""),
   );
   const r = query.data?.record;
+  const v = query.data?.violator;
   // Nobody but the Owner approves a report they wrote themselves.
   const approver =
     !!r &&
@@ -273,6 +277,26 @@ export function ViolationDetail({
             {r.incident_date} · {r.rule_snapshot?.severity} · {r.rule_snapshot?.point_deduction}{" "}
             điểm {r.status === "approved" ? "chính thức" : "(chưa tính)"}
           </p>
+          <div className="rounded-lg border bg-muted/40 p-3" aria-label="Người vi phạm">
+            <h4 className="mb-2 text-sm font-semibold">Người vi phạm</h4>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-muted-foreground">Họ tên</dt>
+              <dd className="font-medium">
+                {v?.full_name ?? name ?? "Không hiển thị"}
+                {own && " (bạn)"}
+              </dd>
+              <dt className="text-muted-foreground">Mã nhân viên</dt>
+              <dd>{v?.employee_code || "—"}</dd>
+              <dt className="text-muted-foreground">Vị trí</dt>
+              <dd>{v?.position || "—"}</dd>
+              <dt className="text-muted-foreground">Cửa hàng</dt>
+              <dd>{access?.stores.find((s) => s.id === r.store_id)?.store_name ?? "—"}</dd>
+              <dt className="text-muted-foreground">Người lập</dt>
+              <dd>
+                <PersonName id={r.reported_by} />
+              </dd>
+            </dl>
+          </div>
           <p className="whitespace-pre-wrap text-sm">{r.description}</p>
           <p className="text-sm">Giải trình: {r.employee_explanation ?? "Chưa có"}</p>
           {r.status === "pending" && (own || approver) && (

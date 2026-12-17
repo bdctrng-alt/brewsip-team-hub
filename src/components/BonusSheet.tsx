@@ -1,0 +1,914 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useAuth } from "./AuthProvider";
+import { useStore as useStoreCtx } from "./StoreContext";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Textarea } from "./ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./ui/table";
+import {
+  decideBonusSheet,
+  getBonusMonth,
+  getBonusSettings,
+  reopenBonusSheet,
+  saveBonusSettings,
+  saveBonusSheet,
+  saveTimesheet,
+  setProbation,
+} from "@/lib/bonus-sheet.functions";
+import {
+  kindLabel as kindLabels,
+  kindLabel,
+  resultLabel,
+  sheetStatusLabel,
+  type BonusPerson,
+  type BonusSettings,
+  type Kind,
+  type StoreBonus,
+} from "@/lib/bonus-sheet";
+import { dots, vnd } from "@/lib/revenue";
+
+const select = "h-9 rounded-md border bg-background px-3 text-sm";
+const hrs = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n);
+const pct = (n: number | null) =>
+  n === null ? "—" : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n);
+const coefText = (n: number) =>
+  new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 1 }).format(n);
+const toNumber = (v: string) => Number(v.replace(/[^\d]/g, "") || 0);
+const toDecimal = (v: string) => Number(v.replace(",", ".")) || 0;
+
+function useWrite<T>(action: (d: T) => Promise<unknown>, onDone?: () => void) {
+  const client = useQueryClient();
+  const [error, setError] = useState("");
+  const m = useMutation({
+    mutationFn: async (d: T) => {
+      try {
+        await action(d);
+        return "";
+      } catch (e) {
+        return e instanceof Error ? e.message : "Không lưu được dữ liệu.";
+      }
+    },
+    onSuccess: async (err) => {
+      setError(err);
+      if (err) return;
+      await client.invalidateQueries({ queryKey: ["v1-bonus"] });
+      onDone?.();
+    },
+  });
+  return { run: m.mutate, pending: m.isPending, error };
+}
+const Err = ({ text }: { text: string }) =>
+  text ? (
+    <p role="alert" className="text-sm text-destructive">
+      {text}
+    </p>
+  ) : null;
+
+export type BonusFilters = { employee: string; kind: string };
+
+export function BonusSheetView({
+  month,
+  store,
+  filters,
+}: {
+  month: string;
+  store: string;
+  filters: BonusFilters;
+}) {
+  const { access } = useAuth();
+  const fetch = useServerFn(getBonusMonth);
+  const q = useQuery({
+    queryKey: ["v1-bonus", access?.userId, store, month],
+    queryFn: () => fetch({ data: { month, ...(store !== "all" ? { store } : {}) } }),
+    enabled: !!access && !!store,
+    retry: false,
+  });
+  if (q.isPending) return <p role="status">Đang tải bảng thưởng…</p>;
+  if (q.error)
+    return (
+      <div role="alert" className="rounded-xl border p-4 text-sm">
+        {q.error.message}{" "}
+        <Button variant="outline" onClick={() => q.refetch()}>
+          Thử lại
+        </Button>
+      </div>
+    );
+  if (!q.data.length)
+    return (
+      <p className="rounded-xl border p-8 text-center text-muted-foreground">
+        Không có cửa hàng nào.
+      </p>
+    );
+  return (
+    <div className="space-y-8">
+      {q.data.map((s) => (
+        <StoreSheet key={s.store_id} s={s} month={month} filters={filters} />
+      ))}
+    </div>
+  );
+}
+
+function StoreSheet({
+  s,
+  month,
+  filters,
+}: {
+  s: StoreBonus;
+  month: string;
+  filters: BonusFilters;
+}) {
+  const [open, setOpen] = useState<BonusPerson | null>(null);
+  const [hours, setHours] = useState(false);
+  const [decide, setDecide] = useState(false);
+  const [reopen, setReopen] = useState(false);
+  const saved = s.sheet;
+  const frozen = saved && (saved.status === "submitted" || saved.status === "approved");
+  const people = (frozen ? saved.lines : s.live?.people) ?? saved?.lines ?? [];
+  const settings = (frozen ? saved.settings : s.live?.settings) ?? saved?.settings;
+  const shown = people.filter(
+    (p) =>
+      (!filters.employee || p.employee_id === filters.employee) &&
+      (!filters.kind || p.kind === filters.kind),
+  );
+  const save = useWrite(useServerFn(saveBonusSheet));
+
+  if (s.view === "self") {
+    const mine = saved?.lines[0];
+    return (
+      <section
+        className="rounded-xl border bg-card p-4"
+        aria-label={`Thưởng của tôi ${s.store_name}`}
+      >
+        <h2 className="text-lg font-semibold">{s.store_name}</h2>
+        {!mine ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Bảng thưởng tháng {month} chưa được duyệt. Khi Owner duyệt, kết quả của bạn sẽ hiện ở
+            đây.
+          </p>
+        ) : (
+          <>
+            <PersonSummary p={mine} />
+            <Button className="mt-3" variant="outline" onClick={() => setOpen(mine)}>
+              Xem chi tiết cách tính
+            </Button>
+          </>
+        )}
+        {open && saved && (
+          <PersonDetail p={open} settings={saved.settings} onClose={() => setOpen(null)} />
+        )}
+      </section>
+    );
+  }
+
+  const totals = people.reduce(
+    (t, p) => ({
+      hours: t.hours + p.hours,
+      perf: t.perf + p.performance_bonus,
+      rev: t.rev + p.revenue_bonus,
+      shift: t.shift + p.shift_bonus,
+      att: t.att + p.attendance_bonus,
+      total: t.total + p.total,
+    }),
+    { hours: 0, perf: 0, rev: 0, shift: 0, att: 0, total: 0 },
+  );
+  const revenueReached = frozen ? saved.revenue_reached : s.live?.revenue_reached;
+  const revenueActual = frozen ? saved.revenue_actual : s.live?.revenue_actual;
+  return (
+    <section aria-label={`Bảng thưởng ${s.store_name}`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">{s.store_name}</h2>
+          <p className="text-sm text-muted-foreground">
+            Trạng thái:{" "}
+            <b>{saved ? sheetStatusLabel[saved.status] : "Chưa lập (đang tính trực tiếp)"}</b>
+            {saved?.prepared_by_name && ` · Lập bởi ${saved.prepared_by_name}`}
+            {saved?.decided_at &&
+              ` · ${saved.status === "approved" ? "Duyệt" : "Trả lại"} bởi ${saved.decided_by_name ?? "—"}${
+                saved.decided_role === "operating_partner"
+                  ? " (Operating Partner, được Owner ủy quyền)"
+                  : ""
+              } · ${new Date(saved.decided_at).toLocaleString("vi-VN")}`}
+          </p>
+          {saved?.decision_note && <p className="text-sm">Ghi chú duyệt: {saved.decision_note}</p>}
+          {saved?.reopen_reason && (
+            <p className="text-sm">
+              Mở lại bởi {saved.reopened_by_name} (
+              {new Date(saved.reopened_at ?? "").toLocaleString("vi-VN")}): {saved.reopen_reason}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {!frozen && (
+            <>
+              <Button variant="outline" onClick={() => setHours(true)}>
+                Nhập giờ làm
+              </Button>
+              <Button
+                variant="outline"
+                disabled={save.pending}
+                onClick={() => save.run({ data: { store: s.store_id, month, submit: false } })}
+              >
+                Lưu nháp
+              </Button>
+              <Button
+                disabled={save.pending}
+                onClick={() => save.run({ data: { store: s.store_id, month, submit: true } })}
+              >
+                Gửi duyệt
+              </Button>
+            </>
+          )}
+          {saved?.status === "submitted" && s.can_approve && (
+            <Button onClick={() => setDecide(true)}>Duyệt / trả lại</Button>
+          )}
+          {saved?.status === "approved" && s.is_owner && (
+            <Button variant="outline" onClick={() => setReopen(true)}>
+              Mở lại để sửa
+            </Button>
+          )}
+        </div>
+      </div>
+      <Err text={save.error} />
+      {settings && (
+        <div className="mb-3 grid gap-2 text-sm sm:grid-cols-4">
+          <Fact label="Tổng giờ cả cửa hàng" value={`${hrs(totals.hours)} giờ`} />
+          <Fact
+            label="Quỹ hiệu suất"
+            value={`${vnd(totals.perf)} / ${vnd(settings.performance_fund)}`}
+          />
+          <Fact
+            label={`Quỹ doanh thu (${revenueReached ? "đạt KPI" : "chưa đạt KPI"})`}
+            value={`${vnd(totals.rev)} / ${vnd(revenueReached ? settings.revenue_fund : 0)}`}
+            hint={`Doanh thu thực tế: ${vnd(revenueActual ?? null)}`}
+          />
+          <Fact
+            label="Quỹ chuyên cần"
+            value={`${vnd(totals.att)} / ${vnd(settings.attendance_fund)}`}
+          />
+        </div>
+      )}
+      <div className="overflow-x-auto rounded-xl border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Nhân viên</TableHead>
+              <TableHead>Loại</TableHead>
+              <TableHead className="text-right">Giờ làm</TableHead>
+              <TableHead className="text-right">Checklist giao</TableHead>
+              <TableHead className="text-right">Hoàn thành</TableHead>
+              <TableHead className="text-right">Tỷ lệ %</TableHead>
+              <TableHead className="text-right">Số lần VP</TableHead>
+              <TableHead className="text-right">Điểm VP</TableHead>
+              <TableHead className="text-right">Điểm KPI</TableHead>
+              <TableHead className="text-right">Hệ số</TableHead>
+              <TableHead>Chuyên cần</TableHead>
+              <TableHead className="text-right">Thưởng hiệu suất</TableHead>
+              <TableHead className="text-right">Thưởng DT tháng</TableHead>
+              <TableHead className="text-right">Thưởng DT ca</TableHead>
+              <TableHead className="text-right">Chuyên cần + SN</TableHead>
+              <TableHead className="text-right">Tổng thưởng</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.map((p) => (
+              <TableRow
+                key={p.employee_id}
+                className="cursor-pointer"
+                onClick={() => setOpen(p)}
+                aria-label={`Xem chi tiết ${p.full_name}`}
+              >
+                <TableCell className="font-medium underline-offset-2 hover:underline">
+                  {p.full_name}
+                  {!p.eligible && p.ineligible_reason && (
+                    <span className="block text-xs text-muted-foreground">
+                      {p.ineligible_reason}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell>{kindLabel[p.kind]}</TableCell>
+                <TableCell className="text-right">{hrs(p.hours)}</TableCell>
+                <TableCell className="text-right">{p.tasks_assigned}</TableCell>
+                <TableCell className="text-right">{p.tasks_done}</TableCell>
+                <TableCell className="text-right">{pct(p.checklist_score)}</TableCell>
+                <TableCell className="text-right">{p.violation_count}</TableCell>
+                <TableCell className="text-right">{p.violation_points}</TableCell>
+                <TableCell className="text-right">{pct(p.kpi_score)}</TableCell>
+                <TableCell className="text-right">{coefText(p.coef)}</TableCell>
+                <TableCell>
+                  {p.attendance_ok
+                    ? "Đủ"
+                    : `Không đủ${p.attendance_reason ? ` · ${p.attendance_reason}` : ""}`}
+                </TableCell>
+                <TableCell className="text-right">{vnd(p.performance_bonus)}</TableCell>
+                <TableCell className="text-right">{vnd(p.revenue_bonus)}</TableCell>
+                <TableCell className="text-right">{vnd(p.shift_bonus)}</TableCell>
+                <TableCell className="text-right">
+                  {vnd(p.attendance_bonus + p.birthday_bonus)}
+                </TableCell>
+                <TableCell className="text-right font-semibold">{vnd(p.total)}</TableCell>
+              </TableRow>
+            ))}
+            {!shown.length && (
+              <TableRow>
+                <TableCell colSpan={16} className="p-6 text-center text-muted-foreground">
+                  Chưa có nhân viên phù hợp bộ lọc.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+          {shown.length > 0 && (
+            <TableFooter>
+              <TableRow>
+                <TableCell colSpan={2}>Tổng cửa hàng</TableCell>
+                <TableCell className="text-right">{hrs(totals.hours)}</TableCell>
+                <TableCell colSpan={8} />
+                <TableCell className="text-right">{vnd(totals.perf)}</TableCell>
+                <TableCell className="text-right">{vnd(totals.rev)}</TableCell>
+                <TableCell className="text-right">{vnd(totals.shift)}</TableCell>
+                <TableCell className="text-right">
+                  {vnd(totals.att + people.reduce((t, p) => t + p.birthday_bonus, 0))}
+                </TableCell>
+                <TableCell className="text-right font-semibold">{vnd(totals.total)}</TableCell>
+              </TableRow>
+            </TableFooter>
+          )}
+        </Table>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Bấm vào tên nhân viên để xem chi tiết checklist, vi phạm và cách tính từng khoản thưởng.
+        Quản lý, Partner, Operating Partner không nằm trong quỹ thưởng cửa hàng.
+      </p>
+      {open && settings && (
+        <PersonDetail p={open} settings={settings} onClose={() => setOpen(null)} />
+      )}
+      {hours && (
+        <HoursDialog
+          store={s.store_id}
+          month={month}
+          people={people}
+          onClose={() => setHours(false)}
+        />
+      )}
+      {decide && saved && <DecideDialog id={saved.id} onClose={() => setDecide(false)} />}
+      {reopen && saved && <ReopenDialog id={saved.id} onClose={() => setReopen(false)} />}
+    </section>
+  );
+}
+
+function Fact({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-lg border bg-card p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="font-semibold">{value}</p>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+function PersonSummary({ p }: { p: BonusPerson }) {
+  return (
+    <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+      <Fact label="Giờ làm" value={`${hrs(p.hours)} giờ`} />
+      <Fact label="Điểm KPI" value={`${pct(p.kpi_score)} · hệ số ${coefText(p.coef)}`} />
+      <Fact label="Vi phạm" value={`${p.violation_count} lần · ${p.violation_points} điểm`} />
+      <Fact label="Tổng thưởng" value={vnd(p.total)} />
+    </dl>
+  );
+}
+
+function PersonDetail({
+  p,
+  settings,
+  onClose,
+}: {
+  p: BonusPerson;
+  settings: BonusSettings;
+  onClose: () => void;
+}) {
+  const share = (fund: number, coef: number, amount: number, ok: boolean, why: string | null) =>
+    ok
+      ? `${vnd(fund)} × ${hrs(p.hours)} giờ / tổng giờ cả cửa hàng × hệ số ${coefText(coef)} = ${vnd(amount)}`
+      : `0 đ${why ? ` (${why})` : ""}`;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+        <DialogTitle>{p.full_name}</DialogTitle>
+        <DialogDescription>
+          {p.employee_code} · {kindLabel[p.kind]} · {hrs(p.hours)} giờ (OT {hrs(p.ot_hours)} giờ) ·
+          đi muộn {p.late_count} lần / {p.late_minutes} phút · nghỉ không phép {p.absences} · bỏ ca{" "}
+          {p.abandoned}
+        </DialogDescription>
+        <h3 className="mt-2 font-semibold">1. Điểm KPI</h3>
+        <ul className="list-disc pl-5 text-sm">
+          <li>
+            Điểm checklist ={" "}
+            {p.checklist_score === null
+              ? "chưa có việc được giao (tính là 100)"
+              : `${p.weight_done} / ${p.weight_assigned} trọng số × 100 = ${pct(p.checklist_score)}`}
+          </li>
+          <li>Tổng điểm vi phạm (đã duyệt) = {p.violation_points}</li>
+          <li>
+            Điểm KPI = MAX(0, {pct(p.checklist_score ?? 100)} − {p.violation_points}) ={" "}
+            <b>{pct(p.kpi_score)}</b>
+            {" → "}hệ số <b>{coefText(p.coef)}</b>
+            {!p.eligible && p.ineligible_reason
+              ? ` (không xét thưởng: ${p.ineligible_reason})`
+              : ""}
+          </li>
+        </ul>
+        <h3 className="mt-2 font-semibold">2. Các khoản thưởng</h3>
+        <ul className="list-disc pl-5 text-sm">
+          <li>
+            Hiệu suất:{" "}
+            {share(
+              settings.performance_fund,
+              p.coef,
+              p.performance_bonus,
+              p.eligible,
+              p.ineligible_reason,
+            )}
+          </li>
+          <li>
+            Doanh thu tháng:{" "}
+            {p.revenue_bonus > 0
+              ? share(settings.revenue_fund, p.coef, p.revenue_bonus, true, null)
+              : "0 đ (cửa hàng chưa đạt KPI doanh thu hoặc không đủ điều kiện)"}
+          </li>
+          <li>
+            Chuyên cần:{" "}
+            {share(
+              settings.attendance_fund,
+              p.attendance_coef,
+              p.attendance_bonus,
+              p.attendance_ok,
+              p.attendance_reason,
+            )}
+          </li>
+          <li>
+            Doanh thu ca: {vnd(p.shift_bonus)} ({p.shift_awards.filter((a) => a.amount > 0).length}{" "}
+            ca đạt)
+          </li>
+          {p.birthday_bonus > 0 && <li>Sinh nhật: {vnd(p.birthday_bonus)}</li>}
+          <li>
+            <b>Tổng: {vnd(p.total)}</b>
+          </li>
+        </ul>
+        {p.shift_awards.length > 0 && (
+          <>
+            <h3 className="mt-2 font-semibold">3. Thưởng doanh thu theo ca</h3>
+            <ul className="text-sm">
+              {p.shift_awards.map((a) => (
+                <li key={a.run_id}>
+                  {a.date} · {a.shift} · doanh thu {vnd(a.revenue)} / mốc {vnd(a.target)} →{" "}
+                  {a.amount > 0 ? vnd(a.amount) : `0 đ (${a.reason})`}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <h3 className="mt-2 font-semibold">4. Checklist được giao ({p.tasks.length} việc)</h3>
+        {p.tasks.length ? (
+          <ul className="max-h-60 overflow-y-auto text-sm">
+            {p.tasks.map((t, i) => (
+              <li key={i}>
+                {t.date} · {t.shift} · {t.label} · trọng số {t.weight} ·{" "}
+                <b>{resultLabel[t.result]}</b>
+                {t.reason ? ` (${t.reason})` : ""}
+                {t.verified ? " · đã xác nhận" : ""}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Chưa có việc nào được giao trong tháng.</p>
+        )}
+        <h3 className="mt-2 font-semibold">5. Vi phạm đã duyệt</h3>
+        {p.violations.length ? (
+          <ul className="text-sm">
+            {p.violations.map((v, i) => (
+              <li key={i}>
+                {v.date} · {v.name} · −{v.points} điểm
+                {v.disqualifies ? " · loại khỏi xét thưởng" : ""}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Không có vi phạm.</p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function HoursDialog({
+  store,
+  month,
+  people,
+  onClose,
+}: {
+  store: string;
+  month: string;
+  people: BonusPerson[];
+  onClose: () => void;
+}) {
+  const [rows, setRows] = useState(() =>
+    people.map((p) => ({
+      employee_id: p.employee_id,
+      full_name: p.full_name,
+      probation: p.kind === "probation",
+      hours: String(p.hours || ""),
+      ot_hours: String(p.ot_hours || ""),
+      late_count: String(p.late_count || ""),
+      late_minutes: String(p.late_minutes || ""),
+      unexcused_absences: String(p.absences || ""),
+      abandoned_shifts: String(p.abandoned || ""),
+      approved_leave_days: String(p.leave_days || ""),
+    })),
+  );
+  const save = useWrite(useServerFn(saveTimesheet), onClose);
+  const probation = useWrite(useServerFn(setProbation));
+  const set = (i: number, k: string, v: string) =>
+    setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const cols: [string, string][] = [
+    ["hours", "Giờ làm"],
+    ["ot_hours", "Giờ OT duyệt"],
+    ["late_count", "Số lần muộn"],
+    ["late_minutes", "Số phút muộn"],
+    ["unexcused_absences", "Nghỉ không phép"],
+    ["abandoned_shifts", "Bỏ ca"],
+    ["approved_leave_days", "Nghỉ phép duyệt (ngày)"],
+  ];
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+        <DialogTitle>Nhập giờ làm tháng {month}</DialogTitle>
+        <DialogDescription>
+          Nhập tổng giờ làm thực tế và chuyên cần của từng người trong tháng. Nghỉ phép và đổi ca đã
+          duyệt không tính là vi phạm.
+        </DialogDescription>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Nhân viên</TableHead>
+                <TableHead>Thử việc</TableHead>
+                {cols.map(([k, l]) => (
+                  <TableHead key={k}>{l}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r, i) => (
+                <TableRow key={r.employee_id}>
+                  <TableCell className="font-medium">{r.full_name}</TableCell>
+                  <TableCell>
+                    <input
+                      type="checkbox"
+                      aria-label={`Thử việc ${r.full_name}`}
+                      checked={r.probation}
+                      onChange={(e) => {
+                        set(i, "probation", e.target.checked as unknown as string);
+                        probation.run({ data: { employee: r.employee_id, on: e.target.checked } });
+                      }}
+                    />
+                  </TableCell>
+                  {cols.map(([k, l]) => (
+                    <TableCell key={k}>
+                      <Input
+                        aria-label={`${l} ${r.full_name}`}
+                        inputMode="decimal"
+                        className="w-20"
+                        value={(r as Record<string, unknown>)[k] as string}
+                        onChange={(e) => set(i, k, e.target.value)}
+                      />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+        <Err text={save.error || probation.error} />
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            Hủy
+          </Button>
+          <Button
+            disabled={save.pending}
+            onClick={() =>
+              save.run({
+                data: {
+                  store,
+                  month,
+                  rows: rows.map((r) => ({
+                    employee_id: r.employee_id,
+                    hours: toDecimal(r.hours),
+                    ot_hours: toDecimal(r.ot_hours),
+                    late_count: Math.round(toDecimal(r.late_count)),
+                    late_minutes: Math.round(toDecimal(r.late_minutes)),
+                    unexcused_absences: Math.round(toDecimal(r.unexcused_absences)),
+                    abandoned_shifts: Math.round(toDecimal(r.abandoned_shifts)),
+                    approved_leave_days: toDecimal(r.approved_leave_days),
+                    note: "",
+                  })),
+                },
+              })
+            }
+          >
+            Lưu giờ làm
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DecideDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const [note, setNote] = useState("");
+  const w = useWrite(useServerFn(decideBonusSheet), onClose);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogTitle>Duyệt bảng thưởng</DialogTitle>
+        <DialogDescription>
+          Duyệt = chốt bảng thưởng; sau đó không ai sửa được, chỉ Owner mở lại kèm lý do.
+        </DialogDescription>
+        <Label htmlFor="bonus-note">Ghi chú (bắt buộc khi trả lại)</Label>
+        <Textarea id="bonus-note" value={note} onChange={(e) => setNote(e.target.value)} />
+        <Err text={w.error} />
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            disabled={w.pending}
+            onClick={() => w.run({ data: { id, action: "request_changes", note } })}
+          >
+            Yêu cầu chỉnh sửa
+          </Button>
+          <Button
+            disabled={w.pending}
+            onClick={() => w.run({ data: { id, action: "approve", note } })}
+          >
+            Duyệt và chốt
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ReopenDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const [reason, setReason] = useState("");
+  const w = useWrite(useServerFn(reopenBonusSheet), onClose);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogTitle>Mở lại bảng thưởng đã chốt</DialogTitle>
+        <DialogDescription>Lý do được lưu vào lịch sử.</DialogDescription>
+        <Label htmlFor="reopen-reason">Lý do</Label>
+        <Textarea id="reopen-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+        <Err text={w.error} />
+        <div className="flex justify-end">
+          <Button disabled={w.pending} onClick={() => w.run({ data: { id, reason } })}>
+            Mở lại
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Owner: edit the chain-wide bonus settings. */
+export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
+  const [f, setF] = useState(() => ({
+    performance_fund: dots(String(settings.performance_fund)),
+    revenue_fund: dots(String(settings.revenue_fund)),
+    revenue_target: dots(String(settings.revenue_target)),
+    shift_bonus: dots(String(settings.shift_bonus)),
+    shift_target: dots(String(settings.shift_target)),
+    shift_target_evening: dots(String(settings.shift_target_evening)),
+    attendance_fund: dots(String(settings.attendance_fund)),
+    full_time_hours: String(settings.full_time_hours),
+    part_time_min_hours: String(settings.part_time_min_hours),
+    attendance_late_step: String(Math.round(Number(settings.attendance_late_step) * 100)),
+    attendance_zero_on_absence: settings.attendance_zero_on_absence,
+    bands: settings.coef_bands.map((b) => ({ min: String(b.min), coef: String(b.coef) })),
+  }));
+  const [done, setDone] = useState(false);
+  const w = useWrite(useServerFn(saveBonusSettings), () => setDone(true));
+  const money: [keyof typeof f, string][] = [
+    ["performance_fund", "Quỹ thưởng hiệu suất / cửa hàng / tháng"],
+    ["revenue_fund", "Quỹ thưởng doanh thu tháng (khi đạt KPI)"],
+    ["revenue_target", "Doanh thu mục tiêu tháng (mặc định)"],
+    ["attendance_fund", "Quỹ thưởng chuyên cần / cửa hàng / tháng"],
+    ["shift_bonus", "Thưởng mỗi người khi ca đạt doanh thu"],
+    ["shift_target", "Mốc doanh thu ca (ca sáng, chiều…)"],
+    ["shift_target_evening", "Mốc doanh thu ca tối"],
+  ];
+  return (
+    <section className="mb-6 rounded-xl border bg-card p-4" aria-label="Cài đặt thưởng">
+      <h2 className="mb-3 font-semibold">Cài đặt thưởng (Owner)</h2>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {money.map(([k, l]) => (
+          <div key={k}>
+            <Label htmlFor={`cfg-${k}`}>{l}</Label>
+            <Input
+              id={`cfg-${k}`}
+              inputMode="numeric"
+              value={f[k] as string}
+              onChange={(e) => setF({ ...f, [k]: dots(e.target.value) })}
+            />
+          </div>
+        ))}
+        <div>
+          <Label htmlFor="cfg-ft">Chuẩn giờ Full-time / tháng</Label>
+          <Input
+            id="cfg-ft"
+            value={f.full_time_hours}
+            onChange={(e) => setF({ ...f, full_time_hours: e.target.value })}
+          />
+        </div>
+        <div>
+          <Label htmlFor="cfg-pt">Part-time tối thiểu (giờ) để xét chuyên cần</Label>
+          <Input
+            id="cfg-pt"
+            value={f.part_time_min_hours}
+            onChange={(e) => setF({ ...f, part_time_min_hours: e.target.value })}
+          />
+        </div>
+        <div>
+          <Label htmlFor="cfg-late">Mỗi lần đi muộn trừ (% chuyên cần)</Label>
+          <Input
+            id="cfg-late"
+            value={f.attendance_late_step}
+            onChange={(e) => setF({ ...f, attendance_late_step: e.target.value })}
+          />
+        </div>
+      </div>
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={f.attendance_zero_on_absence}
+          onChange={(e) => setF({ ...f, attendance_zero_on_absence: e.target.checked })}
+        />
+        Nghỉ không phép hoặc tự ý bỏ ca thì mất thưởng chuyên cần
+      </label>
+      <h3 className="mt-4 text-sm font-semibold">
+        Thang hệ số KPI (điểm từ … trở lên → hệ số, tối đa 1,0)
+      </h3>
+      <div className="mt-2 flex flex-wrap gap-3">
+        {f.bands.map((b, i) => (
+          <div key={i} className="flex items-center gap-1 text-sm">
+            <Input
+              aria-label={`Điểm từ, mốc ${i + 1}`}
+              className="w-16"
+              value={b.min}
+              onChange={(e) =>
+                setF({
+                  ...f,
+                  bands: f.bands.map((x, j) => (j === i ? { ...x, min: e.target.value } : x)),
+                })
+              }
+            />
+            <span>→</span>
+            <Input
+              aria-label={`Hệ số, mốc ${i + 1}`}
+              className="w-16"
+              value={b.coef}
+              onChange={(e) =>
+                setF({
+                  ...f,
+                  bands: f.bands.map((x, j) => (j === i ? { ...x, coef: e.target.value } : x)),
+                })
+              }
+            />
+          </div>
+        ))}
+        <span className="self-center text-sm text-muted-foreground">
+          Dưới mốc thấp nhất: hệ số 0
+        </span>
+      </div>
+      <Err text={w.error} />
+      {done && !w.error && <p className="mt-2 text-sm text-green-700">Đã lưu cài đặt.</p>}
+      <Button
+        className="mt-3"
+        disabled={w.pending}
+        onClick={() => {
+          setDone(false);
+          w.run({
+            data: {
+              performance_fund: toNumber(f.performance_fund),
+              revenue_fund: toNumber(f.revenue_fund),
+              revenue_target: toNumber(f.revenue_target),
+              shift_bonus: toNumber(f.shift_bonus),
+              shift_target: toNumber(f.shift_target),
+              shift_target_evening: toNumber(f.shift_target_evening),
+              attendance_fund: toNumber(f.attendance_fund),
+              full_time_hours: toDecimal(f.full_time_hours),
+              part_time_min_hours: toDecimal(f.part_time_min_hours),
+              attendance_late_step: toDecimal(f.attendance_late_step) / 100,
+              attendance_zero_on_absence: f.attendance_zero_on_absence,
+              coef_bands: f.bands.map((b) => ({ min: toDecimal(b.min), coef: toDecimal(b.coef) })),
+            },
+          });
+        }}
+      >
+        Lưu cài đặt
+      </Button>
+    </section>
+  );
+}
+
+export function useBonusPeople(data: StoreBonus[] | undefined) {
+  return useMemo(
+    () =>
+      (data ?? []).flatMap((s) =>
+        (
+          (s.sheet?.status === "submitted" || s.sheet?.status === "approved"
+            ? s.sheet.lines
+            : s.live?.people) ?? []
+        ).map((p) => ({ id: p.employee_id, name: p.full_name, kind: p.kind as Kind })),
+      ),
+    [data],
+  );
+}
+
+/** Tab "Bảng thưởng tháng" of the KPI & Thưởng page. */
+export function BonusTab({
+  month,
+  employee,
+  kind,
+  onFilter,
+}: {
+  month: string;
+  employee: string;
+  kind: string;
+  onFilter: (f: Partial<BonusFilters>) => void;
+}) {
+  const { access } = useAuth();
+  const { store } = useStoreCtx();
+  const fetch = useServerFn(getBonusMonth);
+  const q = useQuery({
+    queryKey: ["v1-bonus", access?.userId, store, month],
+    queryFn: () => fetch({ data: { month, ...(store !== "all" ? { store } : {}) } }),
+    enabled: !!access && !!store,
+    retry: false,
+  });
+  const fetchSettings = useServerFn(getBonusSettings);
+  const cfg = useQuery({
+    queryKey: ["v1-bonus", "settings", access?.userId],
+    queryFn: () => fetchSettings(),
+    enabled: !!access?.owner,
+    retry: false,
+  });
+  const people = useBonusPeople(q.data);
+  const full = q.data?.some((x) => x.view === "full");
+  return (
+    <>
+      {full && (
+        <div className="mb-4 grid gap-3 sm:grid-cols-2">
+          <select
+            aria-label="Nhân viên"
+            className={select}
+            value={employee}
+            onChange={(e) => onFilter({ employee: e.target.value })}
+          >
+            <option value="">Tất cả nhân viên</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Loại nhân viên"
+            className={select}
+            value={kind}
+            onChange={(e) => onFilter({ kind: e.target.value })}
+          >
+            <option value="">Mọi loại nhân viên</option>
+            {Object.entries(kindLabels).map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {access?.owner && cfg.data && (
+        <BonusSettingsCard key={JSON.stringify(cfg.data)} settings={cfg.data} />
+      )}
+      <BonusSheetView month={month} store={store} filters={{ employee, kind }} />
+    </>
+  );
+}
