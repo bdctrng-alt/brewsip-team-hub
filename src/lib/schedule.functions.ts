@@ -5,6 +5,7 @@ import {
   publishInput,
   registrationInput,
   scheduleInput,
+  seenInput,
   shiftTypeInput,
   weekInput,
 } from "./schedule";
@@ -34,3 +35,7 @@ export const getMyShifts = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(myShiftsInput)
   .handler(async ({ data }) => (await load()).readMyShifts(data));
+export const markShiftsSeen = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(seenInput)
+  .handler(async ({ data }) => (await load()).markSeen(data));

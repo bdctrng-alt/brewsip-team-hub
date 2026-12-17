@@ -26,6 +26,7 @@ import {
   type ShiftType,
 } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
+import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
@@ -161,6 +162,15 @@ function SchedulePage() {
                 </TabsContent>
               )}
               <TabsContent value="lich">
+                <ExtraShiftNotice
+                  shifts={d.assignments.filter(
+                    (a) =>
+                      a.employee_id === d.my_employee_id &&
+                      a.extra &&
+                      !a.seen &&
+                      d.status === "published",
+                  )}
+                />
                 <WeekView d={d} />
               </TabsContent>
               {d.can_manage && (
@@ -533,6 +543,18 @@ function WeekView({ d }: { d: ScheduleWeek }) {
                         >
                           {name.get(a.employee_id) ?? "Nhân viên"}
                           {a.employee_id === d.my_employee_id ? " (bạn)" : ""}
+                          {a.extra && (
+                            <span className="font-normal text-amber-700">
+                              {" "}
+                              (xếp thêm
+                              {d.can_manage && d.status === "published"
+                                ? a.seen
+                                  ? ", đã xem"
+                                  : ", chưa xem"
+                                : ""}
+                              )
+                            </span>
+                          )}
                         </span>
                       </span>
                     ))}

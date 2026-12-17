@@ -19,7 +19,15 @@ export type SchedPerson = {
   position: string | null;
 };
 export type Registration = { employee_id: string; date: string; shift_type_id: string };
-export type Assignment = Registration & { shift_name: string; start: string; end: string };
+export type Assignment = Registration & {
+  id: string;
+  shift_name: string;
+  start: string;
+  end: string;
+  /** Outside the hours the person registered (SQL 16b): they are told and confirm "Đã xem". */
+  extra: boolean;
+  seen: boolean;
+};
 export type ScheduleWeek = {
   week_start: string;
   deadline: string;
@@ -35,6 +43,9 @@ export type ScheduleWeek = {
   assignments: Assignment[];
 };
 export type MyShift = {
+  id: string;
+  extra: boolean;
+  seen: boolean;
   date: string;
   store_id: string;
   store_name: string;
@@ -72,6 +83,7 @@ export const shiftTypeInput = z
     active: z.boolean(),
   })
   .refine((v) => v.end > v.start, { message: "Giờ kết thúc phải sau giờ bắt đầu", path: ["end"] });
+export const seenInput = z.object({ ids: z.array(z.uuid()).min(1).max(100) });
 export const myShiftsInput = z.object({ from: isoDate, to: isoDate });
 
 // ───────── date helpers (pure, timezone-free: work on YYYY-MM-DD strings) ─────────

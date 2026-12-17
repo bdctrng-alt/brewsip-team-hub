@@ -14,6 +14,7 @@ import { getOperationalProgress } from "@/lib/operations.functions";
 import { getDashboard, getMyPay } from "@/lib/v1.functions";
 import { getMyShifts } from "@/lib/schedule.functions";
 import { addDays, dayLabel } from "@/lib/schedule";
+import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { formatVnd } from "@/lib/raise";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
@@ -157,6 +158,7 @@ function Dashboard() {
           </p>
         </section>
       )}
+      <ExtraShiftNotice shifts={(myShifts.data ?? []).filter((x) => x.extra && !x.seen)} />
       {myShifts.data && (
         <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Lịch làm của bạn">
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -173,6 +175,7 @@ function Dashboard() {
                 <li key={`${x.date}-${x.shift_name}-${x.store_id}`}>
                   <b>{x.date === todayDate ? "Hôm nay" : dayLabel(x.date)}</b>: {x.shift_name}{" "}
                   {x.start}–{x.end}
+                  {x.extra && <span className="text-amber-700"> · ca xếp thêm</span>}
                   {stores.length > 1 ? ` · ${x.store_name}` : ""}
                 </li>
               ))}

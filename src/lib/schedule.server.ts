@@ -7,6 +7,7 @@ import type {
   publishInput,
   registrationInput,
   scheduleInput,
+  seenInput,
   shiftTypeInput,
   weekInput,
 } from "./schedule";
@@ -81,4 +82,10 @@ export async function readMyShifts(input: z.infer<typeof myShiftsInput>) {
   const r = await supabase.rpc("brewsip_my_shifts", { _from: input.from, _to: input.to });
   fail(r.error, "Không tải được lịch của bạn.");
   return (r.data ?? []) as MyShift[];
+}
+export async function markSeen(input: z.infer<typeof seenInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_shift_seen", { _ids: input.ids });
+  fail(r.error, "Không lưu được.");
+  return { count: (r.data ?? 0) as number };
 }
