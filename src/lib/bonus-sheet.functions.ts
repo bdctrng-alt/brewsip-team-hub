@@ -54,3 +54,6 @@ export const saveTaskResult = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(taskResultInput)
   .handler(async ({ data }) => (await load()).saveTaskResult(data));
+export const getBonusSettings = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .handler(async () => (await load()).readSettings());

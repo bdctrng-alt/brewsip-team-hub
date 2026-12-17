@@ -169,3 +169,11 @@ Order: … → 13 → `14-fix-round-1.draft.sql`; inverse `14-fix-round-1.rollba
 - `brewsip_person_names` labels an Owner without an employee row as "Chủ thương hiệu".
 
 Staging acceptance: `acceptance/staging-14-acceptance.sql` (QA accounts, rollback-only) = 76/76. Backup before 14: schema `backup_pre_14_20261211` + `Brewsip-Backups/Staging-pre-14-20261211-1150/`. Production needs 13 then 14, each with a fresh backup, only after the Owner accepts the Staging retest.
+
+## Monthly KPI & bonus (15, 15b, 15c) — applied on Staging 2026-12-17, NOT on Production
+Order: … → 14 → `15-monthly-kpi-bonus.draft.sql` → `15b-kpi-results-tables.draft.sql` → `15c-monthly-bonus-rpcs.draft.sql`.
+Inverse: `15-monthly-kpi-bonus.rollback.draft.sql` (drop 15c functions first: `DROP FUNCTION` each `brewsip_bonus_*`, `brewsip_timesheet_save`, `brewsip_set_probation`, `brewsip_run_kpi`, `brewsip_shift_detail_save`, `brewsip_task_result_save`, `brewsip_rule_set_disqualifies`, `private.v1_bonus_*`, `private.v1_kpi_coef`, `private.v1_split_fund`, `private.v1_run_editable`).
+15b exists because `private.v1_guard_history` locks closed runs and restamps `performed_by`; KPI data therefore lives in `shift_run_details` + `checklist_task_results`, not on runs/responses.
+Formula = `src/lib/bonus.ts` (tests `src/test/bonus.test.ts`); SQL `private.v1_split_fund` gives the same Owner example (Khải 130.145/260.291, Uyên 99.041/198.081).
+Staging checks (rollback-only, QA accounts): staff/other-store manager blocked from hours/roster; leader sets roster/revenue/results on a closed run; no self-verification; manager can't approve own sheet; delegated OP approves; only Owner reopens; locked lines can't be edited; staff sees only own approved line.
+Backup before 15: schema `backup_pre_15_20261217`; log `Brewsip-Backups/Staging-SQL15-run-log-20261217.md`.

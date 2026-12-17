@@ -7,7 +7,7 @@ import { useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
 import { Input } from "@/components/ui/input";
 import { BonusSettingsCard, BonusSheetView, useBonusPeople } from "@/components/BonusSheet";
-import { getBonusMonth } from "@/lib/bonus-sheet.functions";
+import { getBonusMonth, getBonusSettings } from "@/lib/bonus-sheet.functions";
 import { kindLabel } from "@/lib/bonus-sheet";
 import { localDate } from "@/lib/performance";
 
@@ -44,7 +44,14 @@ function BonusPage() {
   });
   const people = useBonusPeople(q.data);
   const full = q.data?.some((x) => x.view === "full");
-  const settings = q.data?.find((x) => x.live)?.live?.settings;
+  const fetchSettings = useServerFn(getBonusSettings);
+  const cfg = useQuery({
+    queryKey: ["v1-bonus", "settings", access?.userId],
+    queryFn: () => fetchSettings(),
+    enabled: !!access?.owner,
+    retry: false,
+  });
+  const settings = cfg.data;
   return (
     <>
       <PageHeader

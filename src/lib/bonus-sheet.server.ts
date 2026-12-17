@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { v1Caller } from "./v1.server";
 import type {
+  BonusSettings,
   probationInput,
   RunKpi,
   settingsInput,
@@ -116,4 +117,10 @@ export async function saveTaskResult(input: z.infer<typeof taskResultInput>) {
   });
   fail(r.error, "Không lưu được kết quả công việc.");
   return { ok: true };
+}
+export async function readSettings() {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_bonus_settings", { _store: null });
+  fail(r.error, "Không tải được cài đặt thưởng.");
+  return (r.data ?? null) as BonusSettings | null;
 }
