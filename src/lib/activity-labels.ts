@@ -8,6 +8,8 @@ export const ACTIONS: Record<string, string> = {
   account_reactivated: "Mở lại tài khoản",
   store_role_changed: "Đổi vai trò tại cửa hàng",
   BOOTSTRAP_OWNER: "Tạo tài khoản chủ",
+  login_password_reset: "Đặt lại mật khẩu cho",
+  phone_login_created: "Tạo đăng nhập bằng số điện thoại cho",
 };
 
 export const TABLES: Record<string, string> = {
@@ -41,6 +43,17 @@ export const TABLES: Record<string, string> = {
   violation_rules: "quy tắc vi phạm",
   violation_categories: "danh mục vi phạm",
   account_invitations: "lời mời đăng nhập",
+  attendance_corrections: "sửa chấm công",
+  attendance_records: "chấm công",
+  employee_store_links: "cửa hàng của nhân viên",
+  kiosk_devices: "máy chấm công",
+  payroll_lines: "dòng bảng lương",
+  payroll_sheets: "bảng lương",
+  salary_advances: "ứng lương",
+  schedule_assignments: "lịch làm",
+  schedule_weeks: "lịch tuần",
+  shift_registrations: "đăng ký ca",
+  shift_types: "khung ca",
   training_material_stores: "cửa hàng dùng tài liệu",
 };
 
@@ -48,6 +61,11 @@ export function describeActivity(action: string, table: string) {
   const a = ACTIONS[action] ?? action;
   const t = TABLES[table] ?? table;
   // Account actions already name the thing they act on.
-  if (["account_locked", "account_reactivated", "BOOTSTRAP_OWNER"].includes(action)) return a;
+  if (
+    ["account_locked", "account_reactivated", "BOOTSTRAP_OWNER", "store_role_changed"].includes(
+      action,
+    )
+  )
+    return a;
   return `${a} ${t}`;
 }

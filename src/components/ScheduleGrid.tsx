@@ -125,7 +125,7 @@ export function ScheduleGrid({
           Mới xếp, chưa lưu
         </span>
         <span className="px-1 py-0.5 text-muted-foreground">
-          “ngoài ĐK” = xếp ngoài giờ người đó đã đăng ký
+          “ngoài giờ ĐK” = xếp vào giờ người đó không đăng ký
         </span>
       </div>
       <div className="overflow-x-auto rounded-xl border bg-card">
@@ -220,7 +220,7 @@ export function ScheduleGrid({
                               </div>
                               {(extra || clash) && (
                                 <div className="text-[11px]">
-                                  {clash ? "trùng giờ" : extra ? "ngoài ĐK" : ""}
+                                  {clash ? "trùng giờ" : extra ? "ngoài giờ ĐK" : ""}
                                   {a?.extra && d.status === "published" && !clash
                                     ? a.seen
                                       ? " · đã xem"

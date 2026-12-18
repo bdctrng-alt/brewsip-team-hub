@@ -174,7 +174,7 @@ function Sheet({ d }: { d: PayMonth }) {
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="text-sm">
           <h2 className="text-base font-semibold">
-            Bảng lương tháng {d.month} ·{" "}
+            Bảng lương tháng {d.month.split("-").reverse().join("/")} ·{" "}
             {sheet ? PAY_STATUS[sheet.status] : "Chưa lưu (số liệu xem trước)"}
           </h2>
           <p className="text-muted-foreground">
@@ -557,8 +557,8 @@ function MyAdvance({ store }: { store: string }) {
         ngày {quote.from_day}. Khoản đã duyệt sẽ tự trừ vào lương cuối tháng.
       </p>
       <p className="mt-2 text-sm">
-        Lương đã làm tháng {quote.month} (đến hôm nay): <b>{vnd(quote.earned)}</b> · Được ứng tối
-        đa: <b>{vnd(quote.limit)}</b>
+        Lương đã làm tháng {quote.month.split("-").reverse().join("/")} (đến hôm nay):{" "}
+        <b>{vnd(quote.earned)}</b> · Được ứng tối đa: <b>{vnd(quote.limit)}</b>
       </p>
       {quote.can_request ? (
         <form
@@ -639,7 +639,9 @@ function AdvanceAdmin({ store, month }: { store: string; month: string }) {
   if (!q.data) return null;
   return (
     <section className="mb-6 rounded-xl border bg-card p-4">
-      <h2 className="mb-2 font-semibold">Yêu cầu ứng lương tháng {month}</h2>
+      <h2 className="mb-2 font-semibold">
+        Yêu cầu ứng lương tháng {month.split("-").reverse().join("/")}
+      </h2>
       {q.data.requests.length === 0 ? (
         <p className="text-sm text-muted-foreground">Chưa có yêu cầu nào.</p>
       ) : (
