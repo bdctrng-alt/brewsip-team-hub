@@ -107,7 +107,7 @@ function Payroll() {
     <>
       <PageHeader
         title="Bảng lương"
-        desc="Thực nhận = lương cứng + giờ làm × lương giờ + tăng ca + thưởng tháng + phụ cấp ăn ± cộng/trừ khác"
+        desc="Thực nhận = lương cứng + giờ làm × lương giờ + tăng ca + thưởng tháng + phụ cấp ăn − đã ứng ± cộng/trừ khác"
       />
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <div>
@@ -253,7 +253,7 @@ function Sheet({ d }: { d: PayMonth }) {
                         aria-label={`Cộng/trừ khác ${l.full_name}`}
                         className="w-32"
                         inputMode="numeric"
-                        placeholder="-200.000"
+                        placeholder="0"
                         value={adj[l.employee_id]?.adjust ?? ""}
                         onChange={(e) => {
                           const raw = e.target.value;
@@ -546,6 +546,8 @@ function MyAdvance({ store }: { store: string }) {
   const cancel = useWrite(useServerFn(cancelAdvance));
   if (!q.data?.employee) return null;
   const { quote, requests } = q.data;
+  // People without pay this month (e.g. no salary entered) see nothing to ask for.
+  if (quote.earned <= 0 && requests.length === 0) return null;
   const n = parseMoney(amount);
   return (
     <section className="mb-6 rounded-xl border bg-card p-4">
