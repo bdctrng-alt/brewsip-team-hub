@@ -10,6 +10,9 @@ import {
   weekDays,
   weekInput,
   weekStartOf,
+  shiftState,
+  initials,
+  gridDayLabel,
 } from "@/lib/schedule";
 
 const store = "54e7b1bc-f6f9-496b-9cab-fd12bb207316";
@@ -88,5 +91,30 @@ describe("lịch làm: rảnh theo các ca đã đăng ký", () => {
     expect(coveredBy({ start: "07:00", end: "23:00" }, [sang, toi])).toBe(false);
     expect(coveredBy(sang, [])).toBe(false);
     expect(coveredBy(sang, [sang])).toBe(true);
+  });
+});
+
+describe("week grid helpers (Owner 2026-12-18)", () => {
+  const base = { started: true, ended: true, leave_reason: null };
+  const rec = (i: string | null, o: string | null, late = false) => ({
+    check_in: i,
+    check_out: o,
+    late,
+  });
+  it("colours each shift by what happened", () => {
+    expect(shiftState({ ...base, started: false, ended: false, record: null })).toBe("upcoming");
+    expect(shiftState({ ...base, record: null })).toBe("absent");
+    expect(shiftState({ ...base, leave_reason: "Ốm", record: null })).toBe("leave");
+    expect(shiftState({ ...base, ended: false, record: rec("x", null) })).toBe("working");
+    expect(shiftState({ ...base, record: rec("x", null) })).toBe("open");
+    expect(shiftState({ ...base, record: rec("x", "y") })).toBe("ontime");
+    expect(shiftState({ ...base, record: rec("x", "y", true) })).toBe("late");
+  });
+  it("makes initials and short day labels", () => {
+    expect(initials("Trang Bùi")).toBe("TB");
+    expect(initials("Nguyễn Văn Lâm")).toBe("VL");
+    expect(initials("Quang")).toBe("QU");
+    expect(gridDayLabel("2026-12-14")).toBe("TH 2 14/12");
+    expect(gridDayLabel("2026-12-20")).toBe("CN 20/12");
   });
 });
