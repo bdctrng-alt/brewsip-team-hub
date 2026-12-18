@@ -5,6 +5,7 @@ import {
   getVerifiedUser,
   hasPendingInvite,
 } from "@/lib/supabase-access";
+import { mustChangePassword } from "@/lib/phone-login";
 import { AccessGuard } from "@/components/AccessGuard";
 import { AppShell } from "@/components/AppShell";
 
@@ -27,6 +28,8 @@ export const Route = createFileRoute("/_authenticated")({
     bindPendingInvite(user.id);
     // An invited user who has not set a password yet never reaches the dashboard, in any tab.
     if (hasPendingInvite(user.id)) throw redirect({ to: "/accept-invite", replace: true });
+    // A manager-issued temporary password must be replaced before using the app (SQL 21).
+    if (mustChangePassword(user)) throw redirect({ to: "/doi-mat-khau", replace: true });
   },
   pendingComponent: () => (
     <p role="status" className="p-8 text-center">

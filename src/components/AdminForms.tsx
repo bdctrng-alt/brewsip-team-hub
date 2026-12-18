@@ -1,3 +1,4 @@
+import { displayLogin } from "@/lib/phone-login";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -342,7 +343,7 @@ export function LinkForm({
             {candidates.map((c) => (
               <option key={c.user_id} value={c.user_id ?? ""}>
                 {c.full_name}
-                {c.email ? ` · ${c.email}` : ""}
+                {c.email ? ` · ${displayLogin(c.email)}` : ""}
               </option>
             ))}
           </select>
@@ -453,7 +454,7 @@ export function AccountDetail({
   return (
     <Modal
       title={account.full_name}
-      desc={account.email ?? "Chưa có email đăng nhập"}
+      desc={displayLogin(account.email) || "Chưa có tài khoản đăng nhập"}
       onClose={onClose}
     >
       <div className="space-y-4 text-sm">

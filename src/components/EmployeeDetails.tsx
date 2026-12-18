@@ -11,6 +11,7 @@ import type { EmployeeInput } from "@/lib/access";
 import { useAuth } from "./AuthProvider";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
 import { Button } from "./ui/button";
+import { LoginSection } from "./LoginSection";
 export function EmployeeDetails({
   employee,
   onClose,
@@ -58,6 +59,7 @@ export function EmployeeDetails({
                 : "Đã nghỉ việc"}
           </dd>
         </dl>
+        {employee.id && <LoginSection employeeId={employee.id} storeId={employee.store_id} />}
         {employee.id && <SalarySection employeeId={employee.id} />}
         <h2 className="font-semibold">Lịch sử trạng thái</h2>
         {history.isPending ? (

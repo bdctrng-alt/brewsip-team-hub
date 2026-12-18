@@ -1,3 +1,4 @@
+import { displayLogin } from "@/lib/phone-login";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -17,7 +18,7 @@ export function AccountMenu() {
   const [error, setError] = useState("");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const name = profile?.full_name?.trim() || user?.email || "Tài khoản";
+  const name = profile?.full_name?.trim() || displayLogin(user?.email) || "Tài khoản";
   async function logout() {
     setBusy(true);
     setError("");
@@ -53,13 +54,20 @@ export function AccountMenu() {
       <DropdownMenuContent align="end" className="w-72">
         <DropdownMenuLabel className="break-words">{name}</DropdownMenuLabel>
         <div className="space-y-1 px-2 pb-2 text-xs text-muted-foreground">
-          <p className="break-words">{user?.email}</p>
+          <p className="break-words">{displayLogin(user?.email)}</p>
           {profile?.phone && <p>{profile.phone}</p>}
           {profile?.is_active === false && <p>Tài khoản đang ngừng hoạt động.</p>}
           {profileError && <p role="alert">{profileError}</p>}
         </div>
         <DropdownMenuSeparator />
-        <div className="p-2">
+        <div className="space-y-2 p-2">
+          <Button
+            variant="ghost"
+            className="w-full"
+            onClick={() => void navigate({ to: "/doi-mat-khau" })}
+          >
+            Đổi mật khẩu
+          </Button>
           {error && (
             <p role="alert" className="mb-2 text-xs text-destructive">
               {error}
