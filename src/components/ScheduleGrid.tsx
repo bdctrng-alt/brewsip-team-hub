@@ -243,9 +243,9 @@ export function ScheduleGrid({
                       </span>
                     )}
                     <span className="min-w-0 leading-tight">
-                      <span className="block truncate">{e.name}</span>
+                      <span className="block">{e.name}</span>
                       {e.position && (
-                        <span className="block truncate text-[11px] font-normal text-muted-foreground">
+                        <span className="block text-[11px] font-normal text-muted-foreground">
                           {e.position}
                         </span>
                       )}
