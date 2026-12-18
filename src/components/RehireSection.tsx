@@ -14,7 +14,7 @@ const today = () => {
 };
 
 /**
- * Nghỉ việc / quay lại làm (SQL 25). Only Owner or the store's Partner see "Cho quay lại làm";
+ * Nghỉ việc / quay lại làm (SQL 26). Only Owner or the store's Partner see "Cho quay lại làm";
  * a reason and the return date are required and kept with who did it.
  */
 export function RehireSection({

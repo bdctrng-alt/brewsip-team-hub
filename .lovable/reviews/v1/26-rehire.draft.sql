@@ -1,4 +1,4 @@
--- 25 — Nhân viên đã nghỉ việc quay lại làm. Runs after 24 (independent of 23).
+-- 26 — Nhân viên đã nghỉ việc quay lại làm. Runs after 25 (independent of 23).
 -- Owner decision (2026-12-18):
 --   * The old profile is reused (same staff code, salary and violation history).
 --   * Only the Owner or a Partner of the employee's store may change "Đã nghỉ việc" → back to work,
@@ -115,7 +115,7 @@ BEGIN
       ORDER BY x.created_at DESC, (x.action='rehired') DESC) FROM public.employee_status_events x WHERE x.employee_id=e.id), '[]'::jsonb));
 END $$;
 
-CREATE FUNCTION public.brewsip_rehire_contract() RETURNS int LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT 25 $$;
+CREATE FUNCTION public.brewsip_rehire_contract() RETURNS int LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT 26 $$;
 
 REVOKE ALL ON FUNCTION private.v1_can_rehire(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.v1_can_rehire(uuid) TO authenticated;
@@ -126,7 +126,7 @@ GRANT EXECUTE ON FUNCTION public.brewsip_employee_rehire(uuid,date,text), public
 
 -- People who are already "Đã nghỉ việc" today: lock their logins too (logged as one event each).
 INSERT INTO public.employee_status_events(employee_id, action, effective_date, reason, login_locked)
-SELECT e.id, 'resigned', private.v1_now_vn()::date, 'Khóa tài khoản khi áp dụng SQL 25 (đã nghỉ việc từ trước)',
+SELECT e.id, 'resigned', private.v1_now_vn()::date, 'Khóa tài khoản khi áp dụng SQL 26 (đã nghỉ việc từ trước)',
   private.v1_set_login_locked(e.user_id, true)
 FROM public.employees e
 WHERE e.status='resigned' AND e.user_id IS NOT NULL
