@@ -117,7 +117,7 @@ export function StoreForm({ store, onClose }: { store: AdminStore | null; onClos
   return (
     <Modal
       title={store ? "Sửa cửa hàng" : "Thêm cửa hàng"}
-      desc="Mã cửa hàng là duy nhất. Cửa hàng không bị xóa; dùng ngừng hoạt động để giữ lịch sử."
+      desc="Mỗi cửa hàng có một mã riêng. Cửa hàng không xóa được, chỉ cho ngừng hoạt động."
       onClose={onClose}
     >
       <form onSubmit={submit} className="space-y-3">
@@ -151,7 +151,7 @@ export function StoreForm({ store, onClose }: { store: AdminStore | null; onClos
             checked={form.is_active}
             onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
           />
-          Đang hoạt động (cửa hàng ngừng hoạt động không nhận phân công mới, lịch sử vẫn xem được)
+          Đang hoạt động
         </label>
         <OperationError error={invalid || write.error} />
         <Button type="submit" disabled={write.isPending}>
@@ -175,8 +175,8 @@ export function StoreScope({ store, onClose }: { store: AdminStore; onClose: () 
   );
   return (
     <Modal
-      title={`Phạm vi áp dụng — ${store.store_name}`}
-      desc="Tài liệu đào tạo có thể áp dụng cho nhiều cửa hàng. Checklist chung theo ca giữ nguyên theo cửa hàng sở hữu."
+      title={`Tài liệu và checklist dùng ở ${store.store_name}`}
+      desc="Tích vào tài liệu đào tạo muốn dùng ở cửa hàng này. Checklist thì mỗi cửa hàng dùng của riêng mình."
       onClose={onClose}
     >
       <OperationError error={scope.error instanceof Error ? scope.error.message : write.error} />
@@ -244,7 +244,7 @@ export function InviteForm({
   return (
     <Modal
       title={`Mời ${account.full_name}`}
-      desc="Gửi lời mời đặt mật khẩu qua email. Gửi lại không tạo thêm tài khoản."
+      desc="App sẽ gửi email để người này tự đặt mật khẩu và đăng nhập."
       onClose={onClose}
     >
       <form
@@ -282,7 +282,7 @@ export function InviteForm({
           </select>
         </div>
         {store && !store.is_active && (
-          <OperationError error="Cửa hàng đã ngừng hoạt động; không thể mời mới." />
+          <OperationError error="Cửa hàng đã ngừng hoạt động nên không mời được." />
         )}
         <OperationError error={write.error} />
         {notice && (
@@ -316,14 +316,12 @@ export function LinkForm({
   );
   return (
     <Modal
-      title={`Liên kết tài khoản có sẵn — ${account.full_name}`}
-      desc="Mỗi tài khoản chỉ liên kết với một hồ sơ nhân viên."
+      title={`Gắn tài khoản đã có cho ${account.full_name}`}
+      desc="Mỗi tài khoản chỉ gắn với một nhân viên."
       onClose={onClose}
     >
       {candidates.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Không có tài khoản nào đang chưa liên kết hồ sơ.
-        </p>
+        <p className="text-sm text-muted-foreground">Không còn tài khoản nào chưa được gắn.</p>
       ) : (
         <form
           className="space-y-3"
@@ -388,7 +386,7 @@ function ReasonAction({
               setReason("");
             }}
           >
-            <Label htmlFor="reason">Lý do (ghi vào nhật ký)</Label>
+            <Label htmlFor="reason">Lý do</Label>
             <Input
               id="reason"
               required
@@ -432,7 +430,7 @@ export function AccountDetail({
   );
   const cancelW = useAdminWrite(
     (data: { invitation_id: string }) => cancel({ data }),
-    () => setNotice("Đã hủy lời mời. Tài khoản đã tồn tại không bị xóa."),
+    () => setNotice("Đã hủy lời mời."),
   );
   const statusW = useAdminWrite((data: { user_id: string; active: boolean; reason: string }) =>
     status({ data }),
@@ -478,7 +476,7 @@ export function AccountDetail({
                 Mời qua email
               </Button>
               <Button size="sm" variant="outline" onClick={() => setMode("link")}>
-                Liên kết tài khoản có sẵn
+                Gắn tài khoản đã có
               </Button>
             </div>
           )}
@@ -490,9 +488,7 @@ export function AccountDetail({
               disabled={resendW.isPending}
               onClick={() => resendW.mutate({ invitation_id: account.invitation!.id })}
             >
-              {account.invitation.status === "link_failed"
-                ? "Thử lại liên kết / gửi lại"
-                : "Gửi lại lời mời"}
+              {account.invitation.status === "link_failed" ? "Gửi lại" : "Gửi lại lời mời"}
             </Button>
             {canCancel(account.invitation.status) && (
               <Button
@@ -512,7 +508,7 @@ export function AccountDetail({
             <div className="flex flex-wrap gap-2">
               <ReasonAction
                 label={account.is_active === false ? "Kích hoạt lại" : "Khóa tài khoản"}
-                confirm="Tài khoản bị khóa mất mọi quyền đọc/ghi dữ liệu ngay cả khi phiên còn hiệu lực."
+                confirm="Khóa xong, người này không dùng được app nữa (kể cả đang đăng nhập)."
                 variant={account.is_active === false ? "outline" : "destructive"}
                 pending={statusW.isPending}
                 onConfirm={(reason) =>
@@ -525,14 +521,14 @@ export function AccountDetail({
               />
               <ReasonAction
                 label={account.owner ? "Thu hồi Owner" : "Cấp Owner"}
-                confirm="Owner là quyền toàn chuỗi. Không thể thu hồi Owner đang hoạt động cuối cùng."
+                confirm="Owner có toàn quyền ở mọi cửa hàng. Phải luôn còn ít nhất một Owner."
                 pending={ownerW.isPending}
                 onConfirm={(reason) =>
                   ownerW.mutate({ user_id: account.user_id!, grant: !account.owner, reason })
                 }
               />
             </div>
-            <h4 className="font-medium">Quyền theo cửa hàng</h4>
+            <h4 className="font-medium">Vai trò ở từng cửa hàng</h4>
             <ul className="space-y-2">
               {account.roles.map((r) => (
                 <li
@@ -546,11 +542,11 @@ export function AccountDetail({
                     r.role === "partner"
                       ? " · Xem lương"
                       : ""}
-                    {r.can_approve ? " · Được ủy quyền phê duyệt" : ""}
+                    {r.can_approve ? " · Được duyệt thay Owner" : ""}
                   </span>
                   <ReasonAction
                     label="Thu hồi"
-                    confirm={`Thu hồi quyền tại ${storeName(r.store_id)}.`}
+                    confirm={`Bỏ vai trò của người này tại ${storeName(r.store_id)}.`}
                     pending={roleW.isPending}
                     onConfirm={(reason) =>
                       roleW.mutate({
@@ -565,7 +561,7 @@ export function AccountDetail({
                 </li>
               ))}
               {account.roles.length === 0 && (
-                <li className="text-muted-foreground">Chưa có quyền cửa hàng.</li>
+                <li className="text-muted-foreground">Chưa có vai trò ở cửa hàng nào.</li>
               )}
             </ul>
             <div className="grid gap-2 rounded-lg border p-3 sm:grid-cols-2">
@@ -622,19 +618,18 @@ export function AccountDetail({
                     onChange={(e) => setDraft({ ...draft, approve: e.target.checked })}
                   />
                   <span>
-                    Ủy quyền phê duyệt
+                    Được duyệt thay Owner
                     <span className="block text-xs text-muted-foreground">
-                      Được duyệt tài liệu đào tạo, biên bản vi phạm, chỉ tiêu KPI và bảng chia
-                      thưởng của cửa hàng này. Tăng lương do Owner hoặc Partner duyệt. Không ai được
-                      tự duyệt đề xuất của chính mình.
+                      Được duyệt tài liệu, biên bản vi phạm, mục tiêu doanh thu và bảng thưởng của
+                      cửa hàng này. Tăng lương vẫn do Owner hoặc Partner duyệt.
                     </span>
                   </span>
                 </label>
               )}
               <div className="sm:col-span-2">
                 <ReasonAction
-                  label="Gán / đổi quyền"
-                  confirm="Gán vai trò tại cửa hàng đang hoạt động. Thay đổi được ghi nhật ký."
+                  label="Lưu vai trò"
+                  confirm="Lưu vai trò cho người này tại cửa hàng đã chọn."
                   pending={roleW.isPending || !draft.store_id}
                   onConfirm={(reason) =>
                     roleW.mutate({
@@ -653,7 +648,7 @@ export function AccountDetail({
         )}
         {self && (
           <p className="text-muted-foreground">
-            Bạn không thể tự thay đổi quyền hoặc trạng thái của chính mình.
+            Bạn không tự đổi vai trò hoặc khóa tài khoản của chính mình được.
           </p>
         )}
       </div>

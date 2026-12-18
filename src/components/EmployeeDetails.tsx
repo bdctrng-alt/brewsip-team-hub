@@ -115,7 +115,7 @@ export function EmployeeDetails({
             }}
           />
         )}
-        <h2 className="font-semibold">Lịch sử hồ sơ</h2>
+        <h2 className="font-semibold">Các lần thay đổi hồ sơ</h2>
         {history.isPending ? (
           <p role="status">Đang tải lịch sử…</p>
         ) : history.error ? (
@@ -140,7 +140,7 @@ export function EmployeeDetails({
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">Chưa có lịch sử được phép xem.</p>
+          <p className="text-sm text-muted-foreground">Chưa có thay đổi nào.</p>
         )}
       </DialogContent>
     </Dialog>

@@ -81,7 +81,7 @@ function Reviews() {
     <>
       <PageHeader
         title="Lịch sử đánh giá"
-        desc="Kỳ đánh giá theo tháng · lưu snapshot và mọi lần điều chỉnh"
+        desc="Nhận xét hằng tháng của quản lý về từng nhân viên"
       />
       <div className="mb-4 flex flex-wrap gap-3">
         <Input
@@ -106,7 +106,7 @@ function Reviews() {
               setReason("");
             }}
           >
-            Tạo đánh giá
+            Viết đánh giá
           </Button>
         )}
       </div>
@@ -124,20 +124,18 @@ function Reviews() {
             });
           }}
         >
-          <h2 className="font-semibold">
-            {editing ? "Điều chỉnh đánh giá" : "Đánh giá nhân viên"}
-          </h2>
+          <h2 className="font-semibold">{editing ? "Sửa đánh giá" : "Đánh giá nhân viên"}</h2>
           <EmployeeSelect
-            label="Hồ sơ nhân viên"
+            label="Chọn nhân viên"
             value={employee}
             disabled={!!editing}
             required
             onChange={setEmployee}
           />
           <p className="text-xs text-muted-foreground">
-            Số liệu tháng được chụp khi lưu; bản điều chỉnh giữ nguyên lịch sử trước đó.
+            Số liệu của tháng sẽ được lưu kèm khi bấm Lưu. Sửa sau vẫn giữ bản cũ.
           </p>
-          <Label htmlFor="review-note">Nhận xét đánh giá</Label>
+          <Label htmlFor="review-note">Nhận xét</Label>
           <Textarea
             id="review-note"
             required
@@ -147,7 +145,7 @@ function Reviews() {
           />
           {editing && (
             <>
-              <Label htmlFor="review-reason">Lý do điều chỉnh</Label>
+              <Label htmlFor="review-reason">Vì sao sửa?</Label>
               <Input
                 id="review-reason"
                 required
@@ -165,7 +163,7 @@ function Reviews() {
           </div>
         </form>
       )}
-      {q.isPending && <p role="status">Đang tải lịch sử…</p>}
+      {q.isPending && <p role="status">Đang tải…</p>}
       {q.error && (
         <div role="alert">
           {q.error.message}
@@ -178,19 +176,18 @@ function Reviews() {
         {q.data?.reviews.map((r) => (
           <article key={r.id} className="rounded-xl border bg-card p-5">
             <h2 className="font-semibold">
-              {r.employee_name ?? r.employee_id} · {r.month} · Bản {r.revision}
+              {r.employee_name ?? r.employee_id} · Tháng {r.month.split("-").reverse().join("/")}
+              {r.revision > 1 ? ` · đã sửa ${r.revision - 1} lần` : ""}
             </h2>
             <p className="my-2 text-xs text-muted-foreground">
               {access?.stores.find((t) => t.id === r.store_id)?.store_name ?? r.store_id} · Người
-              đánh giá <PersonName id={r.reviewer_id} /> ·{" "}
+              viết <PersonName id={r.reviewer_id} /> ·{" "}
               {new Date(r.created_at).toLocaleString("vi-VN")}
             </p>
             <MetricCards m={r.metrics} />
             <p className="my-3 whitespace-pre-wrap text-sm">{r.note}</p>
             {r.supersedes && (
-              <p className="text-xs text-muted-foreground">
-                Điều chỉnh từ {r.supersedes}: {r.correction_reason}
-              </p>
+              <p className="text-xs text-muted-foreground">Lý do sửa: {r.correction_reason}</p>
             )}
             {can(access, "employees.manage", r.store_id) && (
               <Button
@@ -204,14 +201,14 @@ function Reviews() {
                   setShow(true);
                 }}
               >
-                Điều chỉnh có lịch sử
+                Sửa đánh giá
               </Button>
             )}
           </article>
         ))}
         {q.data && !q.data.reviews.length && (
           <p className="rounded-xl border p-8 text-center text-muted-foreground">
-            Chưa có đánh giá trong tháng đã chọn.
+            Tháng này chưa có đánh giá nào.
           </p>
         )}
       </section>
@@ -224,7 +221,7 @@ function Reviews() {
           Trang trước
         </Button>
         <span className="text-sm">
-          Trang {s.page} · {q.data?.count ?? 0} bản đánh giá
+          Trang {s.page} · {q.data?.count ?? 0} đánh giá
         </span>
         <Button
           variant="outline"
@@ -235,7 +232,7 @@ function Reviews() {
         </Button>
       </div>
       <p className="mt-4 text-xs text-muted-foreground">
-        Không xóa kỳ đã hoàn thành. Điều chỉnh tạo bản mới; số liệu cũ giữ nguyên.
+        Đánh giá đã lưu không xóa được, chỉ sửa được.
       </p>
     </>
   );

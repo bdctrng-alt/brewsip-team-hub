@@ -131,18 +131,18 @@ export type ApproverRole = "owner" | "operating_partner" | "partner";
 // N2 (Owner 2026-12-11): one shared set of approval states.
 export const targetStatusLabel: Record<TargetStatus, string> = {
   draft: "Bản nháp",
-  pending: "Chờ phê duyệt",
-  approved: "Đã duyệt · Đang áp dụng",
+  pending: "Chờ duyệt",
+  approved: "Đã duyệt",
   rejected: "Từ chối",
-  changes_requested: "Yêu cầu chỉnh sửa",
+  changes_requested: "Cần sửa lại",
 };
 export const splitStatusLabel: Record<SplitStatus, string> = {
   none: "Chưa chia",
   draft: "Bản nháp",
-  submitted: "Chờ phê duyệt",
+  submitted: "Chờ duyệt",
   approved: "Đã duyệt",
   rejected: "Từ chối",
-  changes_requested: "Yêu cầu chỉnh sửa",
+  changes_requested: "Cần sửa lại",
 };
 /** L4: show who actually decided and in what capacity, never a default "Owner". */
 export const approverRoleLabel: Record<ApproverRole, string> = {
@@ -163,7 +163,7 @@ export function decidedLine(
       : status === "rejected"
         ? "Từ chối"
         : status === "changes_requested" || status === "draft"
-          ? "Yêu cầu chỉnh sửa"
+          ? "Yêu cầu sửa lại"
           : "Quyết định";
   const r = role && role in approverRoleLabel ? approverRoleLabel[role as ApproverRole] : "";
   return `${verb} bởi ${name ?? "—"}${r ? ` (${r})` : ""} · ${new Date(at).toLocaleString("vi-VN")}`;

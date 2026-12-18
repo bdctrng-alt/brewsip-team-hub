@@ -73,7 +73,9 @@ export function MaterialForm({
     e.preventDefault();
     const parsed = materialInput.safeParse(form);
     if (!parsed.success) {
-      setValidation("Kiểm tra tên tài liệu, đường dẫn HTTPS và vai trò áp dụng.");
+      setValidation(
+        "Kiểm tra lại tên tài liệu, link video (phải bắt đầu bằng https://) và chọn ai cần học.",
+      );
       return;
     }
     setValidation("");
@@ -89,7 +91,8 @@ export function MaterialForm({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogTitle>{saved ? "Chỉnh sửa tài liệu" : "Thêm tài liệu"}</DialogTitle>
         <DialogDescription>
-          Lưu bản nháp trước khi tải tệp. Đổi nội dung tạo phiên bản mới và yêu cầu học lại.
+          Muốn đính kèm tệp: bấm Lưu trước, rồi tải tệp lên. Nếu sửa nội dung, mọi người sẽ phải học
+          lại.
         </DialogDescription>
         <form onSubmit={submit} className="space-y-4">
           <label className="block space-y-1">
@@ -125,7 +128,7 @@ export function MaterialForm({
             />
           </label>
           <label className="block space-y-1">
-            <span>Nội dung đào tạo</span>
+            <span>Nội dung</span>
             <textarea
               className="min-h-40 w-full rounded-md border bg-background p-3"
               value={form.body}
@@ -133,7 +136,7 @@ export function MaterialForm({
             />
           </label>
           <label className="block space-y-1">
-            <span>Đường dẫn video HTTPS</span>
+            <span>Link video (không bắt buộc)</span>
             <Input
               type="url"
               value={form.video_url}
@@ -143,7 +146,7 @@ export function MaterialForm({
           <fieldset className="space-y-2">
             <legend className="mb-1">Ai cần học tài liệu này?</legend>
             <p className="mb-2 text-xs text-muted-foreground">
-              Chỉ những vị trí được tích mới thấy tài liệu và được tính vào tiến độ đào tạo.
+              Chỉ những vị trí được tích mới thấy và phải học tài liệu này.
             </p>
             {operationalRoles.map((role) => (
               <label key={role} className="mr-4 inline-flex items-center gap-2 text-sm">
@@ -165,7 +168,7 @@ export function MaterialForm({
           </fieldset>
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1">
-              <span>Trạng thái tài liệu</span>
+              <span>Trạng thái</span>
               <select
                 className={selectClass}
                 value={form.status}
@@ -183,13 +186,12 @@ export function MaterialForm({
               </select>
               {!approver && (
                 <span className="block text-xs text-muted-foreground">
-                  Soạn xong chọn &quot;Gửi duyệt&quot;; Owner hoặc người được ủy quyền duyệt thì tài
-                  liệu mới áp dụng.
+                  Soạn xong chọn &quot;Gửi duyệt&quot;. Owner duyệt xong thì nhân viên mới thấy.
                 </span>
               )}
             </label>
             <label className="space-y-1">
-              <span>Thứ tự tài liệu</span>
+              <span>Thứ tự hiển thị</span>
               <Input
                 type="number"
                 min={0}
@@ -201,7 +203,7 @@ export function MaterialForm({
           {saved && (
             <div className="space-y-3 rounded-lg border p-3">
               <p className="text-sm">
-                Phiên bản {saved.revision} · Người tạo: <PersonName id={saved.created_by} />
+                Người tạo: <PersonName id={saved.created_by} />
               </p>
               <FileUpload
                 kind="materials"
@@ -224,7 +226,7 @@ export function MaterialForm({
                       })
                     }
                   >
-                    Gỡ tệp khỏi phiên bản mới
+                    Gỡ tệp này
                   </Button>
                 </div>
               ))}
@@ -274,9 +276,7 @@ export function CategoryForm({
     >
       <DialogContent>
         <DialogTitle>{category ? "Sửa danh mục" : "Thêm danh mục"}</DialogTitle>
-        <DialogDescription>
-          Danh mục thuộc cửa hàng đang chọn; lưu trữ không xóa lịch sử.
-        </DialogDescription>
+        <DialogDescription>Danh mục dùng cho cửa hàng đang chọn.</DialogDescription>
         <form
           className="space-y-4"
           onSubmit={(e) => {
@@ -301,7 +301,7 @@ export function CategoryForm({
                 checked={archived}
                 onChange={(e) => setArchived(e.target.checked)}
               />
-              Lưu trữ danh mục
+              Ngừng dùng danh mục này
             </label>
           )}
           <OperationError error={mutation.error} />
@@ -333,7 +333,7 @@ export function MaterialDetails({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogTitle>{material.title}</DialogTitle>
         <DialogDescription>
-          Phiên bản {material.revision} · {statuses[material.status]} · Cập nhật{" "}
+          {statuses[material.status]} · Cập nhật{" "}
           {new Date(material.updated_at).toLocaleString("vi-VN")}
         </DialogDescription>
         <p>{material.description}</p>
@@ -359,7 +359,7 @@ export function MaterialDetails({
             disabled={done || mutation.isPending}
             onClick={() => mutation.mutate({ id: material.id, revision: material.revision })}
           >
-            {done ? "Đã hoàn thành phiên bản này" : "Xác nhận hoàn thành đào tạo"}
+            {done ? "✓ Bạn đã học xong" : "Tôi đã học xong"}
           </Button>
         )}
       </DialogContent>

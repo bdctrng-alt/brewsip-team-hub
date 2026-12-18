@@ -4,7 +4,7 @@ import { localDate, monthRange } from "@/lib/performance";
 import { Ratio } from "@/components/PerformanceUI";
 import { Input } from "@/components/ui/input";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Users, ClipboardCheck, TriangleAlert, Trophy, ArrowRight, Inbox } from "lucide-react";
+import { Users, ClipboardCheck, TriangleAlert, Trophy, Inbox } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
 import { useStore } from "@/components/StoreContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +18,7 @@ import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { formatVnd } from "@/lib/raise";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
+import { describeActivity } from "@/lib/activity-labels";
 
 export const Route = createFileRoute("/_authenticated/")({
   validateSearch: z.object({
@@ -38,10 +39,10 @@ export const Route = createFileRoute("/_authenticated/")({
 });
 
 const STATS = [
-  { label: "Nhân sự đang làm", icon: Users, url: "/nhan-su", key: "employees" },
-  { label: "Phiên checklist", icon: ClipboardCheck, url: "/checklist-ca", key: "runs" },
-  { label: "Vi phạm chờ xử lý", icon: TriangleAlert, url: "/vi-pham", key: "pending" },
-  { label: "Tài liệu đã xuất bản", icon: Trophy, url: "/dao-tao", key: "materials" },
+  { label: "Nhân viên đang làm", icon: Users, url: "/nhan-su", key: "employees" },
+  { label: "Số lượt checklist", icon: ClipboardCheck, url: "/checklist-ca", key: "runs" },
+  { label: "Biên bản chờ duyệt", icon: TriangleAlert, url: "/vi-pham", key: "pending" },
+  { label: "Bài đào tạo đang dùng", icon: Trophy, url: "/dao-tao", key: "materials" },
 ] as const;
 
 function Empty({ text }: { text: string }) {
@@ -133,6 +134,7 @@ function Dashboard() {
     },
   );
   const storeName = stores.find((s) => s.id === store)?.store_name;
+  const multiStore = (overview.data?.stores.length ?? 0) > 1;
   return (
     <>
       <PageHeader
@@ -153,9 +155,6 @@ function Dashboard() {
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Chỉ bạn, Owner và người được Owner cấp quyền xem lương thấy thông tin này.
-          </p>
         </section>
       )}
       <ExtraShiftNotice shifts={(myShifts.data ?? []).filter((x) => x.extra && !x.seen)} />
@@ -183,45 +182,39 @@ function Dashboard() {
           )}
         </section>
       )}
+      <p className="mb-2 text-sm text-muted-foreground">Chọn khoảng ngày muốn xem:</p>
       <div className="mb-4 grid gap-2 sm:grid-cols-2">
         <Input
-          aria-label="Tổng quan từ ngày"
+          aria-label="Từ ngày"
           type="date"
           value={search.from || range.from}
           onChange={(e) => navigate({ search: (p) => ({ ...p, from: e.target.value }) })}
         />
         <Input
-          aria-label="Tổng quan đến ngày"
+          aria-label="Đến ngày"
           type="date"
           value={search.to || range.to}
           onChange={(e) => navigate({ search: (p) => ({ ...p, to: e.target.value }) })}
         />
       </div>
-      <section className="mb-5 grid gap-3 sm:grid-cols-3" aria-label="Tổng hợp theo kỳ">
+      <section className="mb-5 grid gap-3 sm:grid-cols-3" aria-label="Tóm tắt">
         <Card>
           <CardContent className="pt-5">
-            <p className="text-sm text-muted-foreground">Vi phạm đã duyệt trong kỳ</p>
+            <p className="text-sm text-muted-foreground">Vi phạm đã duyệt</p>
             <p className="text-2xl font-bold">{totals?.approved ?? "—"}</p>
-            <p className="text-sm">{totals?.points ?? "—"} điểm từ snapshot</p>
+            <p className="text-sm">{totals?.points ?? "—"} điểm trừ</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-5">
-            <p className="text-sm text-muted-foreground">Checklist hôm nay</p>
+            <p className="text-sm text-muted-foreground">Checklist hôm nay đã xong</p>
             {totals ? <Ratio done={totals.todayDone} total={totals.today} /> : <p>Đang tải…</p>}
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-5">
-            <p className="text-sm text-muted-foreground">Đào tạo hiện hành và trong kỳ</p>
-            {totals ? (
-              <div>
-                <Ratio done={totals.learned} total={totals.training} />
-                <p>{totals.historical} phiên bản đã học trong kỳ</p>
-              </div>
-            ) : (
-              <p>Đang tải…</p>
-            )}
+            <p className="text-sm text-muted-foreground">Bài đào tạo cả cửa hàng đã học xong</p>
+            {totals ? <Ratio done={totals.learned} total={totals.training} /> : <p>Đang tải…</p>}
           </CardContent>
         </Card>
       </section>
@@ -229,35 +222,36 @@ function Dashboard() {
         <div role="alert" className="mb-4 rounded-lg border p-4">
           {overview.error.message}
           <Button variant="outline" onClick={() => overview.refetch()}>
-            Thử lại số liệu kỳ
+            Thử lại
           </Button>
         </div>
       )}
+      {multiStore && (
+        <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Vi phạm theo cửa hàng">
+          <h2 className="mb-3 font-semibold">Vi phạm theo cửa hàng</h2>
+          {overview.data?.stores.map((v) => (
+            <p key={v.store_id} className="border-b py-2 text-sm">
+              {stores.find((t) => t.id === v.store_id)?.store_name ?? v.store_id}: {v.approved} biên
+              bản đã duyệt · {v.points} điểm trừ
+            </p>
+          ))}
+        </section>
+      )}
       <section
         className="mb-5 rounded-xl border bg-card p-5"
-        aria-label="Điểm vi phạm theo cửa hàng"
+        aria-label="Ai đang có biên bản vi phạm"
       >
-        <h2 className="mb-3 font-semibold">Điểm vi phạm theo cửa hàng</h2>
-        {overview.data?.stores.map((v) => (
-          <p key={v.store_id} className="border-b py-2 text-sm">
-            {stores.find((t) => t.id === v.store_id)?.store_name ?? v.store_id}: {v.points} điểm ·{" "}
-            {v.approved} đã duyệt
-          </p>
-        ))}
-      </section>
-      <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Nhân sự cần theo dõi">
-        <h2 className="mb-3 font-semibold">Nhân sự có biên bản cần theo dõi</h2>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Tối đa 20 hồ sơ có biên bản chờ hoặc đã duyệt trong kỳ; không suy đoán xếp loại KPI.
-        </p>
+        <h2 className="mb-3 font-semibold">Ai đang có biên bản vi phạm</h2>
         {overview.data?.watchlist?.map((v) => (
           <p key={v.employee_id} className="border-b py-2 text-sm">
-            {v.full_name} · {v.pending} chờ · {v.approved} đã duyệt · {v.points} điểm
+            {v.full_name}
+            {v.pending ? ` · ${v.pending} chờ duyệt` : ""}
+            {v.approved ? ` · ${v.approved} đã duyệt (trừ ${v.points} điểm)` : ""}
           </p>
         ))}
         {overview.data && !overview.data.watchlist?.length && (
           <p className="text-sm text-muted-foreground">
-            Không có biên bản trong kỳ và phạm vi được phép xem.
+            Không ai có biên bản vi phạm trong thời gian này.
           </p>
         )}
       </section>
@@ -298,14 +292,11 @@ function Dashboard() {
                       ? metrics.data[s.key]
                       : "—"}
             </div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              Trong phạm vi bạn được phép xem
-            </div>
           </Link>
         ))}
       </div>
 
-      <section className="mt-6 grid gap-4 sm:grid-cols-2" aria-label="Tiến độ vận hành">
+      <section className="mt-6 grid gap-4 lg:grid-cols-3" aria-label="Việc của bạn">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Đào tạo của bạn</CardTitle>
@@ -313,100 +304,43 @@ function Dashboard() {
           <CardContent>
             <p>
               {progress.data
-                ? `${progress.data.learned}/${progress.data.assigned} tài liệu hiện hành đã hoàn thành`
+                ? progress.data.assigned
+                  ? `Bạn đã học xong ${progress.data.learned}/${progress.data.assigned} bài`
+                  : "Bạn chưa có bài nào cần học."
                 : progress.error
                   ? progress.error.message
-                  : "Đang tải tiến độ đào tạo…"}
+                  : "Đang tải…"}
             </p>
             <Link to="/dao-tao" className="mt-2 inline-block text-sm text-primary">
-              Mở thư viện đào tạo
+              Mở trang Đào tạo
             </Link>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Checklist hôm nay</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p>
-              {progress.data
-                ? `${progress.data.today_done}/${progress.data.today_runs} phiên chung đã hoàn thành`
-                : progress.error
-                  ? "Chưa tải được tiến độ checklist."
-                  : "Đang tải tiến độ checklist…"}
-            </p>
-            <Link to="/checklist-ca" className="mt-2 inline-block text-sm text-primary">
-              Mở checklist ca
-            </Link>
-          </CardContent>
-        </Card>
+        {access?.owner && (
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle className="text-base">Thay đổi gần đây</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {metrics.data?.activity.length ? (
+                <ul className="space-y-3">
+                  {metrics.data.activity.map((a) => (
+                    <li
+                      key={a.id}
+                      className="flex flex-wrap justify-between gap-2 border-b pb-2 text-sm"
+                    >
+                      <span>{describeActivity(a.action, a.table_name)}</span>
+                      <time>{new Date(a.created_at).toLocaleString("vi-VN")}</time>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Empty text="Chưa có thay đổi nào." />
+              )}
+            </CardContent>
+          </Card>
+        )}
       </section>
-      <div className="mt-6 grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-base">Hoạt động gần đây</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {metrics.data?.activity.length ? (
-              <ul className="space-y-3">
-                {metrics.data.activity.map((a) => (
-                  <li
-                    key={a.id}
-                    className="flex flex-wrap justify-between gap-2 border-b pb-2 text-sm"
-                  >
-                    <span>
-                      {a.action} · {a.table_name}
-                    </span>
-                    <time>{new Date(a.created_at).toLocaleString("vi-VN")}</time>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Empty
-                text={
-                  access?.owner
-                    ? "Chưa có hoạt động trong lịch sử."
-                    : "Nhật ký toàn hệ thống chỉ dành cho Owner."
-                }
-              />
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Cửa hàng</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {stores.map((s) => (
-              <div
-                key={s.id}
-                className="flex items-center justify-between rounded-lg bg-muted px-3 py-2.5 text-sm"
-              >
-                <span className="font-medium">{s.store_name}</span>
-                <span className="text-xs text-muted-foreground">Được cấp quyền</span>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-        <Card className="lg:col-span-3">
-          <CardHeader className="flex-row items-center justify-between">
-            <CardTitle className="text-base">Việc cần duyệt</CardTitle>
-            <Link
-              to="/vi-pham"
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary"
-            >
-              Xem tất cả <ArrowRight className="size-3" />
-            </Link>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground">
-              {metrics.data
-                ? `${totals?.pending ?? metrics.data.pending} biên bản đang chờ xử lý. Biên bản chờ duyệt không ảnh hưởng điểm vi phạm.`
-                : "Đang tải số lượng biên bản…"}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
     </>
   );
 }

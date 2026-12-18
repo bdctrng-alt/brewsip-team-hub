@@ -74,9 +74,7 @@ export function FileUpload({
           e.target.value = "";
         }}
       />
-      <p className="text-xs text-muted-foreground">
-        Tệp private · tối đa 50 MB. Tải xong, bấm lưu để gắn tệp vào bản ghi.
-      </p>
+      <p className="text-xs text-muted-foreground">Tệp tối đa 50 MB. Tải xong nhớ bấm Lưu.</p>
       {mutation.isPending && <p role="status">Đang tải tệp…</p>}
       {mutation.error && <p role="alert">{mutation.error}</p>}
     </div>
@@ -98,7 +96,7 @@ export function PrivateFile({ path }: { path: string }) {
         disabled={mutation.isPending}
         onClick={() => mutation.mutate({ path })}
       >
-        Mở tệp {path.split("/").pop()?.slice(-12)}
+        Mở tệp đính kèm
       </Button>
       {mutation.error && <p role="alert">{mutation.error}</p>}
       {url && (
@@ -109,7 +107,7 @@ export function PrivateFile({ path }: { path: string }) {
             rel="noopener noreferrer"
             className="block text-sm text-primary underline"
           >
-            Xem tệp (liên kết hiệu lực 60 giây)
+            Xem tệp
           </a>
           {/\.(mp4|webm)$/.test(path) && (
             <video className="aspect-video w-full rounded-lg" controls preload="none" src={url} />
@@ -151,7 +149,7 @@ export function Pagination({
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
       <span>
-        {count} bản ghi · Trang {page}
+        Trang {page} · {count} mục
       </span>
       <div className="flex gap-2">
         <Button variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>

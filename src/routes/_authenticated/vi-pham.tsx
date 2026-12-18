@@ -16,6 +16,7 @@ import {
   ReportForm,
   ViolationDetail,
   statusLabels,
+  formatDay,
   RuleHistory,
 } from "@/components/ViolationForms";
 
@@ -73,7 +74,7 @@ function Violations() {
   const ownIds = employees.filter((e) => e.own).map((e) => e.id);
   return (
     <>
-      <PageHeader title="Vi phạm" desc="Biên bản cá nhân · giải trình và phê duyệt có lịch sử" />
+      <PageHeader title="Vi phạm" desc="Ghi lỗi, nhân viên giải thích, quản lý duyệt" />
       <div className="mb-4 flex flex-wrap gap-2">
         <Button
           variant={search.tab !== "rules" ? "default" : "outline"}
@@ -85,7 +86,7 @@ function Violations() {
           variant={search.tab === "rules" ? "default" : "outline"}
           onClick={() => navigate({ search: (p) => ({ ...p, tab: "rules" }) })}
         >
-          Quy tắc
+          Danh sách lỗi và điểm trừ
         </Button>
         {canManageRule(access, store === "all" ? null : store) && (
           <Button
@@ -95,7 +96,7 @@ function Violations() {
               setForm("rule");
             }}
           >
-            Thêm quy tắc
+            Thêm lỗi
           </Button>
         )}
         {store !== "all" && can(access, "violations.report", store) && (
@@ -110,7 +111,7 @@ function Violations() {
           value={search.status}
           onChange={(e) => navigate({ search: (p) => ({ ...p, status: e.target.value, page: 1 }) })}
         >
-          <option value="">Mọi trạng thái</option>
+          <option value="">Tất cả</option>
           {Object.entries(statusLabels).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
@@ -125,7 +126,7 @@ function Violations() {
             navigate({ search: (p) => ({ ...p, employee: e.target.value, page: 1 }) })
           }
         >
-          <option value="">Trong phạm vi được xem</option>
+          <option value="">Tất cả nhân viên</option>
           {employees.map((e) => (
             <option key={e.id} value={e.id}>
               {e.full_name}
@@ -146,7 +147,7 @@ function Violations() {
         />
       </div>
       <p className="mb-4 text-xs text-muted-foreground">
-        Chỉ biên bản đã duyệt ảnh hưởng điểm. Không phạt tiền hoặc trừ lương.
+        Chỉ biên bản đã duyệt mới bị trừ điểm KPI (ảnh hưởng tiền thưởng). Không trừ lương.
       </p>
       {query.isPending && <p role="status">Đang tải vi phạm…</p>}
       {query.error && (
@@ -162,17 +163,15 @@ function Violations() {
           {search.tab === "rules"
             ? query.data?.rules.map((r) => (
                 <article key={r.id} className="rounded-xl border bg-card p-4">
-                  <h2 className="font-medium">
-                    {r.violation_code} · {r.violation_name}
-                  </h2>
+                  <h2 className="font-medium">{r.violation_name}</h2>
                   <p className="text-sm text-muted-foreground">
-                    {r.category} · {r.severity} · {r.point_deduction} điểm ·{" "}
-                    {r.active ? "Áp dụng" : "Ngừng áp dụng"} ·{" "}
-                    {r.store_id ? "Cửa hàng" : "Toàn chuỗi"}
+                    Trừ {r.point_deduction} điểm · mức {r.severity}
+                    {r.category ? ` · ${r.category}` : ""} · {r.active ? "Đang dùng" : "Ngừng dùng"}{" "}
+                    · {r.store_id ? "Riêng cửa hàng này" : "Mọi cửa hàng"}
                   </p>
                   {canManageRule(access, r.store_id) && (
                     <Button size="sm" variant="ghost" onClick={() => setHistory(r.id)}>
-                      Lịch sử quy tắc
+                      Các lần sửa
                     </Button>
                   )}
                   {canManageRule(access, r.store_id) && (
@@ -185,7 +184,7 @@ function Violations() {
                         setForm("rule");
                       }}
                     >
-                      Sửa quy tắc
+                      Sửa
                     </Button>
                   )}
                 </article>
@@ -193,16 +192,14 @@ function Violations() {
             : query.data?.records.map((r) => (
                 <article key={r.id} className="rounded-xl border bg-card p-4">
                   <div className="flex justify-between gap-2">
-                    <h2 className="font-medium">
-                      {r.rule_snapshot?.violation_name ?? "Chưa có snapshot"}
-                    </h2>
+                    <h2 className="font-medium">{r.rule_snapshot?.violation_name ?? "Vi phạm"}</h2>
                     <span className="rounded bg-muted px-2 py-1 text-xs">
                       {statusLabels[r.status]}
                     </span>
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {employees.find((e) => e.id === r.employee_id)?.full_name ?? r.employee_id} ·{" "}
-                    {r.incident_date} · {r.rule_snapshot?.point_deduction} điểm
+                    {formatDay(r.incident_date)} · trừ {r.rule_snapshot?.point_deduction} điểm
                   </p>
                   <p className="my-2 line-clamp-2 text-sm">{r.description}</p>
                   <Button
@@ -220,7 +217,7 @@ function Violations() {
           {query.data &&
             (search.tab === "rules" ? !query.data.rules.length : !query.data.records.length) && (
               <p className="rounded-xl border p-8 text-center text-muted-foreground">
-                Chưa có dữ liệu trong phạm vi đã chọn.
+                Không có gì để hiện.
               </p>
             )}
           {search.tab !== "rules" && (
@@ -251,7 +248,7 @@ function Violations() {
           {history && <RuleHistory key={history} id={history} />}
           {form && (
             <Button variant="ghost" onClick={() => setForm(null)}>
-              Đóng biểu mẫu
+              Đóng
             </Button>
           )}
           {form === "rule" && (

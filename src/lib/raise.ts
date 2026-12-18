@@ -130,9 +130,9 @@ export type RaiseProposal = {
 };
 export type RaiseStatus = "pending" | "approved" | "rejected" | "cancelled" | "changes_requested";
 export const RAISE_STATUS: Record<RaiseStatus, string> = {
-  pending: "Chờ phê duyệt",
-  changes_requested: "Yêu cầu chỉnh sửa",
-  approved: "Đã duyệt · Đang áp dụng",
+  pending: "Chờ duyệt",
+  changes_requested: "Cần sửa lại",
+  approved: "Đã duyệt",
   rejected: "Từ chối",
   cancelled: "Đã hủy",
 };

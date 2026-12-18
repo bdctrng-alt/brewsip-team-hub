@@ -104,9 +104,9 @@ export type Computed = {
 export type SheetStatus = "draft" | "submitted" | "approved" | "changes_requested";
 export const sheetStatusLabel: Record<SheetStatus, string> = {
   draft: "Bản nháp",
-  submitted: "Chờ phê duyệt",
-  approved: "Đã duyệt · Đã chốt",
-  changes_requested: "Yêu cầu chỉnh sửa",
+  submitted: "Chờ duyệt",
+  approved: "Đã duyệt",
+  changes_requested: "Cần sửa lại",
 };
 export type Sheet = {
   id: string;

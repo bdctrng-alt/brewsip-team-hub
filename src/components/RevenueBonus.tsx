@@ -69,18 +69,16 @@ export function RevenueBonus({ month, store }: { month: string; store: string })
   return (
     <section aria-label="KPI doanh thu và thưởng" className="mb-8 space-y-4">
       <div>
-        <h2 className="text-lg font-semibold">Doanh thu & thưởng tháng {month}</h2>
+        <h2 className="text-lg font-semibold">Mục tiêu doanh thu tháng {monthLabel(month)}</h2>
         <p className="text-sm text-muted-foreground">
-          Partner hoặc Quản lý đề xuất chỉ tiêu và các mốc thưởng; Owner (hoặc Operating Partner
-          được ủy quyền) duyệt. Cuối tháng Quản lý nhập doanh thu thực tế và chia quỹ thưởng của mốc
-          đạt được, rồi gửi duyệt. Không ai tự duyệt đề xuất của chính mình.
+          Quản lý hoặc Partner đặt mục tiêu, Owner duyệt. Cuối tháng Quản lý nhập doanh thu thực tế.
         </p>
       </div>
       {query.isPending && <p role="status">Đang tải…</p>}
       {query.error && <Err text={query.error.message} />}
       {query.data?.length === 0 && (
         <p className="rounded-xl border p-6 text-center text-muted-foreground">
-          Bạn chưa có quyền xem KPI doanh thu của cửa hàng nào.
+          Bạn chưa được xem mục tiêu doanh thu của cửa hàng nào.
         </p>
       )}
       {!access?.owner && <MyBonusHistory />}
@@ -119,23 +117,23 @@ function StoreCard({
         <h3 className="font-semibold">{s.store_name}</h3>
         {k && (
           <span className="text-sm text-muted-foreground">
-            Chỉ tiêu: {targetStatusLabel[k.target_status]} · Thưởng:{" "}
-            {splitStatusLabel[k.split_status]}
+            Mục tiêu: {targetStatusLabel[k.target_status]}
+            {k.split_status !== "none" ? ` · Chia thưởng: ${splitStatusLabel[k.split_status]}` : ""}
           </span>
         )}
       </header>
       <BirthdayBonus s={s} />
       {!k && !editing && (
-        <p className="text-sm text-muted-foreground">Chưa có chỉ tiêu doanh thu tháng này.</p>
+        <p className="text-sm text-muted-foreground">Tháng này chưa đặt mục tiêu doanh thu.</p>
       )}
       {k && !editing && (
         <div className="space-y-2 text-sm">
           <p>
-            Chỉ tiêu: <strong>{vnd(k.target_revenue)}</strong>
+            Mục tiêu: <strong>{vnd(k.target_revenue)}</strong>
           </p>
           <TierTable tiers={k.tiers} target={k.target_revenue} reached={k.reached?.tier ?? null} />
           {k.set_by_name && (
-            <p className="text-xs text-muted-foreground">Người đề xuất: {k.set_by_name}</p>
+            <p className="text-xs text-muted-foreground">Người đặt: {k.set_by_name}</p>
           )}
           {k.target_status !== "draft" && k.target_status !== "pending" && (
             <p className="text-xs text-muted-foreground">
@@ -148,13 +146,13 @@ function StoreCard({
             </p>
           )}
           {k.target_note && (
-            <p className="text-muted-foreground">Lý do của người duyệt: {k.target_note}</p>
+            <p className="text-muted-foreground">Ghi chú của người duyệt: {k.target_note}</p>
           )}
         </div>
       )}
       {canEditTarget && !editing && (
         <Button variant="outline" onClick={() => setEditing(true)}>
-          {k ? "Sửa chỉ tiêu" : "Đặt chỉ tiêu tháng"}
+          {k ? "Sửa mục tiêu" : "Đặt mục tiêu tháng"}
         </Button>
       )}
       {editing && (
@@ -170,11 +168,11 @@ function StoreCard({
         s.can_approve &&
         (owner || k.set_by !== me) &&
         k.target_status === "pending" &&
-        !editing && <Decision kind="target" id={k.id} approveLabel="Duyệt chỉ tiêu" />}
+        !editing && <Decision kind="target" id={k.id} approveLabel="Duyệt mục tiêu" />}
       {k && s.view !== "leader" && k.target_status === "approved" && <ActualBlock s={s} />}
       {k && s.view === "leader" && k.reached && (
         <p className="text-sm">
-          Cửa hàng đạt {k.reached.percent_achieved}% chỉ tiêu
+          Cửa hàng đạt {k.reached.percent_achieved}% mục tiêu
           {k.reached.tier ? ` · mốc ${k.reached.tier.percent}%` : ""}.
         </p>
       )}
@@ -186,7 +184,7 @@ function StoreCard({
       )}
       {k && s.view !== "leader" && k.split_status === "none" && (
         <p className="text-sm text-muted-foreground">
-          Tiền thưởng từng người được tính tự động ở tab{" "}
+          Tiền thưởng từng người được app tự tính, xem ở tab{" "}
           <a className="underline" href="/kpi-thuong?tab=bang-thuong">
             Bảng thưởng tháng
           </a>
@@ -195,6 +193,12 @@ function StoreCard({
       )}
     </article>
   );
+}
+
+/** "2026-12" → "12/2026". */
+function monthLabel(m: string) {
+  const [y, mm] = m.split("-");
+  return y && mm ? `${mm}/${y}` : m;
 }
 
 function TierTable({
@@ -212,7 +216,7 @@ function TierTable({
         <tr className="text-left text-muted-foreground">
           <th className="py-1">Mốc</th>
           <th>Doanh thu cần đạt</th>
-          <th>Quỹ thưởng cửa hàng</th>
+          <th>Tiền thưởng cả cửa hàng</th>
         </tr>
       </thead>
       <tbody>
@@ -271,7 +275,7 @@ function TargetForm({
         });
       }}
     >
-      <Label htmlFor={`target-${store}`}>Chỉ tiêu doanh thu tháng (đồng)</Label>
+      <Label htmlFor={`target-${store}`}>Mục tiêu doanh thu tháng (đồng)</Label>
       <Input
         id={`target-${store}`}
         inputMode="numeric"
@@ -280,11 +284,13 @@ function TargetForm({
         onChange={(e) => setTarget(e.target.value)}
         placeholder="Ví dụ 300.000.000"
       />
-      <p className="text-sm font-medium">Các mốc thưởng</p>
+      <p className="text-sm font-medium">
+        Các mốc thưởng (đạt bao nhiêu % thì cả cửa hàng được bao nhiêu)
+      </p>
       {tiers.map((t, i) => (
         <div key={i} className="grid grid-cols-[1fr_2fr_auto] items-end gap-2">
           <div>
-            <Label htmlFor={`tier-p-${store}-${i}`}>Đạt (%)</Label>
+            <Label htmlFor={`tier-p-${store}-${i}`}>Đạt (% mục tiêu)</Label>
             <Input
               id={`tier-p-${store}-${i}`}
               inputMode="decimal"
@@ -295,7 +301,7 @@ function TargetForm({
             />
           </div>
           <div>
-            <Label htmlFor={`tier-v-${store}-${i}`}>Quỹ thưởng (đồng)</Label>
+            <Label htmlFor={`tier-v-${store}-${i}`}>Tiền thưởng (đồng)</Label>
             <Input
               id={`tier-v-${store}-${i}`}
               inputMode="numeric"
@@ -358,7 +364,7 @@ function Decision({
   return (
     <div className="space-y-2 rounded-lg bg-muted p-3">
       <Label htmlFor={`note-${kind}-${id}`}>
-        Lý do (bắt buộc khi từ chối hoặc yêu cầu chỉnh sửa)
+        Ghi chú (bắt buộc nếu từ chối hoặc yêu cầu sửa lại)
       </Label>
       <Input id={`note-${kind}-${id}`} value={note} onChange={(e) => setNote(e.target.value)} />
       <Err text={w.error} />
@@ -371,7 +377,7 @@ function Decision({
           disabled={w.pending || !note.trim()}
           onClick={() => w.run({ id, action: "request_changes", note })}
         >
-          Yêu cầu chỉnh sửa
+          Yêu cầu sửa lại
         </Button>
         <Button
           variant="outline"
@@ -399,7 +405,8 @@ function ActualBlock({ s }: { s: StoreMonth }) {
           <strong>{k.reached.percent_achieved}%</strong> ·{" "}
           {k.reached.tier ? (
             <>
-              mốc {k.reached.tier.percent}%, quỹ thưởng <strong>{vnd(k.reached.pool)}</strong>
+              mốc {k.reached.tier.percent}%, thưởng cả cửa hàng{" "}
+              <strong>{vnd(k.reached.pool)}</strong>
             </>
           ) : (
             "chưa đạt mốc thưởng nào"
@@ -473,7 +480,7 @@ function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
           </p>
         )}
         {k.split_note && (
-          <p className="text-muted-foreground">Lý do của người duyệt: {k.split_note}</p>
+          <p className="text-muted-foreground">Ghi chú của người duyệt: {k.split_note}</p>
         )}
         <ul className="space-y-1">
           {s.shares.map((x) => (
@@ -499,7 +506,7 @@ function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
   return (
     <div className="space-y-3 text-sm">
       <p className="font-medium">
-        Chia quỹ thưởng {vnd(pool)} · đã chia {vnd(total)} · còn lại {vnd(pool - total)}
+        Tiền cần chia {vnd(pool)} · đã chia {vnd(total)} · còn lại {vnd(pool - total)}
       </p>
       {(k.split_status === "rejected" || k.split_status === "changes_requested") && (
         <p className="rounded-md bg-amber-50 p-2 text-amber-900">
@@ -514,7 +521,7 @@ function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        Quản lý, Operating Partner và Partner không nằm trong quỹ thưởng cửa hàng.
+        Quản lý, Operating Partner và Partner không được chia khoản này.
       </p>
       {rows.length === 0 && (
         <p className="text-muted-foreground">Cửa hàng chưa có nhân viên đang làm.</p>
@@ -547,7 +554,7 @@ function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
           />
         </div>
       ))}
-      {total > pool && <p className="text-destructive">Tổng chia vượt quỹ thưởng.</p>}
+      {total > pool && <p className="text-destructive">Chia nhiều hơn số tiền có.</p>}
       <Err text={w.error} />
       <div className="flex gap-2">
         <Button variant="outline" disabled={w.pending} onClick={() => save(false)}>
@@ -566,9 +573,14 @@ function YourShare({ s }: { s: StoreMonth }) {
   const mine = s.shares[0];
   return (
     <p className="rounded-lg bg-muted p-3 text-sm">
-      Thưởng doanh thu của bạn:{" "}
-      <strong>{mine ? vnd(mine.amount) : "Chưa có (chờ chia và duyệt cuối tháng)"}</strong>
-      {mine?.note ? ` · ${mine.note}` : ""}
+      {mine ? (
+        <>
+          Thưởng doanh thu của bạn: <strong>{vnd(mine.amount)}</strong>
+          {mine.note ? ` · ${mine.note}` : ""}
+        </>
+      ) : (
+        "Tiền thưởng của bạn xem ở tab “Bảng thưởng tháng” (có sau khi chốt cuối tháng)."
+      )}
     </p>
   );
 }
@@ -583,31 +595,32 @@ function OwnBonus({ s }: { s: StoreMonth }) {
   const k = s.kpi;
   return (
     <article className="space-y-3 rounded-xl border bg-card p-5 text-sm">
-      <h3 className="font-semibold">{s.store_name} · KPI và thưởng của bạn</h3>
+      <h3 className="font-semibold">{s.store_name}</h3>
       {k ? (
         <div className="space-y-2">
           <p>
-            Chỉ tiêu doanh thu cửa hàng: <strong>{vnd(k.target_revenue)}</strong>
+            Mục tiêu doanh thu cửa hàng: <strong>{vnd(k.target_revenue)}</strong>
           </p>
           <TierTable tiers={k.tiers} target={k.target_revenue} reached={k.reached?.tier ?? null} />
           <p className="text-muted-foreground">
-            Cách tính: cuối tháng, nếu cửa hàng đạt một mốc, quỹ thưởng của mốc đó được Quản lý chia
-            cho Trưởng ca và Nhân viên theo đóng góp, rồi người có thẩm quyền duyệt.
+            Cửa hàng đạt mục tiêu thì có thưởng. App tự chia cho từng người theo giờ làm và điểm
+            KPI, xem ở tab “Bảng thưởng tháng”.
           </p>
           {k.reached && (
             <p>
-              Cửa hàng đạt <strong>{k.reached.percent_achieved}%</strong> chỉ tiêu
+              Cửa hàng đạt <strong>{k.reached.percent_achieved}%</strong> mục tiêu
               {k.reached.tier ? ` · mốc ${k.reached.tier.percent}%` : " · chưa đạt mốc thưởng"}.
             </p>
           )}
         </div>
       ) : (
-        <p className="text-muted-foreground">Chỉ tiêu tháng này chưa được duyệt.</p>
+        <p className="text-muted-foreground">Mục tiêu tháng này chưa được duyệt.</p>
       )}
-      <p>
-        Thưởng doanh thu của bạn:{" "}
-        <strong>{mine ? vnd(mine.amount) : "Chưa có (chờ chia và duyệt cuối tháng)"}</strong>
-      </p>
+      {mine && (
+        <p>
+          Thưởng doanh thu của bạn: <strong>{vnd(mine.amount)}</strong>
+        </p>
+      )}
       {mine?.note && <p className="text-muted-foreground">Ghi chú: {mine.note}</p>}
       {birthday && (
         <p>
@@ -631,12 +644,14 @@ function MyBonusHistory() {
   if (!q.data?.length) return null;
   return (
     <details className="rounded-xl border bg-card p-4 text-sm">
-      <summary className="cursor-pointer font-medium">Lịch sử thưởng của bạn</summary>
+      <summary className="cursor-pointer font-medium">
+        Thưởng doanh thu các tháng trước của bạn
+      </summary>
       <ul className="mt-2 space-y-1">
         {q.data.map((h) => (
           <li key={`${h.month}-${h.store_name}`} className="flex justify-between gap-4">
             <span>
-              Tháng {h.month} · {h.store_name}
+              Tháng {monthLabel(h.month)} · {h.store_name}
             </span>
             <span>{vnd(h.amount)}</span>
           </li>
@@ -664,7 +679,7 @@ function BirthdayBonus({ s }: { s: StoreMonth }) {
         ))}
       </ul>
       <p className="mt-1 text-xs text-muted-foreground">
-        Tính riêng, không trừ vào quỹ thưởng doanh thu.
+        Khoản này tính riêng, không lấy từ thưởng doanh thu.
       </p>
     </div>
   );

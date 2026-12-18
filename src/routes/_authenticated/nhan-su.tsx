@@ -72,7 +72,7 @@ function Employees() {
     <>
       <PageHeader
         title="Nhân sự"
-        desc="Hồ sơ nhân viên theo cửa hàng; nghỉ việc được lưu lịch sử."
+        desc="Danh sách và hồ sơ nhân viên"
         action={
           writable.length > 0 && (
             <Button

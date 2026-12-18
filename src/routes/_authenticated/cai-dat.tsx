@@ -1,3 +1,4 @@
+import { ACTIONS, TABLES } from "@/lib/activity-labels";
 import { displayLogin } from "@/lib/phone-login";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
@@ -61,9 +62,9 @@ export const Route = createFileRoute("/_authenticated/cai-dat")({
 const TABS = [
   { key: "stores", label: "Cửa hàng" },
   { key: "accounts", label: "Tài khoản" },
-  { key: "roles", label: "Vai trò và phân quyền" },
+  { key: "roles", label: "Mỗi vai trò được làm gì" },
   { key: "kiosk", label: "Máy chấm công" },
-  { key: "audit", label: "Nhật ký quản trị" },
+  { key: "audit", label: "Lịch sử thay đổi" },
 ] as const;
 const select = "h-9 rounded-md border bg-background px-3 text-sm";
 
@@ -86,9 +87,9 @@ function Settings() {
   if (!owner)
     return (
       <>
-        <PageHeader title="Cài đặt" desc="Trung tâm quản trị hệ thống" />
+        <PageHeader title="Cài đặt" desc="Cửa hàng, tài khoản và quyền của từng người" />
         <p role="alert" className="rounded-lg border p-4 text-sm text-muted-foreground">
-          Chỉ Brand Owner đang hoạt động được quản lý cửa hàng, tài khoản và phân quyền.
+          Chỉ Owner mới vào được trang này.
         </p>
       </>
     );
@@ -96,10 +97,7 @@ function Settings() {
   const accounts = admin.data?.accounts ?? [];
   return (
     <>
-      <PageHeader
-        title="Cài đặt"
-        desc="Trung tâm quản trị: cửa hàng, tài khoản, phân quyền và nhật ký"
-      />
+      <PageHeader title="Cài đặt" desc="Cửa hàng, tài khoản và quyền của từng người" />
       <div role="tablist" className="mb-4 flex flex-wrap gap-2">
         {TABS.map((t) => (
           <Button
@@ -115,9 +113,7 @@ function Settings() {
         ))}
       </div>
       <OperationError error={admin.error instanceof Error ? admin.error.message : ""} />
-      {admin.isPending && (
-        <p className="text-sm text-muted-foreground">Đang tải dữ liệu quản trị...</p>
-      )}
+      {admin.isPending && <p className="text-sm text-muted-foreground">Đang tải…</p>}
       {admin.data && tab === "stores" && (
         <StoresTab stores={stores} q={search.q ?? ""} state={search.state ?? ""} set={set} />
       )}
@@ -195,7 +191,7 @@ function StoresTab({
             <TableHead>Mã</TableHead>
             <TableHead>Tên</TableHead>
             <TableHead>Nhân viên</TableHead>
-            <TableHead>Manager</TableHead>
+            <TableHead>Quản lý</TableHead>
             <TableHead>Partner</TableHead>
             <TableHead>Trạng thái</TableHead>
             <TableHead />
@@ -219,7 +215,7 @@ function StoresTab({
                   Sửa
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setScope(s)}>
-                  Phạm vi
+                  Tài liệu dùng chung
                 </Button>
               </TableCell>
             </TableRow>
@@ -325,7 +321,7 @@ function AccountsTab({
         </select>
       </div>
       <p className="text-xs text-muted-foreground">
-        Tạo hồ sơ nhân viên mới tại trang Nhân sự, sau đó mời hoặc liên kết tài khoản tại đây.
+        Muốn thêm người mới: tạo hồ sơ ở trang Nhân sự trước, rồi quay lại đây để mời họ đăng nhập.
       </p>
       <Table>
         <TableHeader>
@@ -338,7 +334,7 @@ function AccountsTab({
                 <TableHead>Trạng thái</TableHead>
               </>
             ) : (
-              <TableHead>Quyền hiện tại</TableHead>
+              <TableHead>Vai trò</TableHead>
             )}
             <TableHead />
           </TableRow>
@@ -358,10 +354,10 @@ function AccountsTab({
               ) : (
                 <TableCell className="text-xs">
                   {[
-                    a.owner ? "Brand Owner (toàn chuỗi)" : "",
+                    a.owner ? "Owner (tất cả cửa hàng)" : "",
                     ...a.roles.map(
                       (r) =>
-                        `${ROLE_LABEL[r.role]} @ ${storeName(r.store_id)}${r.can_view_compensation ? " (xem lương)" : ""}${r.can_approve ? " (ủy quyền duyệt)" : ""}`,
+                        `${ROLE_LABEL[r.role]} tại ${storeName(r.store_id)}${r.can_view_compensation ? " (xem lương)" : ""}${r.can_approve ? " (được duyệt thay Owner)" : ""}`,
                     ),
                   ]
                     .filter(Boolean)
@@ -429,7 +425,7 @@ function AuditTab({
       <div className="flex flex-wrap gap-2">
         <Input
           aria-label="Tìm nhật ký"
-          placeholder="Tìm hành động hoặc người thực hiện"
+          placeholder="Tìm theo tên người"
           className="max-w-xs"
           defaultValue={q}
           onChange={(e) => set({ q: e.target.value || undefined, page: undefined })}
@@ -442,7 +438,7 @@ function AuditTab({
         >
           {AUDIT_TABLES.map((t) => (
             <option key={t} value={t}>
-              {t || "Mọi loại dữ liệu"}
+              {t ? (TABLES[t] ?? t) : "Mọi loại thay đổi"}
             </option>
           ))}
         </select>
@@ -453,8 +449,8 @@ function AuditTab({
           <TableRow>
             <TableHead>Thời gian</TableHead>
             <TableHead>Người thực hiện</TableHead>
-            <TableHead>Hành động</TableHead>
-            <TableHead>Dữ liệu</TableHead>
+            <TableHead>Việc đã làm</TableHead>
+            <TableHead>Thay đổi gì</TableHead>
             <TableHead>Lý do</TableHead>
           </TableRow>
         </TableHeader>
@@ -465,8 +461,8 @@ function AuditTab({
                 {new Date(r.created_at).toLocaleString("vi-VN")}
               </TableCell>
               <TableCell>{r.actor_name ?? "Hệ thống"}</TableCell>
-              <TableCell>{r.action}</TableCell>
-              <TableCell>{r.table_name}</TableCell>
+              <TableCell>{ACTIONS[r.action] ?? r.action}</TableCell>
+              <TableCell>{TABLES[r.table_name] ?? r.table_name}</TableCell>
               <TableCell>{r.reason ?? "—"}</TableCell>
             </TableRow>
           ))}

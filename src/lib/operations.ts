@@ -39,11 +39,11 @@ export function itemsForDate<T extends { weekdays?: number[] | undefined }>(
 // the approver (brewsip_training_decide); the author edits and sends again ("Gửi duyệt").
 export const statuses = {
   draft: "Bản nháp",
-  review: "Chờ phê duyệt",
-  changes_requested: "Yêu cầu chỉnh sửa",
+  review: "Chờ duyệt",
+  changes_requested: "Cần sửa lại",
   rejected: "Từ chối",
-  published: "Đã duyệt · Đang áp dụng",
-  archived: "Đã lưu trữ",
+  published: "Đã duyệt",
+  archived: "Ngừng dùng",
 } as const;
 export type MaterialStatus = keyof typeof statuses;
 /** Statuses an author may choose in the form. */
