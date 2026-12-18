@@ -240,6 +240,11 @@ export function ScheduleGrid({
                             onToggle({ employee_id: e.id, date: day, shift_type_id: t.id })
                           }
                         />
+                        {free.length > 0 && (
+                          <p className="text-[11px] leading-tight text-green-700">
+                            Đăng ký: {free.map((t) => t.name).join(", ")}
+                          </p>
+                        )}
                       </div>
                     </td>
                   );
@@ -278,11 +283,6 @@ function AddShift({
       >
         <span className="flex flex-col items-center">
           <Plus className="size-4" />
-          {!compact && free.length > 0 && (
-            <span className="text-[11px] text-green-700">
-              Rảnh: {free.map((t) => t.name).join(", ")}
-            </span>
-          )}
         </span>
       </PopoverTrigger>
       <PopoverContent className="w-64 p-2" align="start">
