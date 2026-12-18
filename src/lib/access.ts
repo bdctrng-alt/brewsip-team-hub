@@ -81,7 +81,19 @@ export function hasOperationalAccess(access: Access | null) {
       access.storeRoles.some((r) => access.stores.some((s) => s.id === r.store_id && s.is_active)))
   );
 }
-export const POSITIONS = ["Barista", "Phục vụ", "Thu ngân", "Trưởng ca", "Quản lý cửa hàng"];
+export const POSITIONS = [
+  "Barista",
+  "Phục vụ",
+  "Thu ngân",
+  "Trưởng ca",
+  "Quản lý cửa hàng",
+  "Partner",
+  "Operating Partner",
+];
+/** Positions with no contract type: the "Loại hợp đồng" box is hidden for them. */
+export const NO_CONTRACT_POSITIONS = ["Partner", "Operating Partner"];
+export const needsContract = (position: string | null | undefined) =>
+  !NO_CONTRACT_POSITIONS.includes((position ?? "").trim());
 const optionalDate = z.union([z.iso.date(), z.literal("")]);
 export const employeeInput = z.object({
   id: z.uuid().optional(),

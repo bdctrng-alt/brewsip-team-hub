@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
-import { can, employeeInput, POSITIONS, type EmployeeInput } from "@/lib/access";
+import { can, employeeInput, needsContract, POSITIONS, type EmployeeInput } from "@/lib/access";
 import { saveEmployee } from "@/lib/v1.functions";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -210,23 +210,25 @@ export function EmployeeFields({
             ))}
         </select>
       </div>
-      <div>
-        <Label htmlFor="employment-type">Loại hợp đồng</Label>
-        <select
-          id="employment-type"
-          className="mt-1 h-10 w-full rounded-md border bg-background px-3"
-          value={form.employment_type}
-          onChange={(e) =>
-            setForm({
-              ...form,
-              employment_type: e.target.value === "full_time" ? "full_time" : "part_time",
-            })
-          }
-        >
-          <option value="part_time">Part-time</option>
-          <option value="full_time">Full-time</option>
-        </select>
-      </div>
+      {needsContract(form.position) && (
+        <div>
+          <Label htmlFor="employment-type">Loại hợp đồng</Label>
+          <select
+            id="employment-type"
+            className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+            value={form.employment_type}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                employment_type: e.target.value === "full_time" ? "full_time" : "part_time",
+              })
+            }
+          >
+            <option value="part_time">Part-time</option>
+            <option value="full_time">Full-time</option>
+          </select>
+        </div>
+      )}
       {!isNew && (
         <div>
           <Label htmlFor="employee-status">Trạng thái</Label>
