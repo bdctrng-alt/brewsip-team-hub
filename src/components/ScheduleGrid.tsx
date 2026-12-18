@@ -267,6 +267,13 @@ function CellPicker({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  // Owner 2026-12-18: no overlapping shifts. Ticking a shift unticks the ones that overlap it
+  // (tick Ca Sáng → Full sáng is dropped). The server also refuses to save overlaps.
+  const tick = (t: ShiftType) => {
+    if (!picked.has(t.id))
+      for (const o of types) if (o.id !== t.id && picked.has(o.id) && overlaps(o, t)) onToggle(o);
+    onToggle(t);
+  };
   const ok = types.filter((t) => coveredBy(t, free));
   const rest = types.filter((t) => !coveredBy(t, free));
   const empty = picked.size === 0;
@@ -285,13 +292,13 @@ function CellPicker({
       </PopoverTrigger>
       <PopoverContent className="w-64 p-2" align="start">
         <p className="px-2 pb-1 text-xs text-muted-foreground">
-          Tích chọn một hoặc nhiều ca. Bỏ tích để bỏ ca.
+          Tích chọn một hoặc nhiều ca. Ca trùng giờ sẽ tự bỏ tích. Bỏ tích để bỏ ca.
         </p>
         {ok.length > 0 && (
           <p className="px-2 py-1 text-xs font-semibold text-green-700">Rảnh theo đăng ký</p>
         )}
         {ok.map((t) => (
-          <ShiftOption key={t.id} t={t} checked={picked.has(t.id)} onToggle={onToggle} />
+          <ShiftOption key={t.id} t={t} checked={picked.has(t.id)} onToggle={tick} />
         ))}
         {rest.length > 0 && (
           <p className="px-2 py-1 text-xs font-semibold text-muted-foreground">
@@ -299,7 +306,7 @@ function CellPicker({
           </p>
         )}
         {rest.map((t) => (
-          <ShiftOption key={t.id} t={t} checked={picked.has(t.id)} onToggle={onToggle} />
+          <ShiftOption key={t.id} t={t} checked={picked.has(t.id)} onToggle={tick} />
         ))}
         <button
           type="button"
