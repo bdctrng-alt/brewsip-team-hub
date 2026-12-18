@@ -1,6 +1,7 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { dots } from "@/lib/revenue";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getEmployeeHistory } from "@/lib/v1.functions";
 import { getCompensation, saveCompensation } from "@/lib/raise.functions";
@@ -216,9 +217,11 @@ function SalaryForm({
   const save = useServerFn(saveCompensation);
   const client = useQueryClient();
   const [hourly, setHourly] = useState(
-    current?.hourly_rate != null ? String(current.hourly_rate) : "",
+    current?.hourly_rate != null ? dots(String(current.hourly_rate)) : "",
   );
-  const [base, setBase] = useState(current?.base_salary != null ? String(current.base_salary) : "");
+  const [base, setBase] = useState(
+    current?.base_salary != null ? dots(String(current.base_salary)) : "",
+  );
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -266,7 +269,7 @@ function SalaryForm({
             id={`pay-h-${employeeId}`}
             inputMode="numeric"
             value={hourly}
-            onChange={(e) => setHourly(e.target.value)}
+            onChange={(e) => setHourly(dots(e.target.value))}
           />
         </div>
         <div>
@@ -275,7 +278,7 @@ function SalaryForm({
             id={`pay-b-${employeeId}`}
             inputMode="numeric"
             value={base}
-            onChange={(e) => setBase(e.target.value)}
+            onChange={(e) => setBase(dots(e.target.value))}
           />
         </div>
         <div>
