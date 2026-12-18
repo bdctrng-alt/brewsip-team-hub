@@ -10,6 +10,7 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { can, needsContract, type EmployeeInput } from "@/lib/access";
 import { EmployeeFields } from "./EmployeeForm";
+import { StoreLinksSection } from "./StoreLinksSection";
 import { RehireSection } from "./RehireSection";
 import { formatDay, historyText, statusLabel } from "@/lib/employee-labels";
 import { useAuth } from "./AuthProvider";
@@ -105,6 +106,9 @@ export function EmployeeDetails({
         )}
         {employee.id && <LoginSection employeeId={employee.id} storeId={employee.store_id} />}
         {employee.id && <SalarySection employeeId={employee.id} />}
+        {employee.id && (
+          <StoreLinksSection employeeId={employee.id} homeStoreId={employee.store_id} />
+        )}
         {employee.id && (
           <RehireSection
             employeeId={employee.id}
