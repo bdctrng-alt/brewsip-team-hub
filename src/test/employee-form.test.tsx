@@ -70,7 +70,9 @@ describe("Employee create form", () => {
     expect(input.status).toBe("active");
     expect(input.position).toBe("Barista");
     expect(input.date_of_birth).toBe("2001-02-03");
-    expect(onSaved).toHaveBeenCalledWith({ full_name: "Test employee", created: true });
+    expect(onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({ full_name: "Test employee", created: true }),
+    );
   });
   it("generates the staff code and starts as active, so neither is asked on create", () => {
     open();
@@ -105,5 +107,18 @@ describe("Employee create form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]?.[0].data.status).toBe("resigned");
+  });
+});
+
+describe("Employee date boxes", () => {
+  it("an empty birthday stays empty (no date of today is saved)", async () => {
+    save.mockResolvedValue({ id: "saved" });
+    const onSaved = open(existing);
+    expect(screen.getByLabelText(/Ngày sinh/)).toHaveValue("");
+    expect(screen.getAllByText("Chưa nhập").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0].data.date_of_birth).toBe("");
+    expect(save.mock.calls[0]?.[0].data.start_date).toBe("");
   });
 });

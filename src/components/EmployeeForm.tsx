@@ -9,6 +9,9 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
 
+export type SavedEmployee = { full_name: string; created: boolean; employee: EmployeeInput };
+
+/** "Thêm nhân viên" dialog. Editing an existing person happens inside the profile (EmployeeDetails). */
 export function EmployeeForm({
   employee,
   storeId,
@@ -18,7 +21,45 @@ export function EmployeeForm({
   employee: EmployeeInput | null;
   storeId: string;
   onClose: () => void;
-  onSaved: (saved: { full_name: string; created: boolean }) => void;
+  onSaved: (saved: SavedEmployee) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+    >
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogTitle>{employee ? "Sửa hồ sơ nhân viên" : "Thêm nhân viên"}</DialogTitle>
+        <DialogDescription>
+          Lương nhập sau khi lưu: mở hồ sơ nhân viên, bấm “Nhập lương khởi điểm”.
+        </DialogDescription>
+        <EmployeeFields
+          employee={employee}
+          storeId={storeId}
+          onSaved={onSaved}
+          onBusyChange={setBusy}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The profile fields as a form, without a dialog around them (also used in place inside the profile). */
+export function EmployeeFields({
+  employee,
+  storeId,
+  onSaved,
+  onCancel,
+  onBusyChange,
+}: {
+  employee: EmployeeInput | null;
+  storeId: string;
+  onSaved: (saved: SavedEmployee) => void;
+  onCancel?: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { access } = useAuth();
   const [form, setForm] = useState<EmployeeInput>(
@@ -63,7 +104,7 @@ export function EmployeeForm({
         client.invalidateQueries({ queryKey: ["v1-employees"] }),
         client.invalidateQueries({ queryKey: ["v1-dashboard"] }),
       ]);
-      onSaved({ full_name: form.full_name.trim(), created: !employee });
+      onSaved({ full_name: form.full_name.trim(), created: !employee, employee: form });
     },
   });
   function submit(event: FormEvent) {
@@ -74,7 +115,8 @@ export function EmployeeForm({
       return;
     }
     setValidation("");
-    mutation.mutate(parsed.data);
+    onBusyChange?.(true);
+    mutation.mutate(parsed.data, { onSettled: () => onBusyChange?.(false) });
   }
   const field = (
     key: "employee_code" | "full_name" | "phone" | "start_date" | "date_of_birth",
@@ -87,144 +129,191 @@ export function EmployeeForm({
         {label}
         {required && <span className="text-destructive"> *</span>}
       </Label>
-      <Input
-        id={key}
-        type={type}
-        required={required}
-        value={form[key] ?? ""}
-        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-      />
+      {type === "date" ? (
+        <DateInput
+          id={key}
+          value={form[key] ?? ""}
+          onChange={(v) => setForm({ ...form, [key]: v })}
+        />
+      ) : (
+        <Input
+          id={key}
+          type={type}
+          required={required}
+          value={form[key] ?? ""}
+          onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+        />
+      )}
     </div>
   );
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !mutation.isPending) onClose();
-      }}
-    >
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogTitle>{employee ? "Chỉnh sửa nhân viên" : "Thêm nhân viên"}</DialogTitle>
-        <DialogDescription>
-          Hồ sơ có thể được tạo trước khi có tài khoản. Lương nhập sau khi lưu: mở hồ sơ, bấm “Nhập
-          lương khởi điểm” (Owner hoặc Partner).
-        </DialogDescription>
-        <form onSubmit={submit} className="space-y-4">
-          {!isNew && (
-            <div className="space-y-1">
-              <Label htmlFor="employee_code">Mã nhân viên</Label>
-              <Input id="employee_code" value={form.employee_code} readOnly disabled />
-            </div>
-          )}
-          {field("full_name", "Họ tên", "text", true)}
-          {field("phone", "Số điện thoại", "tel", true)}
-          {field("date_of_birth", "Ngày sinh", "date")}
-          <div className="space-y-1">
-            <Label htmlFor="position">
-              Vị trí<span className="text-destructive"> *</span>
-            </Label>
-            <select
-              id="position"
-              className="h-10 w-full rounded-md border bg-background px-3"
-              required
-              value={otherPosition ? "__other" : form.position}
-              onChange={(e) => {
-                const other = e.target.value === "__other";
-                setOtherPosition(other);
-                setForm({ ...form, position: other ? "" : e.target.value });
-              }}
-            >
-              <option value="">Chọn vị trí</option>
-              {POSITIONS.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-              <option value="__other">Khác…</option>
-            </select>
-            {otherPosition && (
-              <Input
-                aria-label="Vị trí khác"
-                placeholder="Nhập vị trí"
-                required
-                value={form.position}
-                onChange={(e) => setForm({ ...form, position: e.target.value })}
-              />
-            )}
-          </div>
-          {field("start_date", "Ngày bắt đầu làm", "date")}
-          <div>
-            <Label htmlFor="employee-store">Cửa hàng</Label>
-            <select
-              id="employee-store"
-              className="mt-1 h-10 w-full rounded-md border bg-background px-3"
-              value={form.store_id}
-              disabled={!!employee && !access?.owner}
-              onChange={(e) => setForm({ ...form, store_id: e.target.value })}
-            >
-              <option value="">Chọn cửa hàng</option>
-              {access?.stores
-                .filter((s) => can(access, "employees.manage", s.id))
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.store_name}
-                  </option>
-                ))}
-            </select>
-          </div>
-          <div>
-            <Label htmlFor="employment-type">Loại hợp đồng</Label>
-            <select
-              id="employment-type"
-              className="mt-1 h-10 w-full rounded-md border bg-background px-3"
-              value={form.employment_type}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  employment_type: e.target.value === "full_time" ? "full_time" : "part_time",
-                })
-              }
-            >
-              <option value="part_time">Part-time</option>
-              <option value="full_time">Full-time</option>
-            </select>
-          </div>
-          {!isNew && (
-            <div>
-              <Label htmlFor="employee-status">Trạng thái</Label>
-              <select
-                id="employee-status"
-                className="mt-1 h-10 w-full rounded-md border bg-background px-3"
-                value={form.status}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    status:
-                      e.target.value === "resigned"
-                        ? "resigned"
-                        : e.target.value === "inactive"
-                          ? "inactive"
-                          : "active",
-                  })
-                }
-              >
-                <option value="active">Đang làm</option>
-                <option value="inactive">Tạm ngừng</option>
-                <option value="resigned">Đã nghỉ việc</option>
-              </select>
-            </div>
-          )}
-          {(validation || mutation.error) && (
-            <p role="alert" className="text-sm text-destructive">
-              {validation || mutation.error?.message}
-            </p>
-          )}
-          <Button type="submit" className="w-full" disabled={mutation.isPending}>
-            {mutation.isPending ? "Đang lưu…" : "Lưu hồ sơ"}
+    <form onSubmit={submit} className="space-y-4">
+      {!isNew && (
+        <div className="space-y-1">
+          <Label htmlFor="employee_code">Mã nhân viên</Label>
+          <Input id="employee_code" value={form.employee_code} readOnly disabled />
+        </div>
+      )}
+      {field("full_name", "Họ tên", "text", true)}
+      {field("phone", "Số điện thoại", "tel", true)}
+      {field("date_of_birth", "Ngày sinh", "date")}
+      <div className="space-y-1">
+        <Label htmlFor="position">
+          Vị trí<span className="text-destructive"> *</span>
+        </Label>
+        <select
+          id="position"
+          className="h-10 w-full rounded-md border bg-background px-3"
+          required
+          value={otherPosition ? "__other" : form.position}
+          onChange={(e) => {
+            const other = e.target.value === "__other";
+            setOtherPosition(other);
+            setForm({ ...form, position: other ? "" : e.target.value });
+          }}
+        >
+          <option value="">Chọn vị trí</option>
+          {POSITIONS.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+          <option value="__other">Khác…</option>
+        </select>
+        {otherPosition && (
+          <Input
+            aria-label="Vị trí khác"
+            placeholder="Nhập vị trí"
+            required
+            value={form.position}
+            onChange={(e) => setForm({ ...form, position: e.target.value })}
+          />
+        )}
+      </div>
+      {field("start_date", "Ngày bắt đầu làm", "date")}
+      <div>
+        <Label htmlFor="employee-store">Cửa hàng</Label>
+        <select
+          id="employee-store"
+          className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+          value={form.store_id}
+          disabled={!!employee && !access?.owner}
+          onChange={(e) => setForm({ ...form, store_id: e.target.value })}
+        >
+          <option value="">Chọn cửa hàng</option>
+          {access?.stores
+            .filter((s) => can(access, "employees.manage", s.id))
+            .map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.store_name}
+              </option>
+            ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="employment-type">Loại hợp đồng</Label>
+        <select
+          id="employment-type"
+          className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+          value={form.employment_type}
+          onChange={(e) =>
+            setForm({
+              ...form,
+              employment_type: e.target.value === "full_time" ? "full_time" : "part_time",
+            })
+          }
+        >
+          <option value="part_time">Part-time</option>
+          <option value="full_time">Full-time</option>
+        </select>
+      </div>
+      {!isNew && (
+        <div>
+          <Label htmlFor="employee-status">Trạng thái</Label>
+          <select
+            id="employee-status"
+            className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+            value={form.status}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                status:
+                  e.target.value === "resigned"
+                    ? "resigned"
+                    : e.target.value === "inactive"
+                      ? "inactive"
+                      : "active",
+              })
+            }
+          >
+            <option value="active">Đang làm</option>
+            <option value="inactive">Tạm ngừng</option>
+            <option value="resigned">Đã nghỉ việc</option>
+          </select>
+        </div>
+      )}
+      {(validation || mutation.error) && (
+        <p role="alert" className="text-sm text-destructive">
+          {validation || mutation.error?.message}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" className="flex-1" disabled={mutation.isPending}>
+          {mutation.isPending ? "Đang lưu…" : "Lưu hồ sơ"}
+        </Button>
+        {onCancel && (
+          <Button type="button" variant="outline" disabled={mutation.isPending} onClick={onCancel}>
+            Hủy
           </Button>
-        </form>
-      </DialogContent>
-    </Dialog>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Date box that looks empty when nothing is entered. Safari shows today's date in an empty
+ * date box, which made a blank birthday look like it was set to today.
+ */
+function DateInput({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  const empty = !value;
+  const hide = empty && !focused;
+  return (
+    <div className="relative flex gap-2">
+      <div className="relative flex-1">
+        <Input
+          id={id}
+          type="date"
+          value={value}
+          className={hide ? "[&::-webkit-datetime-edit]:opacity-0" : undefined}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        {hide && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-muted-foreground"
+          >
+            Chưa nhập
+          </span>
+        )}
+      </div>
+      {!empty && (
+        <Button type="button" variant="ghost" size="sm" onClick={() => onChange("")}>
+          Xóa
+        </Button>
+      )}
+    </div>
   );
 }
 
