@@ -63,7 +63,7 @@ function Employees() {
     enabled: !!access,
     retry: false,
   });
-  const [edit, setEdit] = useState<EmployeeInput | null | undefined>(undefined);
+  const [adding, setAdding] = useState(false);
   const [detail, setDetail] = useState<EmployeeInput | null>(null);
   const [success, setSuccess] = useState("");
   const [inviteName, setInviteName] = useState("");
@@ -79,7 +79,7 @@ function Employees() {
               onClick={() => {
                 setSuccess("");
                 setInviteName("");
-                setEdit(null);
+                setAdding(true);
               }}
             >
               Thêm nhân viên
@@ -191,7 +191,7 @@ function Employees() {
                   </TableCell>
                   <TableCell>
                     <Button
-                      variant="ghost"
+                      variant="outline"
                       size="sm"
                       onClick={() =>
                         setDetail({
@@ -199,28 +199,12 @@ function Employees() {
                           phone: e.phone ?? "",
                           position: e.position ?? "",
                           start_date: e.start_date ?? "",
+                          date_of_birth: e.date_of_birth ?? "",
                         })
                       }
                     >
-                      Chi tiết
+                      {can(access, "employees.manage", e.store_id) ? "Xem / sửa" : "Xem hồ sơ"}
                     </Button>
-                    {can(access, "employees.manage", e.store_id) && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setEdit({
-                            ...e,
-                            phone: e.phone ?? "",
-                            position: e.position ?? "",
-                            start_date: e.start_date ?? "",
-                            date_of_birth: e.date_of_birth ?? "",
-                          })
-                        }
-                      >
-                        Chỉnh sửa
-                      </Button>
-                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -256,15 +240,15 @@ function Employees() {
         </div>
       )}
       {detail && <EmployeeDetails employee={detail} onClose={() => setDetail(null)} />}
-      {edit !== undefined && (
+      {adding && (
         <EmployeeForm
-          employee={edit}
+          employee={null}
           storeId={store !== "all" ? store : (writable[0]?.id ?? "")}
           onClose={() => {
-            setEdit(undefined);
+            setAdding(false);
           }}
           onSaved={(saved) => {
-            setEdit(undefined);
+            setAdding(false);
             setSuccess("Đã lưu hồ sơ nhân viên.");
             setInviteName(saved.created ? saved.full_name : "");
           }}
