@@ -166,14 +166,8 @@ export function ScheduleGrid({
                     >
                       {initials(e.name)}
                     </span>
-                    <span className="leading-tight">
-                      {e.name}
-                      {e.position && (
-                        <span className="block text-xs font-normal text-muted-foreground">
-                          {e.position}
-                        </span>
-                      )}
-                    </span>
+                    {/* Owner 2026-12-18: name only, no position line. */}
+                    <span className="leading-tight">{e.name}</span>
                   </div>
                 </th>
                 {days.map((day) => {
