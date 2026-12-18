@@ -135,3 +135,13 @@ describe("Partner positions", () => {
     expect(screen.getByLabelText("Loại hợp đồng")).toBeInTheDocument();
   });
 });
+
+describe("Date typos", () => {
+  it("explains a birth year typed as 0008 instead of saving", async () => {
+    open();
+    fireEvent.change(screen.getByLabelText(/Ngày sinh/), { target: { value: "0008-06-28" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
+    await screen.findByText(/năm sinh phải từ 1940 đến 2015/);
+    expect(save).not.toHaveBeenCalled();
+  });
+});
