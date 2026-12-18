@@ -64,3 +64,24 @@ describe("SQL 18 inputs", () => {
     expect(monthSummaryInput.safeParse({ store: id, month: "2026-13" }).success).toBe(false);
   });
 });
+
+describe("kiosk device key (SQL 21)", () => {
+  it("creates a key once and reuses it", async () => {
+    const { kioskDeviceKey, KIOSK_DEVICE_KEY, kioskTokenInput } = await import("@/lib/attendance");
+    const store = new Map<string, string>();
+    const s = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    };
+    const a = kioskDeviceKey(s, new Uint8Array(43).fill(7));
+    expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(store.get(KIOSK_DEVICE_KEY)).toBe(a);
+    expect(kioskDeviceKey(s, new Uint8Array(43).fill(9))).toBe(a);
+    expect(
+      kioskTokenInput.safeParse({ token: "x".repeat(32), device: a, staging: false }).success,
+    ).toBe(true);
+    expect(
+      kioskTokenInput.safeParse({ token: "x".repeat(32), device: "short", staging: false }).success,
+    ).toBe(false);
+  });
+});
