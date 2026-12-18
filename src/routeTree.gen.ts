@@ -11,19 +11,24 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
+import { Route as DoiMatKhauRouteImport } from './routes/doi-mat-khau'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedBangLuongRouteImport } from './routes/_authenticated/bang-luong'
 import { Route as AuthenticatedBangThuongRouteImport } from './routes/_authenticated/bang-thuong'
 import { Route as AuthenticatedCaiDatRouteImport } from './routes/_authenticated/cai-dat'
+import { Route as AuthenticatedChamCongRouteImport } from './routes/_authenticated/cham-cong'
 import { Route as AuthenticatedChecklistCaRouteImport } from './routes/_authenticated/checklist-ca'
 import { Route as AuthenticatedDaoTaoRouteImport } from './routes/_authenticated/dao-tao'
 import { Route as AuthenticatedKpiThuongRouteImport } from './routes/_authenticated/kpi-thuong'
+import { Route as AuthenticatedLichLamRouteImport } from './routes/_authenticated/lich-lam'
 import { Route as AuthenticatedLichSuDanhGiaRouteImport } from './routes/_authenticated/lich-su-danh-gia'
 import { Route as AuthenticatedNhanSuRouteImport } from './routes/_authenticated/nhan-su'
 import { Route as AuthenticatedViPhamRouteImport } from './routes/_authenticated/vi-pham'
 import { Route as AuthenticatedXetTangLuongRouteImport } from './routes/_authenticated/xet-tang-luong'
+import { Route as KioskTokenRouteImport } from './routes/kiosk.$token'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
@@ -32,6 +37,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const AcceptInviteRoute = AcceptInviteRouteImport.update({
   id: '/accept-invite',
   path: '/accept-invite',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DoiMatKhauRoute = DoiMatKhauRouteImport.update({
+  id: '/doi-mat-khau',
+  path: '/doi-mat-khau',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -54,6 +64,11 @@ const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedBangLuongRoute = AuthenticatedBangLuongRouteImport.update({
+  id: '/bang-luong',
+  path: '/bang-luong',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedBangThuongRoute = AuthenticatedBangThuongRouteImport.update({
   id: '/bang-thuong',
   path: '/bang-thuong',
@@ -62,6 +77,11 @@ const AuthenticatedBangThuongRoute = AuthenticatedBangThuongRouteImport.update({
 const AuthenticatedCaiDatRoute = AuthenticatedCaiDatRouteImport.update({
   id: '/cai-dat',
   path: '/cai-dat',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedChamCongRoute = AuthenticatedChamCongRouteImport.update({
+  id: '/cham-cong',
+  path: '/cham-cong',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedChecklistCaRoute =
@@ -78,6 +98,11 @@ const AuthenticatedDaoTaoRoute = AuthenticatedDaoTaoRouteImport.update({
 const AuthenticatedKpiThuongRoute = AuthenticatedKpiThuongRouteImport.update({
   id: '/kpi-thuong',
   path: '/kpi-thuong',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedLichLamRoute = AuthenticatedLichLamRouteImport.update({
+  id: '/lich-lam',
+  path: '/lich-lam',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedLichSuDanhGiaRoute =
@@ -102,55 +127,75 @@ const AuthenticatedXetTangLuongRoute =
     path: '/xet-tang-luong',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const KioskTokenRoute = KioskTokenRouteImport.update({
+  id: '/kiosk/$token',
+  path: '/kiosk/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/accept-invite': typeof AcceptInviteRoute
+  '/doi-mat-khau': typeof DoiMatKhauRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/bang-luong': typeof AuthenticatedBangLuongRoute
   '/bang-thuong': typeof AuthenticatedBangThuongRoute
   '/cai-dat': typeof AuthenticatedCaiDatRoute
+  '/cham-cong': typeof AuthenticatedChamCongRoute
   '/checklist-ca': typeof AuthenticatedChecklistCaRoute
   '/dao-tao': typeof AuthenticatedDaoTaoRoute
   '/kpi-thuong': typeof AuthenticatedKpiThuongRoute
+  '/lich-lam': typeof AuthenticatedLichLamRoute
   '/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
   '/nhan-su': typeof AuthenticatedNhanSuRoute
   '/vi-pham': typeof AuthenticatedViPhamRoute
   '/xet-tang-luong': typeof AuthenticatedXetTangLuongRoute
+  '/kiosk/$token': typeof KioskTokenRoute
 }
 export interface FileRoutesByTo {
   '/accept-invite': typeof AcceptInviteRoute
+  '/doi-mat-khau': typeof DoiMatKhauRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/bang-luong': typeof AuthenticatedBangLuongRoute
   '/bang-thuong': typeof AuthenticatedBangThuongRoute
   '/cai-dat': typeof AuthenticatedCaiDatRoute
+  '/cham-cong': typeof AuthenticatedChamCongRoute
   '/checklist-ca': typeof AuthenticatedChecklistCaRoute
   '/dao-tao': typeof AuthenticatedDaoTaoRoute
   '/kpi-thuong': typeof AuthenticatedKpiThuongRoute
+  '/lich-lam': typeof AuthenticatedLichLamRoute
   '/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
   '/nhan-su': typeof AuthenticatedNhanSuRoute
   '/vi-pham': typeof AuthenticatedViPhamRoute
   '/xet-tang-luong': typeof AuthenticatedXetTangLuongRoute
+  '/kiosk/$token': typeof KioskTokenRoute
   '/': typeof AuthenticatedIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/accept-invite': typeof AcceptInviteRoute
+  '/doi-mat-khau': typeof DoiMatKhauRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/_authenticated/bang-luong': typeof AuthenticatedBangLuongRoute
   '/_authenticated/bang-thuong': typeof AuthenticatedBangThuongRoute
   '/_authenticated/cai-dat': typeof AuthenticatedCaiDatRoute
+  '/_authenticated/cham-cong': typeof AuthenticatedChamCongRoute
   '/_authenticated/checklist-ca': typeof AuthenticatedChecklistCaRoute
   '/_authenticated/dao-tao': typeof AuthenticatedDaoTaoRoute
   '/_authenticated/kpi-thuong': typeof AuthenticatedKpiThuongRoute
+  '/_authenticated/lich-lam': typeof AuthenticatedLichLamRoute
   '/_authenticated/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
   '/_authenticated/nhan-su': typeof AuthenticatedNhanSuRoute
   '/_authenticated/vi-pham': typeof AuthenticatedViPhamRoute
   '/_authenticated/xet-tang-luong': typeof AuthenticatedXetTangLuongRoute
+  '/kiosk/$token': typeof KioskTokenRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
 }
 export interface FileRouteTypes {
@@ -158,59 +203,76 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/accept-invite'
+    | '/doi-mat-khau'
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/bang-luong'
     | '/bang-thuong'
     | '/cai-dat'
+    | '/cham-cong'
     | '/checklist-ca'
     | '/dao-tao'
     | '/kpi-thuong'
+    | '/lich-lam'
     | '/lich-su-danh-gia'
     | '/nhan-su'
     | '/vi-pham'
     | '/xet-tang-luong'
+    | '/kiosk/$token'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/accept-invite'
+    | '/doi-mat-khau'
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/bang-luong'
     | '/bang-thuong'
     | '/cai-dat'
+    | '/cham-cong'
     | '/checklist-ca'
     | '/dao-tao'
     | '/kpi-thuong'
+    | '/lich-lam'
     | '/lich-su-danh-gia'
     | '/nhan-su'
     | '/vi-pham'
     | '/xet-tang-luong'
+    | '/kiosk/$token'
     | '/'
   id:
     | '__root__'
     | '/_authenticated'
     | '/accept-invite'
+    | '/doi-mat-khau'
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/_authenticated/bang-luong'
     | '/_authenticated/bang-thuong'
     | '/_authenticated/cai-dat'
+    | '/_authenticated/cham-cong'
     | '/_authenticated/checklist-ca'
     | '/_authenticated/dao-tao'
     | '/_authenticated/kpi-thuong'
+    | '/_authenticated/lich-lam'
     | '/_authenticated/lich-su-danh-gia'
     | '/_authenticated/nhan-su'
     | '/_authenticated/vi-pham'
     | '/_authenticated/xet-tang-luong'
+    | '/kiosk/$token'
     | '/_authenticated/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AcceptInviteRoute: typeof AcceptInviteRoute
+  DoiMatKhauRoute: typeof DoiMatKhauRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginRoute: typeof LoginRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  KioskTokenRoute: typeof KioskTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -227,6 +289,13 @@ declare module '@tanstack/react-router' {
       path: '/accept-invite'
       fullPath: '/accept-invite'
       preLoaderRoute: typeof AcceptInviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/doi-mat-khau': {
+      id: '/doi-mat-khau'
+      path: '/doi-mat-khau'
+      fullPath: '/doi-mat-khau'
+      preLoaderRoute: typeof DoiMatKhauRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -257,6 +326,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/bang-luong': {
+      id: '/_authenticated/bang-luong'
+      path: '/bang-luong'
+      fullPath: '/bang-luong'
+      preLoaderRoute: typeof AuthenticatedBangLuongRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/bang-thuong': {
       id: '/_authenticated/bang-thuong'
       path: '/bang-thuong'
@@ -269,6 +345,13 @@ declare module '@tanstack/react-router' {
       path: '/cai-dat'
       fullPath: '/cai-dat'
       preLoaderRoute: typeof AuthenticatedCaiDatRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/cham-cong': {
+      id: '/_authenticated/cham-cong'
+      path: '/cham-cong'
+      fullPath: '/cham-cong'
+      preLoaderRoute: typeof AuthenticatedChamCongRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/checklist-ca': {
@@ -290,6 +373,13 @@ declare module '@tanstack/react-router' {
       path: '/kpi-thuong'
       fullPath: '/kpi-thuong'
       preLoaderRoute: typeof AuthenticatedKpiThuongRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/lich-lam': {
+      id: '/_authenticated/lich-lam'
+      path: '/lich-lam'
+      fullPath: '/lich-lam'
+      preLoaderRoute: typeof AuthenticatedLichLamRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/lich-su-danh-gia': {
@@ -320,15 +410,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedXetTangLuongRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/kiosk/$token': {
+      id: '/kiosk/$token'
+      path: '/kiosk/$token'
+      fullPath: '/kiosk/$token'
+      preLoaderRoute: typeof KioskTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedBangLuongRoute: typeof AuthenticatedBangLuongRoute
   AuthenticatedBangThuongRoute: typeof AuthenticatedBangThuongRoute
   AuthenticatedCaiDatRoute: typeof AuthenticatedCaiDatRoute
+  AuthenticatedChamCongRoute: typeof AuthenticatedChamCongRoute
   AuthenticatedChecklistCaRoute: typeof AuthenticatedChecklistCaRoute
   AuthenticatedDaoTaoRoute: typeof AuthenticatedDaoTaoRoute
   AuthenticatedKpiThuongRoute: typeof AuthenticatedKpiThuongRoute
+  AuthenticatedLichLamRoute: typeof AuthenticatedLichLamRoute
   AuthenticatedLichSuDanhGiaRoute: typeof AuthenticatedLichSuDanhGiaRoute
   AuthenticatedNhanSuRoute: typeof AuthenticatedNhanSuRoute
   AuthenticatedViPhamRoute: typeof AuthenticatedViPhamRoute
@@ -337,11 +437,14 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedBangLuongRoute: AuthenticatedBangLuongRoute,
   AuthenticatedBangThuongRoute: AuthenticatedBangThuongRoute,
   AuthenticatedCaiDatRoute: AuthenticatedCaiDatRoute,
+  AuthenticatedChamCongRoute: AuthenticatedChamCongRoute,
   AuthenticatedChecklistCaRoute: AuthenticatedChecklistCaRoute,
   AuthenticatedDaoTaoRoute: AuthenticatedDaoTaoRoute,
   AuthenticatedKpiThuongRoute: AuthenticatedKpiThuongRoute,
+  AuthenticatedLichLamRoute: AuthenticatedLichLamRoute,
   AuthenticatedLichSuDanhGiaRoute: AuthenticatedLichSuDanhGiaRoute,
   AuthenticatedNhanSuRoute: AuthenticatedNhanSuRoute,
   AuthenticatedViPhamRoute: AuthenticatedViPhamRoute,
@@ -355,9 +458,11 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AcceptInviteRoute: AcceptInviteRoute,
+  DoiMatKhauRoute: DoiMatKhauRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   LoginRoute: LoginRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  KioskTokenRoute: KioskTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

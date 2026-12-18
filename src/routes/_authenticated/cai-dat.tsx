@@ -1,4 +1,5 @@
 import { ACTIONS, TABLES } from "@/lib/activity-labels";
+import { displayLogin } from "@/lib/phone-login";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -28,6 +29,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
+import { KioskSettings } from "@/components/AttendanceAdmin";
 export const Route = createFileRoute("/_authenticated/cai-dat")({
   validateSearch: z.object({
     tab: z.string().optional(),
@@ -61,6 +63,7 @@ const TABS = [
   { key: "stores", label: "Cửa hàng" },
   { key: "accounts", label: "Tài khoản" },
   { key: "roles", label: "Mỗi vai trò được làm gì" },
+  { key: "kiosk", label: "Máy chấm công" },
   { key: "audit", label: "Lịch sử thay đổi" },
 ] as const;
 const select = "h-9 rounded-md border bg-background px-3 text-sm";
@@ -127,6 +130,7 @@ function Settings() {
           set={set}
         />
       )}
+      {admin.data && tab === "kiosk" && <KioskSettings stores={stores} />}
       {tab === "audit" && (
         <AuditTab
           q={search.q ?? ""}
@@ -339,7 +343,7 @@ function AccountsTab({
           {rows.map((a) => (
             <TableRow key={key(a)}>
               <TableCell className="font-medium">{a.full_name}</TableCell>
-              <TableCell>{a.email ?? "—"}</TableCell>
+              <TableCell>{displayLogin(a.email) || "—"}</TableCell>
               {mode === "accounts" ? (
                 <>
                   <TableCell>{storeName(a.employee_store_id)}</TableCell>

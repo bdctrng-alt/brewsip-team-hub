@@ -70,7 +70,9 @@ describe("Employee create form", () => {
     expect(input.status).toBe("active");
     expect(input.position).toBe("Barista");
     expect(input.date_of_birth).toBe("2001-02-03");
-    expect(onSaved).toHaveBeenCalledWith({ full_name: "Test employee", created: true });
+    expect(onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({ full_name: "Test employee", created: true }),
+    );
   });
   it("generates the staff code and starts as active, so neither is asked on create", () => {
     open();
@@ -105,5 +107,41 @@ describe("Employee create form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]?.[0].data.status).toBe("resigned");
+  });
+});
+
+describe("Employee date boxes", () => {
+  it("an empty birthday stays empty (no date of today is saved)", async () => {
+    save.mockResolvedValue({ id: "saved" });
+    const onSaved = open(existing);
+    expect(screen.getByLabelText(/Ngày sinh/)).toHaveValue("");
+    expect(screen.getAllByText("Chưa nhập").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]?.[0].data.date_of_birth).toBe("");
+    expect(save.mock.calls[0]?.[0].data.start_date).toBe("");
+  });
+});
+
+describe("Partner positions", () => {
+  it("offers Partner and Operating Partner and hides the contract type for them", () => {
+    open();
+    expect(screen.getByLabelText("Loại hợp đồng")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Vị trí/), { target: { value: "Partner" } });
+    expect(screen.queryByLabelText("Loại hợp đồng")).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Vị trí/), { target: { value: "Operating Partner" } });
+    expect(screen.queryByLabelText("Loại hợp đồng")).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Vị trí/), { target: { value: "Barista" } });
+    expect(screen.getByLabelText("Loại hợp đồng")).toBeInTheDocument();
+  });
+});
+
+describe("Date typos", () => {
+  it("explains a birth year typed as 0008 instead of saving", async () => {
+    open();
+    fireEvent.change(screen.getByLabelText(/Ngày sinh/), { target: { value: "0008-06-28" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
+    await screen.findByText(/năm sinh phải từ 1940 đến 2015/);
+    expect(save).not.toHaveBeenCalled();
   });
 });

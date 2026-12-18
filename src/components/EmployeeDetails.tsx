@@ -1,25 +1,40 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { dots } from "@/lib/revenue";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getEmployeeHistory } from "@/lib/v1.functions";
 import { getCompensation, saveCompensation } from "@/lib/raise.functions";
 import { ROLE_LABEL, SOURCE_LABEL, formatVnd } from "@/lib/raise";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
-import type { EmployeeInput } from "@/lib/access";
+import { can, needsContract, type EmployeeInput } from "@/lib/access";
+import { EmployeeFields } from "./EmployeeForm";
+import { RehireSection } from "./RehireSection";
+import { formatDay, historyText, statusLabel } from "@/lib/employee-labels";
 import { useAuth } from "./AuthProvider";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
 import { Button } from "./ui/button";
+import { LoginSection } from "./LoginSection";
+/**
+ * One profile page per employee: everything is shown at once, "Sửa hồ sơ" turns the fields into
+ * inputs in place, and salary + history stay on the same page.
+ */
 export function EmployeeDetails({
-  employee,
+  employee: initial,
   onClose,
+  onSaved,
 }: {
   employee: EmployeeInput;
   onClose: () => void;
+  onSaved?: () => void;
 }) {
   const loadHistory = useServerFn(getEmployeeHistory);
   const { access } = useAuth();
+  const [employee, setEmployee] = useState(initial);
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const canEdit = can(access, "employees.manage", employee.store_id);
   const history = useQuery({
     queryKey: ["v1-employees", "history", access?.userId, employee.id],
     queryFn: () => loadHistory({ data: { id: employee.id! } }),
@@ -34,32 +49,73 @@ export function EmployeeDetails({
       }}
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogTitle>{employee.full_name}</DialogTitle>
+        <DialogTitle>{editing ? "Sửa hồ sơ" : employee.full_name}</DialogTitle>
         <DialogDescription>Mã nhân viên {employee.employee_code}</DialogDescription>
-        <dl className="grid grid-cols-2 gap-3 text-sm">
-          <dt>Cửa hàng</dt>
-          <dd>{access?.stores.find((s) => s.id === employee.store_id)?.store_name}</dd>
-          <dt>Điện thoại</dt>
-          <dd>{employee.phone || "—"}</dd>
-          <dt>Ngày sinh</dt>
-          <dd>{employee.date_of_birth || "—"}</dd>
-          <dt>Vị trí</dt>
-          <dd>{employee.position || "—"}</dd>
-          <dt>Hợp đồng</dt>
-          <dd>{employee.employment_type === "part_time" ? "Part-time" : "Full-time"}</dd>
-          <dt>Ngày bắt đầu</dt>
-          <dd>{employee.start_date || "—"}</dd>
-          <dt>Trạng thái</dt>
-          <dd>
-            {employee.status === "active"
-              ? "Đang làm"
-              : employee.status === "inactive"
-                ? "Tạm ngừng"
-                : "Đã nghỉ việc"}
-          </dd>
-        </dl>
+        {saved && !editing && (
+          <p role="status" className="rounded-lg bg-muted p-2 text-sm">
+            Đã lưu hồ sơ.
+          </p>
+        )}
+        {editing ? (
+          <EmployeeFields
+            employee={employee}
+            storeId={employee.store_id}
+            onCancel={() => setEditing(false)}
+            onSaved={(r) => {
+              setEmployee(r.employee);
+              setEditing(false);
+              setSaved(true);
+              onSaved?.();
+            }}
+          />
+        ) : (
+          <>
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+              <dt>Cửa hàng</dt>
+              <dd>{access?.stores.find((s) => s.id === employee.store_id)?.store_name}</dd>
+              <dt>Điện thoại</dt>
+              <dd>{employee.phone || "—"}</dd>
+              <dt>Ngày sinh</dt>
+              <dd>{formatDay(employee.date_of_birth)}</dd>
+              <dt>Vị trí</dt>
+              <dd>{employee.position || "—"}</dd>
+              {needsContract(employee.position) && (
+                <>
+                  <dt>Hợp đồng</dt>
+                  <dd>{employee.employment_type === "part_time" ? "Part-time" : "Full-time"}</dd>
+                </>
+              )}
+              <dt>Ngày bắt đầu</dt>
+              <dd>{formatDay(employee.start_date)}</dd>
+              <dt>Trạng thái</dt>
+              <dd>{statusLabel(employee.status)}</dd>
+            </dl>
+            {canEdit && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSaved(false);
+                  setEditing(true);
+                }}
+              >
+                Sửa hồ sơ
+              </Button>
+            )}
+          </>
+        )}
+        {employee.id && <LoginSection employeeId={employee.id} storeId={employee.store_id} />}
         {employee.id && <SalarySection employeeId={employee.id} />}
-        <h2 className="font-semibold">Các lần đổi trạng thái</h2>
+        {employee.id && (
+          <RehireSection
+            employeeId={employee.id}
+            status={employee.status}
+            onRehired={() => {
+              setEmployee({ ...employee, status: "active" });
+              onSaved?.();
+            }}
+          />
+        )}
+        <h2 className="font-semibold">Các lần thay đổi hồ sơ</h2>
         {history.isPending ? (
           <p role="status">Đang tải lịch sử…</p>
         ) : history.error ? (
@@ -79,13 +135,7 @@ export function EmployeeDetails({
             {history.data.map((h) => (
               <li key={h.id} className="rounded-lg bg-muted p-3">
                 <time>{new Date(h.created_at).toLocaleString("vi-VN")}</time>
-                <p>
-                  {!h.old_status
-                    ? `Tạo hồ sơ (${statusText(h.new_status)})`
-                    : h.old_status === h.new_status
-                      ? "Cập nhật hồ sơ"
-                      : `${statusText(h.old_status)} → ${statusText(h.new_status)}`}
-                </p>
+                <p>{historyText(h)}</p>
               </li>
             ))}
           </ul>
@@ -184,9 +234,11 @@ function SalaryForm({
   const save = useServerFn(saveCompensation);
   const client = useQueryClient();
   const [hourly, setHourly] = useState(
-    current?.hourly_rate != null ? String(current.hourly_rate) : "",
+    current?.hourly_rate != null ? dots(String(current.hourly_rate)) : "",
   );
-  const [base, setBase] = useState(current?.base_salary != null ? String(current.base_salary) : "");
+  const [base, setBase] = useState(
+    current?.base_salary != null ? dots(String(current.base_salary)) : "",
+  );
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -234,7 +286,7 @@ function SalaryForm({
             id={`pay-h-${employeeId}`}
             inputMode="numeric"
             value={hourly}
-            onChange={(e) => setHourly(e.target.value)}
+            onChange={(e) => setHourly(dots(e.target.value))}
           />
         </div>
         <div>
@@ -243,7 +295,7 @@ function SalaryForm({
             id={`pay-b-${employeeId}`}
             inputMode="numeric"
             value={base}
-            onChange={(e) => setBase(e.target.value)}
+            onChange={(e) => setBase(dots(e.target.value))}
           />
         </div>
         <div>
@@ -276,14 +328,4 @@ function SalaryForm({
       </div>
     </form>
   );
-}
-
-function statusText(s: string | null | undefined) {
-  return s === "active"
-    ? "Đang làm"
-    : s === "inactive"
-      ? "Tạm ngừng"
-      : s === "resigned"
-        ? "Đã nghỉ việc"
-        : (s ?? "—");
 }

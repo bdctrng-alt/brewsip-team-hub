@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { dots } from "@/lib/revenue";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -158,7 +159,7 @@ function ProposeForm({ c, onDone }: { c: RaiseCandidate; onDone: () => void }) {
             id={`h-${c.employee_id}`}
             inputMode="numeric"
             value={hourly}
-            onChange={(e) => setHourly(e.target.value)}
+            onChange={(e) => setHourly(dots(e.target.value))}
           />
         </div>
         <div>
@@ -167,7 +168,7 @@ function ProposeForm({ c, onDone }: { c: RaiseCandidate; onDone: () => void }) {
             id={`b-${c.employee_id}`}
             inputMode="numeric"
             value={base}
-            onChange={(e) => setBase(e.target.value)}
+            onChange={(e) => setBase(dots(e.target.value))}
           />
         </div>
       </div>
@@ -245,10 +246,10 @@ function DecideForm({ p, onDone }: { p: RaiseProposal; onDone: () => void }) {
 function ResubmitForm({ p, onDone }: { p: RaiseProposal; onDone: () => void }) {
   const action = useServerFn(resubmitRaise);
   const [hourly, setHourly] = useState(
-    p.proposed_hourly_rate === null ? "" : String(p.proposed_hourly_rate),
+    p.proposed_hourly_rate === null ? "" : dots(String(p.proposed_hourly_rate)),
   );
   const [base, setBase] = useState(
-    p.proposed_base_salary === null ? "" : String(p.proposed_base_salary),
+    p.proposed_base_salary === null ? "" : dots(String(p.proposed_base_salary)),
   );
   const [reason, setReason] = useState(p.reason);
   const m = useRaiseWrite((data: Parameters<typeof action>[0]["data"]) => action({ data }), onDone);
@@ -273,7 +274,7 @@ function ResubmitForm({ p, onDone }: { p: RaiseProposal; onDone: () => void }) {
             id={`rh-${p.id}`}
             inputMode="numeric"
             value={hourly}
-            onChange={(e) => setHourly(e.target.value)}
+            onChange={(e) => setHourly(dots(e.target.value))}
           />
         </div>
         <div>
@@ -282,7 +283,7 @@ function ResubmitForm({ p, onDone }: { p: RaiseProposal; onDone: () => void }) {
             id={`rb-${p.id}`}
             inputMode="numeric"
             value={base}
-            onChange={(e) => setBase(e.target.value)}
+            onChange={(e) => setBase(dots(e.target.value))}
           />
         </div>
       </div>

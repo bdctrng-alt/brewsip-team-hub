@@ -63,7 +63,7 @@ function Employees() {
     enabled: !!access,
     retry: false,
   });
-  const [edit, setEdit] = useState<EmployeeInput | null | undefined>(undefined);
+  const [adding, setAdding] = useState(false);
   const [detail, setDetail] = useState<EmployeeInput | null>(null);
   const [success, setSuccess] = useState("");
   const [inviteName, setInviteName] = useState("");
@@ -79,7 +79,7 @@ function Employees() {
               onClick={() => {
                 setSuccess("");
                 setInviteName("");
-                setEdit(null);
+                setAdding(true);
               }}
             >
               Thêm nhân viên
@@ -90,16 +90,11 @@ function Employees() {
       {success && (
         <p role="status" className="mb-4 rounded-lg bg-muted p-3 text-sm">
           {success}
-          {inviteName && access?.owner && (
+          {inviteName && (
             <>
               {" "}
-              <Link
-                to="/cai-dat"
-                search={{ tab: "accounts", q: inviteName }}
-                className="font-medium text-primary underline"
-              >
-                Mời nhân viên này đăng nhập →
-              </Link>
+              Muốn nhân viên đăng nhập: mở hồ sơ của họ và bấm{" "}
+              <strong>Tạo tài khoản bằng số điện thoại</strong>.
             </>
           )}
         </p>
@@ -191,7 +186,7 @@ function Employees() {
                   </TableCell>
                   <TableCell>
                     <Button
-                      variant="ghost"
+                      variant="outline"
                       size="sm"
                       onClick={() =>
                         setDetail({
@@ -199,28 +194,12 @@ function Employees() {
                           phone: e.phone ?? "",
                           position: e.position ?? "",
                           start_date: e.start_date ?? "",
+                          date_of_birth: e.date_of_birth ?? "",
                         })
                       }
                     >
-                      Chi tiết
+                      {can(access, "employees.manage", e.store_id) ? "Xem / sửa" : "Xem hồ sơ"}
                     </Button>
-                    {can(access, "employees.manage", e.store_id) && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setEdit({
-                            ...e,
-                            phone: e.phone ?? "",
-                            position: e.position ?? "",
-                            start_date: e.start_date ?? "",
-                            date_of_birth: e.date_of_birth ?? "",
-                          })
-                        }
-                      >
-                        Chỉnh sửa
-                      </Button>
-                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -256,15 +235,15 @@ function Employees() {
         </div>
       )}
       {detail && <EmployeeDetails employee={detail} onClose={() => setDetail(null)} />}
-      {edit !== undefined && (
+      {adding && (
         <EmployeeForm
-          employee={edit}
+          employee={null}
           storeId={store !== "all" ? store : (writable[0]?.id ?? "")}
           onClose={() => {
-            setEdit(undefined);
+            setAdding(false);
           }}
           onSaved={(saved) => {
-            setEdit(undefined);
+            setAdding(false);
             setSuccess("Đã lưu hồ sơ nhân viên.");
             setInviteName(saved.created ? saved.full_name : "");
           }}

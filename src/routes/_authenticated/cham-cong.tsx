@@ -1,0 +1,200 @@
+import { Link, createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { z } from "zod";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { CheckCircle2, QrCode } from "lucide-react";
+import { getMyAttendance, punchAttendance, scanAttendance } from "@/lib/attendance.functions";
+import { hm, hoursText, type AttendanceRecord } from "@/lib/attendance";
+import { addDays, dayLabel } from "@/lib/schedule";
+import { localDate } from "@/lib/performance";
+import { PageHeader } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthProvider";
+import { Button } from "@/components/ui/button";
+
+export const Route = createFileRoute("/_authenticated/cham-cong")({
+  validateSearch: z.object({ c: z.string().max(80).default("").catch("") }),
+  head: () => ({
+    meta: [
+      { title: "Chấm công — Brewsip Staff" },
+      { name: "description", content: "Vào ca / Ra ca bằng mã QR ở quầy" },
+      { property: "og:title", content: "Chấm công — Brewsip Staff" },
+      { property: "og:description", content: "Vào ca / Ra ca bằng mã QR ở quầy" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: CheckIn,
+});
+
+function RecordLine({ r }: { r: AttendanceRecord }) {
+  return (
+    <li className="rounded-lg border bg-card p-3 text-sm">
+      <div className="font-medium">
+        {dayLabel(r.date)} · {r.shift_name ?? "Ngoài lịch"}
+        {r.start && (
+          <span className="font-normal text-muted-foreground">
+            {" "}
+            ({r.start}–{r.end})
+          </span>
+        )}
+      </div>
+      <div>
+        Vào {hm(r.check_in)} · Ra {r.check_out ? hm(r.check_out) : r.forgot_out ? "quên bấm" : "—"}{" "}
+        · Tính công {hoursText(r.paid_minutes)}
+        {r.late && <span className="text-amber-700"> · muộn {r.late_minutes} phút</span>}
+        {r.corrections.length > 0 && (
+          <span className="text-muted-foreground"> · Quản lý đã sửa</span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function CheckIn() {
+  const { access } = useAuth();
+  const { c } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const scanFn = useServerFn(scanAttendance);
+  const punchFn = useServerFn(punchAttendance);
+  const mineFn = useServerFn(getMyAttendance);
+  const today = localDate();
+  const [done, setDone] = useState<{
+    action: "in" | "out";
+    r: AttendanceRecord & { checklists_opened?: number };
+  } | null>(null);
+  const status = useQuery({
+    queryKey: ["v1-attendance-scan", access?.userId, c],
+    queryFn: () => scanFn({ data: { code: c } }),
+    enabled: !!access && !!c && !done,
+    retry: false,
+  });
+  const mine = useQuery({
+    queryKey: ["v1-my-attendance", access?.userId, today, done?.r.id],
+    queryFn: () => mineFn({ data: { from: addDays(today, -13), to: today } }),
+    enabled: !!access,
+    retry: false,
+  });
+  const [error, setError] = useState("");
+  const m = useMutation({
+    mutationFn: async (action: "in" | "out") => {
+      try {
+        const r = await punchFn({ data: { code: c, action } });
+        setDone({ action, r });
+        setError("");
+        // The code is single-use from here on: drop it from the address bar.
+        void navigate({ search: { c: "" }, replace: true });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Không chấm công được.");
+      }
+    },
+  });
+  const s = status.data;
+  return (
+    <>
+      <PageHeader title="Chấm công" desc="Vào ca / Ra ca bằng mã QR ở quầy" />
+      {done && (
+        <section
+          className="mb-5 rounded-xl border border-green-400 bg-green-50 p-5 text-green-950"
+          role="status"
+        >
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <CheckCircle2 className="size-5" />
+            {done.action === "in" ? "Đã Vào ca" : "Đã Ra ca"} lúc{" "}
+            {hm(done.action === "in" ? done.r.check_in : done.r.check_out)}
+          </h2>
+          <p className="mt-1">
+            {done.r.shift_name
+              ? `${done.r.shift_name} ${done.r.start}–${done.r.end}`
+              : "Không có ca nào trong lịch lúc này: Quản lý sẽ xem lại."}
+            {done.action === "in" && done.r.late && ` · Muộn ${done.r.late_minutes} phút.`}
+            {done.action === "out" && ` · Tính công ${hoursText(done.r.paid_minutes)}.`}
+          </p>
+          {done.action === "in" && (
+            <p className="mt-2">
+              <Link to="/checklist-ca" className="font-medium underline">
+                {done.r.checklists_opened
+                  ? "Checklist ca hôm nay đã mở. Bấm vào đây để làm."
+                  : "Mở checklist ca"}
+              </Link>
+            </p>
+          )}
+        </section>
+      )}
+      {!c && !done && (
+        <section className="mb-5 rounded-xl border bg-card p-5 text-sm">
+          <h2 className="mb-1 flex items-center gap-2 font-semibold">
+            <QrCode className="size-4" /> Cách chấm công
+          </h2>
+          <p>
+            Mở <b>camera điện thoại</b>, quét mã QR trên máy ở quầy. Điện thoại sẽ mở trang này, bạn
+            bấm <b>Vào ca</b> hoặc <b>Ra ca</b>. Mã đổi mỗi 30 giây, nên phải quét tại quán.
+          </p>
+        </section>
+      )}
+      {c && !done && (
+        <section className="mb-5 rounded-xl border bg-card p-5">
+          {status.isLoading && <p className="text-sm">Đang kiểm tra mã…</p>}
+          {status.error && <p role="alert">{status.error.message}</p>}
+          {s && (
+            <>
+              <h2 className="mb-2 text-lg font-semibold">Brewsip {s.store_name}</h2>
+              {s.today.length > 0 ? (
+                <ul className="mb-3 text-sm">
+                  {s.today.map((t) => (
+                    <li key={t.shift_name + t.start}>
+                      Ca hôm nay: <b>{t.shift_name}</b> {t.start}–{t.end}
+                      {t.done ? " · đã chấm" : ""}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mb-3 text-sm text-muted-foreground">
+                  Hôm nay bạn không có ca trong lịch.
+                </p>
+              )}
+              {s.open ? (
+                <>
+                  <p className="mb-3 text-sm">
+                    Bạn đang trong ca <b>{s.open.shift_name ?? "ngoài lịch"}</b>, vào lúc{" "}
+                    {hm(s.open.check_in)}.
+                  </p>
+                  <Button
+                    size="lg"
+                    className="w-full"
+                    disabled={m.isPending}
+                    onClick={() => m.mutate("out")}
+                  >
+                    Ra ca
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  size="lg"
+                  className="w-full"
+                  disabled={m.isPending}
+                  onClick={() => m.mutate("in")}
+                >
+                  Vào ca
+                </Button>
+              )}
+              {error && (
+                <p role="alert" className="mt-3 text-red-700">
+                  {error}
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      )}
+      <h2 className="mb-2 font-semibold">Chấm công 14 ngày gần đây</h2>
+      {mine.error && <p role="alert">{mine.error.message}</p>}
+      {mine.data?.length === 0 && <p className="text-sm text-muted-foreground">Chưa có.</p>}
+      <ul className="space-y-2">
+        {mine.data?.map((r) => (
+          <RecordLine key={r.id} r={r} />
+        ))}
+      </ul>
+    </>
+  );
+}

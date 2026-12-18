@@ -1,0 +1,617 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import {
+  createKiosk,
+  fixAttendance,
+  getAttendanceDay,
+  listKiosks,
+  approveOvertime,
+  markShiftLeave,
+  revokeKiosk,
+  unbindKiosk,
+} from "@/lib/attendance.functions";
+import {
+  hm,
+  hoursText,
+  vnIso,
+  vnTime,
+  type AttendanceRecord,
+  type DayShift,
+} from "@/lib/attendance";
+import { addDays, dayLabel } from "@/lib/schedule";
+import { localDate } from "@/lib/performance";
+import { PersonName } from "@/components/PersonName";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+function useAct<T>(action: (d: T) => Promise<unknown>, keys: string[], onDone?: () => void) {
+  const client = useQueryClient();
+  const [error, setError] = useState("");
+  const m = useMutation({
+    mutationFn: async (d: T) => {
+      try {
+        await action(d);
+        return "";
+      } catch (e) {
+        return e instanceof Error ? e.message : "Không lưu được.";
+      }
+    },
+    onSuccess: async (err) => {
+      setError(err);
+      if (err) return;
+      await Promise.all(keys.map((k) => client.invalidateQueries({ queryKey: [k] })));
+      onDone?.();
+    },
+  });
+  return { ...m, error };
+}
+
+function statusOf(s: DayShift) {
+  const r = s.record;
+  if (!r?.check_in && s.leave_reason) return `Nghỉ có phép · “${s.leave_reason}”`;
+  if (!r?.check_in)
+    return s.ended ? "Vắng (không vào ca)" : s.started ? "Chưa vào ca" : "Chưa tới giờ";
+  if (r.check_out) return `Đã ra ca · ${hoursText(r.paid_minutes)}`;
+  if (r.forgot_out) return `Quên Ra ca · tạm tính đến ${r.end} (${hoursText(r.paid_minutes)})`;
+  return "Đang làm";
+}
+
+/** Quản lý trở lên: one day's shifts and check-ins, with fixes (reason required, history kept). */
+export function AttendanceTab({ store }: { store: string }) {
+  const today = localDate();
+  const [date, setDate] = useState(today);
+  const fetchDay = useServerFn(getAttendanceDay);
+  const q = useQuery({
+    queryKey: ["v1-attendance-day", store, date],
+    queryFn: () => fetchDay({ data: { store, date } }),
+    retry: false,
+  });
+  const [adding, setAdding] = useState(false);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-2">
+        <Button variant="outline" size="sm" onClick={() => setDate(addDays(date, -1))}>
+          Hôm trước
+        </Button>
+        <div>
+          <Label htmlFor="att-date">Ngày</Label>
+          <Input
+            id="att-date"
+            type="date"
+            value={date}
+            onChange={(e) => e.target.value && setDate(e.target.value)}
+          />
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setDate(addDays(date, 1))}>
+          Hôm sau
+        </Button>
+        <Button
+          variant={date === today ? "default" : "outline"}
+          size="sm"
+          onClick={() => setDate(today)}
+        >
+          Hôm nay
+        </Button>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút. Giờ công chỉ tính trong giờ ca. Sửa chấm
+        công phải ghi lý do, mọi lần sửa đều được lưu lại.
+      </p>
+      {q.isLoading && <p className="text-sm">Đang tải…</p>}
+      {q.error && <p role="alert">{q.error.message}</p>}
+      {q.data && (
+        <>
+          {q.data.shifts.length === 0 && (
+            <p className="text-sm">Ngày này không có ai trong lịch.</p>
+          )}
+          <ul className="space-y-2">
+            {q.data.shifts.map((s) => (
+              <ShiftRow key={s.assignment_id} s={s} store={store} date={date} />
+            ))}
+          </ul>
+          <h3 className="pt-2 font-semibold">Chấm công ngoài lịch</h3>
+          {q.data.unscheduled.length === 0 && (
+            <p className="text-sm text-muted-foreground">Không có.</p>
+          )}
+          <ul className="space-y-2">
+            {q.data.unscheduled.map((r) => (
+              <UnscheduledRow key={r.id} r={r} store={store} date={date} />
+            ))}
+          </ul>
+          {adding ? (
+            <FixForm
+              store={store}
+              date={date}
+              employees={q.data.employees}
+              onDone={() => setAdding(false)}
+            />
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+              Thêm chấm công ngoài lịch
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function History({ r }: { r: AttendanceRecord }) {
+  if (r.corrections.length === 0) return null;
+  return (
+    <details className="mt-1 text-xs text-muted-foreground">
+      <summary>Lịch sử sửa ({r.corrections.length})</summary>
+      <ul className="mt-1 space-y-1">
+        {r.corrections.map((c, i) => (
+          <li key={i}>
+            {new Date(c.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} ·{" "}
+            <PersonName id={c.by} />: vào {hm(c.old_in)} → {hm(c.new_in)}, ra {hm(c.old_out)} →{" "}
+            {hm(c.new_out)} · “{c.reason}”
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string }) {
+  const [edit, setEdit] = useState(false);
+  const [extra, setExtra] = useState<"ot" | "leave" | null>(null);
+  const r = s.record;
+  const warn = (!r?.check_in && s.ended && !s.leave_reason) || r?.forgot_out || r?.late;
+  return (
+    <li className={`rounded-xl border bg-card p-3 text-sm ${warn ? "border-amber-400" : ""}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <b>{s.name}</b> · {s.shift_name} {s.start}–{s.end}
+          <div>
+            {r?.check_in && (
+              <>
+                Vào {hm(r.check_in)}
+                {r.in_source === "manual" ? " (sửa tay)" : ""} · Ra {hm(r.check_out)}
+                {r.out_source === "manual" ? " (sửa tay)" : ""} ·{" "}
+              </>
+            )}
+            <span className={warn ? "text-amber-700" : ""}>{statusOf(s)}</span>
+            {r?.late && <span className="text-amber-700"> · muộn {r.late_minutes} phút</span>}
+            {!!r?.ot_minutes && (
+              <span className="text-green-700">
+                {" "}
+                · tăng ca {hoursText(r.ot_minutes)} (đã duyệt)
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {r?.check_in ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setExtra((v) => (v === "ot" ? null : "ot"))}
+            >
+              Duyệt tăng ca
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setExtra((v) => (v === "leave" ? null : "leave"))}
+            >
+              {s.leave_reason ? "Bỏ nghỉ có phép" : "Nghỉ có phép"}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setEdit((v) => !v)}>
+            {r ? "Sửa" : "Chấm hộ"}
+          </Button>
+        </div>
+      </div>
+      {r && <History r={r} />}
+      {extra === "ot" && r && <OtForm r={r} onDone={() => setExtra(null)} />}
+      {extra === "leave" && <LeaveForm s={s} onDone={() => setExtra(null)} />}
+      {edit && (
+        <FixForm
+          store={store}
+          date={date}
+          record={r}
+          assignment={r ? null : s.assignment_id}
+          defaults={{ in: s.start, out: s.end }}
+          onDone={() => setEdit(false)}
+        />
+      )}
+    </li>
+  );
+}
+
+function UnscheduledRow({ r, store, date }: { r: AttendanceRecord; store: string; date: string }) {
+  const [edit, setEdit] = useState(false);
+  return (
+    <li className="rounded-xl border border-amber-400 bg-card p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <b>{r.name}</b> · Vào {hm(r.check_in)} · Ra {hm(r.check_out)} ·{" "}
+          {hoursText(r.paid_minutes)}
+        </div>
+        <Button size="sm" variant="outline" onClick={() => setEdit((v) => !v)}>
+          Sửa
+        </Button>
+      </div>
+      <History r={r} />
+      {edit && <FixForm store={store} date={date} record={r} onDone={() => setEdit(false)} />}
+    </li>
+  );
+}
+
+function FixForm({
+  store,
+  date,
+  record,
+  assignment,
+  employees,
+  defaults,
+  onDone,
+}: {
+  store: string;
+  date: string;
+  record?: AttendanceRecord | null;
+  assignment?: string | null;
+  employees?: { id: string; name: string }[];
+  defaults?: { in: string; out: string };
+  onDone: () => void;
+}) {
+  const [emp, setEmp] = useState(employees?.[0]?.id ?? "");
+  const [tin, setIn] = useState(vnTime(record?.check_in ?? null) || defaults?.in || "");
+  const [tout, setOut] = useState(
+    vnTime(record?.check_out ?? null) || (record ? "" : defaults?.out || ""),
+  );
+  const [reason, setReason] = useState("");
+  const action = useServerFn(fixAttendance);
+  const m = useAct(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    ["v1-attendance-day", "v1-my-attendance"],
+    onDone,
+  );
+  // A record keeps its own date; times are Hà Nội times on that date.
+  const day = record?.date ?? date;
+  return (
+    <form
+      className="mt-3 grid gap-2 rounded-lg border p-3 sm:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        m.mutate({
+          record: record?.id ?? null,
+          assignment: assignment ?? null,
+          store,
+          employee: record || assignment ? null : emp,
+          date: record || assignment ? null : date,
+          check_in: vnIso(day, tin),
+          check_out: tout ? vnIso(day, tout) : null,
+          reason,
+        });
+      }}
+    >
+      {employees && (
+        <div className="sm:col-span-2">
+          <Label htmlFor="fix-emp">Nhân viên</Label>
+          <select
+            id="fix-emp"
+            className="mt-1 h-9 w-full rounded-md border bg-background px-2"
+            value={emp}
+            onChange={(e) => setEmp(e.target.value)}
+          >
+            {employees.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div>
+        <Label htmlFor={`fi-${record?.id ?? assignment ?? "new"}`}>Giờ vào</Label>
+        <Input
+          id={`fi-${record?.id ?? assignment ?? "new"}`}
+          type="time"
+          required
+          value={tin}
+          onChange={(e) => setIn(e.target.value)}
+        />
+      </div>
+      <div>
+        <Label htmlFor={`fo-${record?.id ?? assignment ?? "new"}`}>
+          Giờ ra (để trống nếu còn đang làm)
+        </Label>
+        <Input
+          id={`fo-${record?.id ?? assignment ?? "new"}`}
+          type="time"
+          value={tout}
+          onChange={(e) => setOut(e.target.value)}
+        />
+      </div>
+      <div className="sm:col-span-2">
+        <Label htmlFor={`fr-${record?.id ?? assignment ?? "new"}`}>Lý do sửa (bắt buộc)</Label>
+        <Input
+          id={`fr-${record?.id ?? assignment ?? "new"}`}
+          required
+          maxLength={500}
+          placeholder="Ví dụ: quên bấm Ra ca, đã xác nhận với Trưởng ca"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </div>
+      <div className="flex gap-2 sm:col-span-2">
+        <Button size="sm" disabled={m.isPending || !tin || !reason.trim()}>
+          Lưu
+        </Button>
+        <Button size="sm" type="button" variant="ghost" onClick={onDone}>
+          Hủy
+        </Button>
+        {m.error && (
+          <span role="alert" className="text-red-700">
+            {m.error}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** Overtime: only time a manager approves counts beyond the shift hours (Owner spec). */
+function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
+  const [minutes, setMinutes] = useState(String(r.ot_minutes || ""));
+  const [reason, setReason] = useState(r.ot_reason ?? "");
+  const action = useServerFn(approveOvertime);
+  const m = useAct(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    ["v1-attendance-day"],
+    onDone,
+  );
+  const n = Math.round(Number(minutes.replace(",", ".")) || 0);
+  return (
+    <form
+      className="mt-3 grid gap-2 rounded-lg border p-3 sm:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        m.mutate({ record: r.id, minutes: n, reason });
+      }}
+    >
+      <div>
+        <Label htmlFor={`ot-${r.id}`}>Số phút tăng ca được tính (0 = bỏ)</Label>
+        <Input
+          id={`ot-${r.id}`}
+          inputMode="numeric"
+          value={minutes}
+          onChange={(e) => setMinutes(e.target.value)}
+        />
+      </div>
+      <div>
+        <Label htmlFor={`otr-${r.id}`}>Lý do (bắt buộc)</Label>
+        <Input
+          id={`otr-${r.id}`}
+          maxLength={500}
+          placeholder="Ví dụ: ở lại dọn kho"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </div>
+      <div className="flex gap-2 sm:col-span-2">
+        <Button size="sm" disabled={m.isPending || !reason.trim() || n < 0 || n > 720}>
+          Lưu tăng ca
+        </Button>
+        <Button size="sm" type="button" variant="ghost" onClick={onDone}>
+          Hủy
+        </Button>
+        {m.error && (
+          <span role="alert" className="text-red-700">
+            {m.error}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** A scheduled shift the person was allowed to miss: not counted as nghỉ không phép. */
+function LeaveForm({ s, onDone }: { s: DayShift; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const action = useServerFn(markShiftLeave);
+  const m = useAct(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    ["v1-attendance-day"],
+    onDone,
+  );
+  if (s.leave_reason)
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border p-3">
+        Bỏ đánh dấu nghỉ có phép? Ca này sẽ lại tính là vắng nếu không vào ca.
+        <Button
+          size="sm"
+          disabled={m.isPending}
+          onClick={() => m.mutate({ assignment: s.assignment_id, reason: null })}
+        >
+          Bỏ nghỉ có phép
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onDone}>
+          Hủy
+        </Button>
+        {m.error && (
+          <span role="alert" className="text-red-700">
+            {m.error}
+          </span>
+        )}
+      </div>
+    );
+  return (
+    <form
+      className="mt-3 grid gap-2 rounded-lg border p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        m.mutate({ assignment: s.assignment_id, reason });
+      }}
+    >
+      <Label htmlFor={`lv-${s.assignment_id}`}>Lý do nghỉ có phép (bắt buộc)</Label>
+      <Input
+        id={`lv-${s.assignment_id}`}
+        maxLength={500}
+        placeholder="Ví dụ: ốm, đã báo trước"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <div className="flex gap-2">
+        <Button size="sm" disabled={m.isPending || !reason.trim()}>
+          Lưu nghỉ có phép
+        </Button>
+        <Button size="sm" type="button" variant="ghost" onClick={onDone}>
+          Hủy
+        </Button>
+        {m.error && (
+          <span role="alert" className="text-red-700">
+            {m.error}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** Owner, in Cài đặt: counter-screen links per store. The link is shown once when created. */
+export function KioskSettings({
+  stores,
+}: {
+  stores: { id: string; store_name: string; is_active: boolean }[];
+}) {
+  const fetchList = useServerFn(listKiosks);
+  const q = useQuery({ queryKey: ["v1-kiosks"], queryFn: () => fetchList(), retry: false });
+  const active = stores.filter((s) => s.is_active);
+  const [store, setStore] = useState(active[0]?.id ?? "");
+  const [name, setName] = useState("Máy quầy");
+  const [link, setLink] = useState("");
+  const create = useServerFn(createKiosk);
+  const revoke = useServerFn(revokeKiosk);
+  const unbind = useServerFn(unbindKiosk);
+  const mc = useAct(
+    async (d: { store: string; name: string }) => {
+      const r = await create({ data: d });
+      setLink(`${window.location.origin}/kiosk/${r.token}`);
+    },
+    ["v1-kiosks"],
+  );
+  const mr = useAct((id: string) => revoke({ data: { id } }), ["v1-kiosks"]);
+  const mu = useAct((id: string) => unbind({ data: { id } }), ["v1-kiosks"]);
+  return (
+    <section className="space-y-4">
+      <div className="rounded-xl border bg-card p-4 text-sm">
+        <p>
+          Tạo một <b>link máy quầy</b> cho mỗi cửa hàng, mở link đó trên điện thoại hoặc máy tính
+          bảng đặt ở quầy. Màn hình chỉ hiện mã QR chấm công (đổi mỗi 30 giây), không cần đăng nhập,
+          không lộ dữ liệu. Mất máy hoặc lộ link thì bấm <b>Thu hồi</b>, rồi tạo link mới.
+        </p>
+        <p className="mt-2">
+          Link chỉ chạy trên <b>máy đầu tiên mở nó</b>. Máy khác mở cùng link sẽ không hiện mã. Khi
+          đổi máy quầy, bấm <b>Mở khóa máy</b> rồi mở lại link trên máy mới ngay.
+        </p>
+      </div>
+      <form
+        className="grid items-end gap-2 rounded-xl border bg-card p-4 sm:grid-cols-[1fr_1fr_auto]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setLink("");
+          mc.mutate({ store, name });
+        }}
+      >
+        <div>
+          <Label htmlFor="k-store">Cửa hàng</Label>
+          <select
+            id="k-store"
+            className="mt-1 h-9 w-full rounded-md border bg-background px-2"
+            value={store}
+            onChange={(e) => setStore(e.target.value)}
+          >
+            {active.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.store_name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <Label htmlFor="k-name">Tên máy</Label>
+          <Input
+            id="k-name"
+            maxLength={60}
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <Button disabled={mc.isPending || !store}>Tạo link máy quầy</Button>
+        {mc.error && (
+          <p role="alert" className="text-red-700 sm:col-span-3">
+            {mc.error}
+          </p>
+        )}
+      </form>
+      {link && (
+        <div role="status" className="rounded-xl border border-green-400 bg-green-50 p-4 text-sm">
+          <p className="font-semibold">
+            Link máy quầy (chỉ hiện 1 lần, hãy mở ngay trên máy ở quầy):
+          </p>
+          <p className="my-2 break-all font-mono">{link}</p>
+          <Button size="sm" type="button" onClick={() => void navigator.clipboard?.writeText(link)}>
+            Sao chép link
+          </Button>
+        </div>
+      )}
+      {q.error && <p role="alert">{q.error.message}</p>}
+      <ul className="space-y-2">
+        {q.data?.map((k) => (
+          <li
+            key={k.id}
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3 text-sm ${k.revoked_at ? "opacity-60" : ""}`}
+          >
+            <div>
+              <b>{k.store_name}</b> · {k.name}
+              <div className="text-muted-foreground">
+                Tạo {new Date(k.created_at).toLocaleDateString("vi-VN")}
+                {k.last_seen_at &&
+                  ` · mở gần nhất ${new Date(k.last_seen_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`}
+                {k.revoked_at &&
+                  ` · đã thu hồi ${new Date(k.revoked_at).toLocaleDateString("vi-VN")}`}
+              </div>
+              {!k.revoked_at && (
+                <div className="text-muted-foreground">
+                  {k.bound_at
+                    ? `Đã gắn với máy quầy lúc ${new Date(k.bound_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`
+                    : "Chưa gắn máy: máy đầu tiên mở link sẽ thành máy quầy"}
+                </div>
+              )}
+            </div>
+            {!k.revoked_at && k.bound_at && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={mu.isPending}
+                onClick={() => mu.mutate(k.id)}
+              >
+                Mở khóa máy
+              </Button>
+            )}
+            {!k.revoked_at && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={mr.isPending}
+                onClick={() => mr.mutate(k.id)}
+              >
+                Thu hồi
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {mr.error && <p role="alert">{mr.error}</p>}
+      {mu.error && <p role="alert">{mu.error}</p>}
+    </section>
+  );
+}
