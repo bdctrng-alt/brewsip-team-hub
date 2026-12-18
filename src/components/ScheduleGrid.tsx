@@ -343,3 +343,138 @@ function ShiftOption({
     </label>
   );
 }
+
+// Lịch làm (xem) as the same week grid (Owner 2026-12-18): read only, one row per person who has a
+// shift this week, one column per day. Cards are coloured by time of day so the week reads at a glance;
+// your own row comes first and is highlighted.
+const PART_CLASS = {
+  sang: "border-amber-300 bg-amber-50 text-amber-900",
+  chieu: "border-sky-300 bg-sky-50 text-sky-900",
+  toi: "border-violet-300 bg-violet-50 text-violet-900",
+} as const;
+const PART_LABEL = { sang: "Buổi sáng", chieu: "Buổi chiều", toi: "Buổi tối" } as const;
+function dayPart(start: string): keyof typeof PART_CLASS {
+  const h = Number(start.slice(0, 2));
+  return h < 12 ? "sang" : h < 17 ? "chieu" : "toi";
+}
+
+export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
+  const days = weekDays(d.week_start);
+  const withShift = new Set(d.assignments.map((a) => a.employee_id));
+  const people = d.employees
+    .filter((e) => withShift.has(e.id))
+    .sort(
+      (a, b) =>
+        Number(b.id === d.my_employee_id) - Number(a.id === d.my_employee_id) ||
+        a.name.localeCompare(b.name, "vi"),
+    );
+  const cell = (emp: string, day: string) =>
+    d.assignments
+      .filter((a) => a.employee_id === emp && a.date === day)
+      .sort((a, b) => a.start.localeCompare(b.start));
+  const perDay = (day: string) => d.assignments.filter((a) => a.date === day).length;
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2 text-xs">
+        {(["sang", "chieu", "toi"] as const).map((p) => (
+          <span key={p} className={`rounded-md border px-2 py-0.5 ${PART_CLASS[p]}`}>
+            {PART_LABEL[p]}
+          </span>
+        ))}
+        <span className="px-1 py-0.5 text-muted-foreground">
+          “xếp thêm” = ca ngoài giờ người đó đã đăng ký
+        </span>
+      </div>
+      <div className="overflow-x-auto rounded-xl border bg-card">
+        <table className="w-full min-w-[900px] table-fixed border-collapse text-sm">
+          <thead>
+            <tr className="border-b">
+              <th className="sticky left-0 z-10 w-44 bg-card px-3 py-3 text-left font-semibold uppercase text-muted-foreground">
+                Nhân viên
+              </th>
+              {days.map((day) => {
+                const isToday = day === today;
+                const sun = isoWeekday(day) === 7;
+                return (
+                  <th
+                    key={day}
+                    className={`px-2 py-3 text-center font-semibold ${isToday ? "text-green-700" : sun ? "text-red-600" : "text-muted-foreground"}`}
+                  >
+                    {gridDayLabel(day)}
+                    {isToday && (
+                      <Star className="ml-1 inline size-3.5 fill-current" aria-label="hôm nay" />
+                    )}
+                    <span className="block text-[11px] font-normal text-muted-foreground">
+                      {perDay(day)} ca
+                    </span>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {people.map((e) => {
+              const me = e.id === d.my_employee_id;
+              return (
+                <tr key={e.id} className={`border-b last:border-0 ${me ? "bg-primary/5" : ""}`}>
+                  <th
+                    scope="row"
+                    className={`sticky left-0 z-10 px-3 py-2 text-left font-medium ${me ? "bg-primary/10" : "bg-card"}`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        aria-hidden
+                        className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold text-white ${avatarColor(e.id)}`}
+                      >
+                        {initials(e.name)}
+                      </span>
+                      <span className="leading-tight">
+                        {e.name}
+                        {me && <span className="text-primary"> (bạn)</span>}
+                        {e.position && (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {e.position}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  </th>
+                  {days.map((day) => (
+                    <td
+                      key={day}
+                      className={`p-1.5 align-top ${day === today ? "bg-green-50/40" : ""}`}
+                    >
+                      <div className="flex min-h-14 flex-col gap-1.5">
+                        {cell(e.id, day).map((a) => (
+                          <div
+                            key={a.id}
+                            className={`rounded-lg border px-2 py-1.5 ${PART_CLASS[dayPart(a.start)]}`}
+                          >
+                            <div className="font-medium">{a.shift_name}</div>
+                            <div className="text-xs tabular-nums">
+                              {a.start} – {a.end}
+                            </div>
+                            {a.extra && (
+                              <div className="text-[11px]">
+                                xếp thêm
+                                {d.can_manage && d.status === "published"
+                                  ? a.seen
+                                    ? " · đã xem"
+                                    : " · chưa xem"
+                                  : ""}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
