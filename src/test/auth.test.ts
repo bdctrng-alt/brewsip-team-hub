@@ -11,6 +11,6 @@ describe("Password recovery validation", () => {
     expect(passwordError("abcdefgh", "abcdefgh")).toBe("");
   });
   it("does not expose provider details", () => {
-    expect(authError("invalid_credentials")).toBe("Email hoặc mật khẩu không đúng.");
+    expect(authError("invalid_credentials")).toBe("Số điện thoại/email hoặc mật khẩu không đúng.");
   });
 });

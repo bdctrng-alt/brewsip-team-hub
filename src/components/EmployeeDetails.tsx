@@ -14,6 +14,7 @@ import { formatDay, historyText, statusLabel } from "@/lib/employee-labels";
 import { useAuth } from "./AuthProvider";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
 import { Button } from "./ui/button";
+import { LoginSection } from "./LoginSection";
 /**
  * One profile page per employee: everything is shown at once, "Sửa hồ sơ" turns the fields into
  * inputs in place, and salary + history stay on the same page.
@@ -97,6 +98,7 @@ export function EmployeeDetails({
             )}
           </>
         )}
+        {employee.id && <LoginSection employeeId={employee.id} storeId={employee.store_id} />}
         {employee.id && <SalarySection employeeId={employee.id} />}
         <h2 className="font-semibold">Lịch sử hồ sơ</h2>
         {history.isPending ? (

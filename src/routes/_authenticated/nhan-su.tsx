@@ -90,16 +90,11 @@ function Employees() {
       {success && (
         <p role="status" className="mb-4 rounded-lg bg-muted p-3 text-sm">
           {success}
-          {inviteName && access?.owner && (
+          {inviteName && (
             <>
               {" "}
-              <Link
-                to="/cai-dat"
-                search={{ tab: "accounts", q: inviteName }}
-                className="font-medium text-primary underline"
-              >
-                Mời nhân viên này đăng nhập →
-              </Link>
+              Muốn nhân viên đăng nhập: mở hồ sơ của họ và bấm{" "}
+              <strong>Tạo tài khoản bằng số điện thoại</strong>.
             </>
           )}
         </p>

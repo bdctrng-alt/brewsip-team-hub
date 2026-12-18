@@ -1,3 +1,4 @@
+import { displayLogin } from "@/lib/phone-login";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -346,7 +347,7 @@ function AccountsTab({
           {rows.map((a) => (
             <TableRow key={key(a)}>
               <TableCell className="font-medium">{a.full_name}</TableCell>
-              <TableCell>{a.email ?? "—"}</TableCell>
+              <TableCell>{displayLogin(a.email) || "—"}</TableCell>
               {mode === "accounts" ? (
                 <>
                   <TableCell>{storeName(a.employee_store_id)}</TableCell>
