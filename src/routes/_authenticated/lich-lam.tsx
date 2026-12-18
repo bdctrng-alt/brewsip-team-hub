@@ -17,6 +17,7 @@ import {
   coveredBy,
   dayLabel,
   formatDeadline,
+  shortDate,
   overlaps,
   shiftHours,
   weekDays,
@@ -256,8 +257,14 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
         </p>
         {!d.registration_open && (
           <p className="mt-1 text-amber-700">
-            Đã hết hạn đăng ký.{" "}
-            {d.can_manage ? "Bạn là Quản lý nên vẫn sửa được." : "Muốn đổi, nhờ Quản lý sửa giúp."}
+            {d.next_week && d.week_start > d.next_week
+              ? `Tuần này chưa mở đăng ký. Nhân viên chỉ đăng ký được tuần sau (tuần bắt đầu ${shortDate(d.next_week)}).`
+              : "Đã hết hạn đăng ký."}{" "}
+            {d.can_manage
+              ? "Bạn là Quản lý nên vẫn sửa được."
+              : d.next_week && d.week_start > d.next_week
+                ? ""
+                : "Muốn đổi, nhờ Quản lý sửa giúp."}
           </p>
         )}
         {d.can_manage && d.employees.length > 0 && (
