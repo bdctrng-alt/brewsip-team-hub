@@ -2,7 +2,17 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
-import { can, employeeInput, needsContract, POSITIONS, type EmployeeInput } from "@/lib/access";
+import {
+  BIRTH_MAX,
+  BIRTH_MIN,
+  can,
+  employeeInput,
+  needsContract,
+  POSITIONS,
+  START_MAX,
+  START_MIN,
+  type EmployeeInput,
+} from "@/lib/access";
 import { saveEmployee } from "@/lib/v1.functions";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -235,6 +245,7 @@ export function EmployeeFields({
           <select
             id="employee-status"
             className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+            disabled={employee?.status === "resigned"}
             value={form.status}
             onChange={(e) =>
               setForm({
@@ -252,6 +263,17 @@ export function EmployeeFields({
             <option value="inactive">Tạm ngừng</option>
             <option value="resigned">Đã nghỉ việc</option>
           </select>
+          {employee?.status === "resigned" ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Muốn cho quay lại làm, bấm "Cho quay lại làm" trong hồ sơ (chỉ Owner hoặc Partner).
+            </p>
+          ) : (
+            form.status === "resigned" && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Khi lưu "Đã nghỉ việc", tài khoản đăng nhập của người này sẽ bị khóa.
+              </p>
+            )
+          )}
         </div>
       )}
       {(validation || mutation.error) && (
@@ -319,11 +341,19 @@ function DateInput({
   );
 }
 
+const showDate = (v: string) => v.split("-").reverse().join("/");
+
 function validationMessage(form: EmployeeInput) {
   if (!form.full_name.trim()) return "Nhập họ tên.";
   if (!/^\+?[0-9 .-]{9,20}$/.test(form.phone.trim()))
     return "Nhập số điện thoại hợp lệ (ít nhất 9 chữ số).";
   if (!form.position.trim()) return "Chọn vị trí.";
   if (!form.store_id) return "Chọn cửa hàng.";
+  const dob = form.date_of_birth ?? "";
+  if (dob && (dob < BIRTH_MIN || dob > BIRTH_MAX))
+    return `Ngày sinh ${showDate(dob)} không hợp lệ: năm sinh phải từ 1940 đến 2015. Kiểm tra lại năm (4 chữ số, ví dụ 2008).`;
+  const start = form.start_date ?? "";
+  if (start && (start < START_MIN || start > START_MAX))
+    return `Ngày bắt đầu làm ${showDate(start)} không hợp lệ. Kiểm tra lại năm (4 chữ số, ví dụ 2025).`;
   return "Kiểm tra lại ngày tháng đã nhập.";
 }

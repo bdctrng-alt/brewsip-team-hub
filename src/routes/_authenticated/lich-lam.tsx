@@ -17,16 +17,20 @@ import {
   coveredBy,
   dayLabel,
   formatDeadline,
+  shortDate,
   overlaps,
+  pickKey,
   shiftHours,
   weekDays,
   weekLabel,
   weekStartOf,
   type ScheduleWeek,
   type ShiftType,
+  type Pick,
 } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
+import { ScheduleGrid } from "@/components/ScheduleGrid";
 import { AttendanceTab } from "@/components/AttendanceAdmin";
 import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
@@ -256,8 +260,14 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
         </p>
         {!d.registration_open && (
           <p className="mt-1 text-amber-700">
-            Đã hết hạn đăng ký.{" "}
-            {d.can_manage ? "Bạn là Quản lý nên vẫn sửa được." : "Muốn đổi, nhờ Quản lý sửa giúp."}
+            {d.next_week && d.week_start > d.next_week
+              ? `Tuần này chưa mở đăng ký. Nhân viên chỉ đăng ký được tuần sau (tuần bắt đầu ${shortDate(d.next_week)}).`
+              : "Đã hết hạn đăng ký."}{" "}
+            {d.can_manage
+              ? "Bạn là Quản lý nên vẫn sửa được."
+              : d.next_week && d.week_start > d.next_week
+                ? ""
+                : "Muốn đổi, nhờ Quản lý sửa giúp."}
           </p>
         )}
         {d.can_manage && d.employees.length > 0 && (
@@ -327,8 +337,6 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
 }
 
 // ───────── Xếp lịch (Quản lý trở lên) ─────────
-type Pick = { employee_id: string; date: string; shift_type_id: string };
-const pickKey = (p: Pick) => `${p.employee_id}|${p.date}|${p.shift_type_id}`;
 
 function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
   const [picks, setPicks] = useState(() => new Set(d.assignments.map(pickKey)));
@@ -403,81 +411,13 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
           )}
         </p>
         <p className="mt-1 text-muted-foreground">
-          Bấm vào tên để xếp người vào ca (tên có dấu ✓ là đã xếp). Ai rảnh trong giờ ca (theo các
-          ca đã đăng ký trong ngày) hiện sẵn, ví dụ đăng ký Ca Sáng + Ca Chiều thì xếp được Full
-          sáng. Xếp xong bấm <b>Lưu lịch</b>, rồi <b>Công bố lịch</b> để nhân viên thấy.
+          Mỗi hàng là một người, mỗi cột là một ngày. Bấm vào ô để chọn ca: tích một hoặc nhiều ca
+          (ca người đó đã đăng ký rảnh hiện ở trên cùng), bỏ tích để bỏ ca. Thẻ ca hiện giờ Vào ca /
+          Ra ca thật và đổi màu theo trạng thái. Xếp xong bấm <b>Lưu lịch</b>, rồi{" "}
+          <b>Công bố lịch</b> để nhân viên thấy.
         </p>
       </div>
-      {weekDays(d.week_start).map((day) => (
-        <section key={day} className="rounded-xl border bg-card p-4" aria-label={dayLabel(day)}>
-          <h3 className="mb-3 font-semibold">{dayLabel(day)}</h3>
-          <div className="space-y-3">
-            {types.map((t) => {
-              const reg = d.employees.filter((e) =>
-                isFree({ employee_id: e.id, date: day, shift_type_id: t.id }),
-              );
-              const on = d.employees.filter((e) =>
-                picks.has(pickKey({ employee_id: e.id, date: day, shift_type_id: t.id })),
-              );
-              const shown = [...new Set([...reg, ...on])];
-              const others = d.employees.filter((e) => !shown.includes(e));
-              return (
-                <div key={t.id} className="grid gap-2 border-t pt-3 sm:grid-cols-[11rem_1fr]">
-                  <div className="text-sm">
-                    <div className="font-medium">{t.name}</div>
-                    <div className="text-muted-foreground">
-                      {timeOf(t)} · {on.length} người
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {shown.map((e) => {
-                      const p = { employee_id: e.id, date: day, shift_type_id: t.id };
-                      const isOn = picks.has(pickKey(p));
-                      const bad = isOn && clash(p);
-                      return (
-                        <Chip
-                          key={e.id}
-                          on={isOn}
-                          onClick={() => toggle(p)}
-                          hint={
-                            registered.has(pickKey(p))
-                              ? "Đã đăng ký ca này"
-                              : isFree(p)
-                                ? "Rảnh trong giờ ca này (theo các ca đã đăng ký)"
-                                : "Không rảnh giờ này theo đăng ký"
-                          }
-                        >
-                          {e.name}
-                          {!isFree(p) && <span className="opacity-75">(không ĐK)</span>}
-                          {bad && <span className="font-bold text-red-200">trùng giờ</span>}
-                        </Chip>
-                      );
-                    })}
-                    {others.length > 0 && (
-                      <select
-                        aria-label={`Thêm người vào ${t.name} ${dayLabel(day)}`}
-                        className="h-8 rounded-md border bg-background px-2 text-sm"
-                        value=""
-                        onChange={(ev) =>
-                          ev.target.value &&
-                          toggle({ employee_id: ev.target.value, date: day, shift_type_id: t.id })
-                        }
-                      >
-                        <option value="">+ Thêm người khác</option>
-                        {others.map((e) => (
-                          <option key={e.id} value={e.id}>
-                            {e.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      ))}
+      <ScheduleGrid d={d} store={store} today={localDate()} picks={picks} onToggle={toggle} />
       <div className="sticky bottom-2 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow">
         <Button
           disabled={ms.isPending || hasClash}

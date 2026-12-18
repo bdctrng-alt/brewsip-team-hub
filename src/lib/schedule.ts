@@ -32,6 +32,8 @@ export type ScheduleWeek = {
   week_start: string;
   deadline: string;
   registration_open: boolean;
+  /** Monday of next week (SQL 24): the only week staff may register for. */
+  next_week?: string;
   can_manage: boolean;
   my_employee_id: string | null;
   status: "draft" | "published";
@@ -159,3 +161,48 @@ export function coveredBy(
   }
   return reach >= shift.end;
 }
+
+// ───────── Xếp lịch grid (Owner 2026-12-18): one colour per shift state ─────────
+export type ShiftState =
+  | "upcoming" // not started yet
+  | "working" // checked in, shift still running
+  | "ontime" // checked in ≤10 min late and checked out
+  | "late" // checked in more than 10 minutes late
+  | "open" // shift over, no Ra ca
+  | "absent" // shift over (or started), no Vào ca, no approved leave
+  | "leave"; // nghỉ có phép
+export function shiftState(s: {
+  started: boolean;
+  ended: boolean;
+  leave_reason?: string | null;
+  record: { check_in: string | null; check_out: string | null; late: boolean } | null;
+}): ShiftState {
+  const r = s.record;
+  if (s.leave_reason && !r?.check_in) return "leave";
+  if (!r?.check_in) return s.started ? "absent" : "upcoming";
+  if (!r.check_out) return s.ended ? "open" : "working";
+  return r.late ? "late" : "ontime";
+}
+export const SHIFT_STATE_LABEL: Record<ShiftState, string> = {
+  upcoming: "Chưa tới ca",
+  working: "Đang làm",
+  ontime: "Đúng giờ",
+  late: "Đi muộn",
+  open: "Quên Ra ca",
+  absent: "Vắng / chưa Vào ca",
+  leave: "Nghỉ có phép",
+};
+/** "Trang Bùi" → "TB", "Quang" → "QU" */
+export function initials(name: string) {
+  const w = name.trim().split(/\s+/).filter(Boolean);
+  if (w.length === 0) return "?";
+  if (w.length === 1) return w[0]!.slice(0, 2).toUpperCase();
+  return (w[w.length - 2]![0]! + w[w.length - 1]![0]!).toUpperCase();
+}
+const SHORT_DOW = ["", "TH 2", "TH 3", "TH 4", "TH 5", "TH 6", "TH 7", "CN"];
+export function gridDayLabel(d: string) {
+  return `${SHORT_DOW[isoWeekday(d)]} ${shortDate(d)}`;
+}
+
+export type Pick = { employee_id: string; date: string; shift_type_id: string };
+export const pickKey = (p: Pick) => `${p.employee_id}|${p.date}|${p.shift_type_id}`;

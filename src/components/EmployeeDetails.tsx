@@ -10,7 +10,11 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { can, needsContract, type EmployeeInput } from "@/lib/access";
 import { EmployeeFields } from "./EmployeeForm";
+<<<<<<< HEAD
 import { StoreLinksSection } from "./StoreLinksSection";
+=======
+import { RehireSection } from "./RehireSection";
+>>>>>>> origin/main
 import { formatDay, historyText, statusLabel } from "@/lib/employee-labels";
 import { useAuth } from "./AuthProvider";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
@@ -106,7 +110,18 @@ export function EmployeeDetails({
         {employee.id && <LoginSection employeeId={employee.id} storeId={employee.store_id} />}
         {employee.id && <SalarySection employeeId={employee.id} />}
         {employee.id && (
+<<<<<<< HEAD
           <StoreLinksSection employeeId={employee.id} homeStoreId={employee.store_id} />
+=======
+          <RehireSection
+            employeeId={employee.id}
+            status={employee.status}
+            onRehired={() => {
+              setEmployee({ ...employee, status: "active" });
+              onSaved?.();
+            }}
+          />
+>>>>>>> origin/main
         )}
         <h2 className="font-semibold">Lịch sử hồ sơ</h2>
         {history.isPending ? (
