@@ -8,6 +8,9 @@ import {
   History,
   TrendingUp,
   Settings,
+  CalendarDays,
+  QrCode,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -20,6 +23,18 @@ export const NAV_ITEMS = [
   { title: "Tổng quan", url: "/", icon: LayoutDashboard, desc: "Tình hình nhân sự toàn chuỗi" },
   { title: "Nhân sự", url: "/nhan-su", icon: Users, desc: "Hồ sơ nhân viên theo cửa hàng" },
   { title: "Đào tạo", url: "/dao-tao", icon: BookOpen, desc: "Thư viện và tiến độ đào tạo" },
+  {
+    title: "Lịch làm",
+    url: "/lich-lam",
+    icon: CalendarDays,
+    desc: "Đăng ký ca, xếp lịch và xem lịch làm",
+  },
+  {
+    title: "Chấm công",
+    url: "/cham-cong",
+    icon: QrCode,
+    desc: "Vào ca / Ra ca bằng mã QR ở quầy",
+  },
   {
     title: "Checklist ca",
     url: "/checklist-ca",
@@ -37,6 +52,12 @@ export const NAV_ITEMS = [
     url: "/kpi-thuong",
     icon: Trophy,
     desc: "Chỉ số KPI và thưởng hàng tháng",
+  },
+  {
+    title: "Bảng lương",
+    url: "/bang-luong",
+    icon: Wallet,
+    desc: "Bảng lương tháng và phiếu lương",
   },
   {
     title: "Lịch sử đánh giá",

@@ -1,0 +1,161 @@
+import { z } from "zod";
+
+// Đăng ký ca & xếp lịch làm (Owner spec 2026-12-17, SQL 16). The database checks every rule
+// (store access, Friday 23:59 deadline, no overlapping shifts); these are its shapes plus
+// client-safe date helpers. Weeks always start on Monday, dates are Hà Nội calendar dates.
+
+export type ShiftType = {
+  id: string;
+  name: string;
+  start: string;
+  end: string;
+  sort: number;
+  active: boolean;
+};
+export type SchedPerson = {
+  id: string;
+  name: string;
+  code: string | null;
+  position: string | null;
+};
+export type Registration = { employee_id: string; date: string; shift_type_id: string };
+export type Assignment = Registration & {
+  id: string;
+  shift_name: string;
+  start: string;
+  end: string;
+  /** Outside the hours the person registered (SQL 16b): they are told and confirm "Đã xem". */
+  extra: boolean;
+  seen: boolean;
+};
+export type ScheduleWeek = {
+  week_start: string;
+  deadline: string;
+  registration_open: boolean;
+  can_manage: boolean;
+  my_employee_id: string | null;
+  status: "draft" | "published";
+  published_at: string | null;
+  updated_at: string | null;
+  shift_types: ShiftType[];
+  employees: SchedPerson[];
+  registrations: Registration[];
+  assignments: Assignment[];
+};
+export type MyShift = {
+  id: string;
+  extra: boolean;
+  seen: boolean;
+  date: string;
+  store_id: string;
+  store_name: string;
+  shift_name: string;
+  start: string;
+  end: string;
+};
+
+const isoDate = z.iso.date();
+const monday = isoDate.refine((d) => isoWeekday(d) === 1, "Tuần phải bắt đầu từ thứ Hai");
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Giờ dạng 07:00");
+const cell = z.object({ date: isoDate, shift_type_id: z.uuid() });
+
+export const weekInput = z.object({ store: z.uuid(), week: monday });
+export const registrationInput = z.object({
+  store: z.uuid(),
+  week: monday,
+  employee: z.uuid().nullable(),
+  items: z.array(cell).max(100),
+});
+export const scheduleInput = z.object({
+  store: z.uuid(),
+  week: monday,
+  items: z.array(cell.extend({ employee_id: z.uuid() })).max(1000),
+});
+export const publishInput = z.object({ store: z.uuid(), week: monday, publish: z.boolean() });
+export const shiftTypeInput = z
+  .object({
+    id: z.uuid().nullable(),
+    store: z.uuid(),
+    name: z.string().trim().min(1, "Cần tên ca").max(60),
+    start: hhmm,
+    end: hhmm,
+    sort: z.number().int().min(0).max(999),
+    active: z.boolean(),
+  })
+  .refine((v) => v.end > v.start, { message: "Giờ kết thúc phải sau giờ bắt đầu", path: ["end"] });
+export const seenInput = z.object({ ids: z.array(z.uuid()).min(1).max(100) });
+export const myShiftsInput = z.object({ from: isoDate, to: isoDate });
+
+// ───────── date helpers (pure, timezone-free: work on YYYY-MM-DD strings) ─────────
+function parts(d: string) {
+  const [y, m, day] = d.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, day!));
+}
+function fmt(t: Date) {
+  return t.toISOString().slice(0, 10);
+}
+export function addDays(d: string, n: number) {
+  const t = parts(d);
+  t.setUTCDate(t.getUTCDate() + n);
+  return fmt(t);
+}
+/** 1 = Monday … 7 = Sunday */
+export function isoWeekday(d: string) {
+  const w = parts(d).getUTCDay();
+  return w === 0 ? 7 : w;
+}
+export function weekStartOf(d: string) {
+  return addDays(d, 1 - isoWeekday(d));
+}
+export function weekDays(week: string) {
+  return Array.from({ length: 7 }, (_, i) => addDays(week, i));
+}
+const DOW = ["", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"];
+export function dayLabel(d: string) {
+  const [, m, day] = d.split("-");
+  return `${DOW[isoWeekday(d)]} ${day}/${m}`;
+}
+export function shortDate(d: string) {
+  const [, m, day] = d.split("-");
+  return `${day}/${m}`;
+}
+export function weekLabel(week: string) {
+  return `${shortDate(week)} – ${shortDate(addDays(week, 6))}`;
+}
+/** Shift length in hours, e.g. "07:00"–"14:30" = 7.5 */
+export function shiftHours(start: string, end: string) {
+  const m = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+  return (m(end) - m(start)) / 60;
+}
+export function overlaps(a: { start: string; end: string }, b: { start: string; end: string }) {
+  return a.start < b.end && b.start < a.end;
+}
+export const cellKey = (date: string, shift: string) => `${date}|${shift}`;
+export function formatDeadline(iso: string) {
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+  }).format(new Date(iso));
+}
+/**
+ * Owner 2026-12-17: registering for shifts means "free during those hours". A shift is
+ * available for a person when the shifts they registered that day cover its whole time,
+ * e.g. Ca Sáng 07–12 + Ca Chiều 12–18 cover Full sáng 07–15.
+ */
+export function coveredBy(
+  shift: { start: string; end: string },
+  registered: { start: string; end: string }[],
+) {
+  let reach = shift.start;
+  const sorted = [...registered].sort((a, b) => a.start.localeCompare(b.start));
+  for (const r of sorted) {
+    if (r.start > reach) break;
+    if (r.end > reach) reach = r.end;
+    if (reach >= shift.end) return true;
+  }
+  return reach >= shift.end;
+}

@@ -30,7 +30,9 @@ function failure(
       error.code === "23505"
         ? "Bản ghi đã tồn tại; vui lòng tải lại."
         : // Approval rules raised by the database carry a Vietnamese message for the user.
-          error.code === "P0001" && /duyệt/i.test(error.message ?? "")
+          (error.code === "P0001" && /duyệt/i.test(error.message ?? "")) ||
+            // On-shift rule (SQL 18): tell the person to check in at the counter first.
+            (error.code === "42501" && /Vào ca/.test(error.message ?? ""))
           ? error.message!
           : message,
     );

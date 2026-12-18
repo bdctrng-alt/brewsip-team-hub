@@ -1,0 +1,167 @@
+import { z } from "zod";
+
+// Chấm công bằng mã QR ở quầy (Owner spec 2026-12-17, SQL 17). The database checks the code,
+// the store, the 90-second freshness and every permission; these are its shapes.
+
+export type Correction = {
+  old_in: string | null;
+  old_out: string | null;
+  new_in: string | null;
+  new_out: string | null;
+  reason: string;
+  by: string;
+  at: string;
+};
+export type AttendanceRecord = {
+  id: string;
+  store_id?: string;
+  employee_id: string;
+  date: string;
+  assignment_id: string | null;
+  shift_name: string | null;
+  start: string | null;
+  end: string | null;
+  check_in: string | null;
+  check_out: string | null;
+  in_source: "qr" | "manual" | null;
+  out_source: "qr" | "manual" | null;
+  late_minutes: number;
+  late: boolean;
+  paid_minutes: number;
+  /** Overtime a manager approved (SQL 18); absent on SQL 17. */
+  ot_minutes?: number;
+  ot_reason?: string | null;
+  forgot_out: boolean;
+  corrections: Correction[];
+  name?: string;
+};
+export type ScanStatus = {
+  store_name: string;
+  open: AttendanceRecord | null;
+  today: { shift_name: string; start: string; end: string; done: boolean }[];
+};
+export type DayShift = {
+  assignment_id: string;
+  employee_id: string;
+  name: string;
+  shift_name: string;
+  start: string;
+  end: string;
+  started: boolean;
+  ended: boolean;
+  /** "Nghỉ có phép" reason (SQL 18). */
+  leave_reason?: string | null;
+  record: AttendanceRecord | null;
+};
+export type AttendanceDay = {
+  date: string;
+  shifts: DayShift[];
+  unscheduled: AttendanceRecord[];
+  employees: { id: string; name: string }[];
+};
+export type Kiosk = {
+  id: string;
+  store_id: string;
+  store_name: string;
+  name: string;
+  created_at: string;
+  revoked_at: string | null;
+  last_seen_at: string | null;
+};
+export type KioskCode = {
+  store_name: string;
+  device_name: string;
+  code: string;
+  seconds_left: number;
+};
+
+const code = z.string().regex(/^[0-9a-f-]{36}\.\d{1,12}\.[0-9a-f]{16}$/, "Mã QR không đúng");
+export const scanInput = z.object({ code });
+export const punchInput = z.object({ code, action: z.enum(["in", "out"]) });
+export const dayInput = z.object({ store: z.uuid(), date: z.iso.date() });
+export const fixInput = z
+  .object({
+    record: z.uuid().nullable(),
+    assignment: z.uuid().nullable(),
+    store: z.uuid(),
+    employee: z.uuid().nullable(),
+    date: z.iso.date().nullable(),
+    check_in: z.iso.datetime({ offset: true }),
+    check_out: z.iso.datetime({ offset: true }).nullable(),
+    reason: z.string().trim().min(1, "Cần ghi lý do sửa").max(500),
+  })
+  .refine((v) => !v.check_out || v.check_out > v.check_in, {
+    message: "Giờ ra phải sau giờ vào",
+    path: ["check_out"],
+  });
+export const kioskCreateInput = z.object({
+  store: z.uuid(),
+  name: z.string().trim().min(1).max(60),
+});
+export const kioskTokenInput = z.object({
+  token: z.string().regex(/^[A-Za-z0-9_-]{20,100}$/, "Link máy quầy không đúng"),
+  staging: z.boolean(),
+});
+export const myAttendanceInput = z.object({ from: z.iso.date(), to: z.iso.date() });
+
+/** The QR holds a link to the app's Chấm công page, so any phone camera can open it. */
+export function qrLink(origin: string, code: string) {
+  return `${origin}/cham-cong?c=${encodeURIComponent(code)}`;
+}
+export function hm(iso: string | null) {
+  if (!iso) return "—";
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}
+export function hoursText(minutes: number) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} giờ ${m} phút` : `${h} giờ`;
+}
+/** "2026-12-21" + "07:05" (Hà Nội) → ISO with +07:00, for the manager's fix form. */
+export function vnIso(date: string, time: string) {
+  return `${date}T${time}:00+07:00`;
+}
+/** ISO → "HH:MM" in Hà Nội, for prefilling time inputs. */
+export function vnTime(iso: string | null) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(iso));
+}
+
+// ───────────── SQL 18: bảng công tháng, tăng ca, nghỉ có phép, chỉ người trong ca tick ─────────────
+export type TimesheetRow = {
+  employee_id: string;
+  full_name: string;
+  hours: number;
+  ot_hours: number;
+  late_count: number;
+  late_minutes: number;
+  unexcused_absences: number;
+  approved_leave_days: number;
+  forgot_out: number;
+  records: number;
+  shifts: number;
+};
+export type OnShift = { on_shift: boolean; required: boolean };
+export const otInput = z.object({
+  record: z.uuid(),
+  minutes: z.number().int().min(0, "Số phút không hợp lệ").max(720, "Tối đa 720 phút"),
+  reason: z.string().trim().min(1, "Cần ghi lý do tăng ca").max(500),
+});
+export const leaveInput = z.object({
+  assignment: z.uuid(),
+  reason: z.string().trim().max(500).nullable(),
+});
+export const monthSummaryInput = z.object({
+  store: z.uuid(),
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Tháng không hợp lệ"),
+});
+export const onShiftInput = z.object({ store: z.uuid() });
