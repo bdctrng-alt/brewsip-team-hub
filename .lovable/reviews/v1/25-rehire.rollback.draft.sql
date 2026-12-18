@@ -1,4 +1,4 @@
--- Inverse of 26-rehire.draft.sql. Logins locked by 26 stay locked (unlock them in Cài đặt or rehire first).
+-- Inverse of 25-rehire.draft.sql. Logins locked by 25 stay locked (unlock them in Cài đặt or rehire first).
 DROP TRIGGER trg_employee_status_sync ON public.employees;
 DROP TRIGGER trg_employee_status_guard ON public.employees;
 DROP FUNCTION public.brewsip_employee_rehire(uuid,date,text), public.brewsip_employee_status_events(uuid),
