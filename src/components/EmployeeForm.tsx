@@ -245,6 +245,7 @@ export function EmployeeFields({
           <select
             id="employee-status"
             className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+            disabled={employee?.status === "resigned"}
             value={form.status}
             onChange={(e) =>
               setForm({
@@ -262,6 +263,17 @@ export function EmployeeFields({
             <option value="inactive">Tạm ngừng</option>
             <option value="resigned">Đã nghỉ việc</option>
           </select>
+          {employee?.status === "resigned" ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Muốn cho quay lại làm, bấm "Cho quay lại làm" trong hồ sơ (chỉ Owner hoặc Partner).
+            </p>
+          ) : (
+            form.status === "resigned" && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Khi lưu "Đã nghỉ việc", tài khoản đăng nhập của người này sẽ bị khóa.
+              </p>
+            )
+          )}
         </div>
       )}
       {(validation || mutation.error) && (
