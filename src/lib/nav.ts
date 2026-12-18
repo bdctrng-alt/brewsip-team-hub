@@ -10,6 +10,7 @@ import {
   Settings,
   CalendarDays,
   QrCode,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -51,6 +52,12 @@ export const NAV_ITEMS = [
     url: "/kpi-thuong",
     icon: Trophy,
     desc: "Chỉ số KPI và thưởng hàng tháng",
+  },
+  {
+    title: "Bảng lương",
+    url: "/bang-luong",
+    icon: Wallet,
+    desc: "Bảng lương tháng và phiếu lương",
   },
   {
     title: "Lịch sử đánh giá",
