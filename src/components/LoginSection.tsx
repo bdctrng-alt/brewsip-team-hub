@@ -27,7 +27,7 @@ const STORE_ROLES: StoreRoleName[] = [
 const roleLabel = (r: string) => ROLES.find((x) => x.key === r)?.label ?? r;
 
 /**
- * Login of one employee (SQL 21). Quản lý trở lên create a phone + password login, or set a new
+ * Login of one employee (SQL 22). Quản lý trở lên create a phone + password login, or set a new
  * temporary password when someone forgets theirs. The database decides who may do it (rank above
  * the employee at that store; Owner on anyone but themself) and logs every action.
  */

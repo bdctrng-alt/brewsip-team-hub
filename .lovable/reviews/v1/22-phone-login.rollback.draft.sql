@@ -1,14 +1,14 @@
--- Inverse of 21. Phone logins already created stay (they are ordinary Auth accounts linked to
+-- Inverse of 22. Phone logins already created stay (they are ordinary Auth accounts linked to
 -- their employee); only the functions are removed. Users still flagged must_change_password keep
 -- the flag in app_metadata, which the older app ignores.
 BEGIN;
--- Remove the one line 21 added to the two Phase 1 guards.
+-- Remove the one line 22 added to the two Phase 1 guards.
 DO $$ DECLARE f text; d text;
 BEGIN
   FOREACH f IN ARRAY ARRAY['private.guard_employee_identity()','private.guard_store_permission()'] LOOP
     d := pg_get_functiondef(f::regprocedure);
     IF position('v1_login_grant_ok' IN d) > 0 THEN
-      EXECUTE regexp_replace(d, E'\n  IF private\\.v1_login_grant_ok[^\n]*-- 21 phone login', '');
+      EXECUTE regexp_replace(d, E'\n  IF private\\.v1_login_grant_ok[^\n]*-- 22 phone login', '');
     END IF;
   END LOOP;
 END $$;

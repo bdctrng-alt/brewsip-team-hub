@@ -18,7 +18,7 @@ export const Route = createFileRoute("/doi-mat-khau")({
 });
 
 /**
- * Signed-in password change. A manager-issued temporary password (SQL 21, app_metadata flag)
+ * Signed-in password change. A manager-issued temporary password (SQL 22, app_metadata flag)
  * brings people here before any other page; anyone may also open it from the account menu.
  */
 function ChangePassword() {

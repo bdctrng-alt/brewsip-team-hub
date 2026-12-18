@@ -67,6 +67,8 @@ export type Kiosk = {
   created_at: string;
   revoked_at: string | null;
   last_seen_at: string | null;
+  /** When the link was locked to the first device that opened it (SQL 21); null = not locked yet. */
+  bound_at?: string | null;
 };
 export type KioskCode = {
   store_name: string;
@@ -100,6 +102,8 @@ export const kioskCreateInput = z.object({
 });
 export const kioskTokenInput = z.object({
   token: z.string().regex(/^[A-Za-z0-9_-]{20,100}$/, "Link máy quầy không đúng"),
+  /** Random key kept in the counter browser; the link is locked to the first one seen. */
+  device: z.string().regex(/^[A-Za-z0-9_-]{32,100}$/, "Trình duyệt này không lưu được khóa máy"),
   staging: z.boolean(),
 });
 export const myAttendanceInput = z.object({ from: z.iso.date(), to: z.iso.date() });
@@ -165,3 +169,16 @@ export const monthSummaryInput = z.object({
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Tháng không hợp lệ"),
 });
 export const onShiftInput = z.object({ store: z.uuid() });
+
+/** The counter device's own random key, kept in this browser (SQL 21 locks a link to it). */
+export const KIOSK_DEVICE_KEY = "brewsip-kiosk-device";
+export function kioskDeviceKey(storage: Pick<Storage, "getItem" | "setItem">, random: Uint8Array) {
+  const old = storage.getItem(KIOSK_DEVICE_KEY);
+  if (old && /^[A-Za-z0-9_-]{32,100}$/.test(old)) return old;
+  const key = Array.from(
+    random,
+    (b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[b & 63],
+  ).join("");
+  storage.setItem(KIOSK_DEVICE_KEY, key);
+  return key;
+}

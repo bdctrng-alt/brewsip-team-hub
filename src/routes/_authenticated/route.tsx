@@ -28,7 +28,7 @@ export const Route = createFileRoute("/_authenticated")({
     bindPendingInvite(user.id);
     // An invited user who has not set a password yet never reaches the dashboard, in any tab.
     if (hasPendingInvite(user.id)) throw redirect({ to: "/accept-invite", replace: true });
-    // A manager-issued temporary password must be replaced before using the app (SQL 21).
+    // A manager-issued temporary password must be replaced before using the app (SQL 22).
     if (mustChangePassword(user)) throw redirect({ to: "/doi-mat-khau", replace: true });
   },
   pendingComponent: () => (

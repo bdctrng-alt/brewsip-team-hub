@@ -3,12 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import QRCode from "qrcode";
 import { getKioskCode } from "@/lib/attendance.functions";
-import { qrLink, type KioskCode } from "@/lib/attendance";
+import { kioskDeviceKey, qrLink, type KioskCode } from "@/lib/attendance";
 import { IS_STAGING_BUILD } from "@/lib/supabase-access";
 
 // Counter screen (Owner 2026-12-17): opened on the store's phone/tablet from a secret link the
 // Owner creates in Cài đặt. No login and no data: only the store name and a QR code that changes
-// every 30 seconds. Revoking the link in Cài đặt stops it at once.
+// every 30 seconds. Revoking the link in Cài đặt stops it at once. The link only works on the
+// first device that opened it (SQL 21); the Owner can unlock it in Cài đặt when the device changes.
 export const Route = createFileRoute("/kiosk/$token")({
   ssr: false,
   head: () => ({
@@ -33,9 +34,16 @@ function Kiosk() {
   useEffect(() => {
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
+    let device = "";
+    try {
+      device = kioskDeviceKey(window.localStorage, crypto.getRandomValues(new Uint8Array(43)));
+    } catch {
+      setError("Trình duyệt này không lưu được khóa máy. Tắt chế độ ẩn danh rồi mở lại link.");
+      return;
+    }
     const load = async () => {
       try {
-        const d = await fetchCode({ data: { token, staging: IS_STAGING_BUILD } });
+        const d = await fetchCode({ data: { token, device, staging: IS_STAGING_BUILD } });
         if (stop) return;
         setData(d);
         setError("");

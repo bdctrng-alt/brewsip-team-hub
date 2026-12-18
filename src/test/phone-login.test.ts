@@ -8,7 +8,7 @@ import {
 } from "@/lib/phone-login";
 
 describe("phone login", () => {
-  it("normalizes Vietnamese phone numbers like the database (SQL 21)", () => {
+  it("normalizes Vietnamese phone numbers like the database (SQL 22)", () => {
     expect(normalizePhone("0912 345 678")).toBe("0912345678");
     expect(normalizePhone("0912.345.678")).toBe("0912345678");
     expect(normalizePhone("+84 912 345 678")).toBe("0912345678");

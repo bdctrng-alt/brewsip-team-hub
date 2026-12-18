@@ -1,5 +1,5 @@
 /**
- * Phone logins (SQL 21): the Auth account's address is a fixed placeholder
+ * Phone logins (SQL 22): the Auth account's address is a fixed placeholder
  * <0xxxxxxxxx>@sdt.brewsip.invalid that is never mailed. The login page turns a typed phone number
  * into that address; everywhere else the address is shown as the phone number.
  */

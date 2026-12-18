@@ -9,6 +9,7 @@ import {
   approveOvertime,
   markShiftLeave,
   revokeKiosk,
+  unbindKiosk,
 } from "@/lib/attendance.functions";
 import {
   hm,
@@ -488,6 +489,7 @@ export function KioskSettings({
   const [link, setLink] = useState("");
   const create = useServerFn(createKiosk);
   const revoke = useServerFn(revokeKiosk);
+  const unbind = useServerFn(unbindKiosk);
   const mc = useAct(
     async (d: { store: string; name: string }) => {
       const r = await create({ data: d });
@@ -496,6 +498,7 @@ export function KioskSettings({
     ["v1-kiosks"],
   );
   const mr = useAct((id: string) => revoke({ data: { id } }), ["v1-kiosks"]);
+  const mu = useAct((id: string) => unbind({ data: { id } }), ["v1-kiosks"]);
   return (
     <section className="space-y-4">
       <div className="rounded-xl border bg-card p-4 text-sm">
@@ -503,6 +506,10 @@ export function KioskSettings({
           Tạo một <b>link máy quầy</b> cho mỗi cửa hàng, mở link đó trên điện thoại hoặc máy tính
           bảng đặt ở quầy. Màn hình chỉ hiện mã QR chấm công (đổi mỗi 30 giây), không cần đăng nhập,
           không lộ dữ liệu. Mất máy hoặc lộ link thì bấm <b>Thu hồi</b>, rồi tạo link mới.
+        </p>
+        <p className="mt-2">
+          Link chỉ chạy trên <b>máy đầu tiên mở nó</b>. Máy khác mở cùng link sẽ không hiện mã. Khi
+          đổi máy quầy, bấm <b>Mở khóa máy</b> rồi mở lại link trên máy mới ngay.
         </p>
       </div>
       <form
@@ -572,7 +579,24 @@ export function KioskSettings({
                 {k.revoked_at &&
                   ` · đã thu hồi ${new Date(k.revoked_at).toLocaleDateString("vi-VN")}`}
               </div>
+              {!k.revoked_at && (
+                <div className="text-muted-foreground">
+                  {k.bound_at
+                    ? `Đã gắn với máy quầy lúc ${new Date(k.bound_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`
+                    : "Chưa gắn máy: máy đầu tiên mở link sẽ thành máy quầy"}
+                </div>
+              )}
             </div>
+            {!k.revoked_at && k.bound_at && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={mu.isPending}
+                onClick={() => mu.mutate(k.id)}
+              >
+                Mở khóa máy
+              </Button>
+            )}
             {!k.revoked_at && (
               <Button
                 size="sm"
@@ -587,6 +611,7 @@ export function KioskSettings({
         ))}
       </ul>
       {mr.error && <p role="alert">{mr.error}</p>}
+      {mu.error && <p role="alert">{mu.error}</p>}
     </section>
   );
 }

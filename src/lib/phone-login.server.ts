@@ -3,7 +3,7 @@ import type { LoginStatus, TempPassword } from "./phone-login";
 import type { StoreRoleName } from "./admin";
 
 /**
- * Phone logins and password resets (SQL 21). Caller-scoped RPCs only: the database checks that the
+ * Phone logins and password resets (SQL 22). Caller-scoped RPCs only: the database checks that the
  * caller is Quản lý trở lên at the employee's store and ranks above the employee (Owner: anyone
  * but themselves), writes the account, and logs who did it. No service-role key is used.
  */

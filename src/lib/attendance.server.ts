@@ -115,6 +115,12 @@ export async function revokeKiosk(id: string) {
   fail(r.error, "Không thu hồi được.");
   return { ok: true };
 }
+export async function unbindKiosk(id: string) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_kiosk_unbind", { _id: id });
+  fail(r.error, "Không mở khóa được máy quầy.");
+  return { ok: true };
+}
 /**
  * Counter screen: no session. The database is the one this build serves (a Staging build only
  * reaches Staging, and only when Staging is configured); the secret link decides the store.
@@ -134,7 +140,10 @@ export async function kioskCode(input: z.infer<typeof kioskTokenInput>) {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: (i, init) => fetch(i, { ...init, signal: AbortSignal.timeout(8000) }) },
   });
-  const r = await supabase.rpc("brewsip_kiosk_code", { _token: input.token });
+  const r = await supabase.rpc("brewsip_kiosk_code", {
+    _token: input.token,
+    _device: input.device,
+  });
   fail(r.error, "Không tải được mã QR.");
   return r.data as KioskCode;
 }

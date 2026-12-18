@@ -1,4 +1,4 @@
--- 21 — Đăng nhập bằng số điện thoại (phone + password, no email). Runs after 20.
+-- 22 — Đăng nhập bằng số điện thoại (phone + password, no email). Runs after 20 (independent of 21 kiosk lock).
 -- Owner request (2026-12-18): staff log in with their phone number and a password; no email, no
 -- SMS. Quản lý trở lên (Manager, Operating Partner, Partner, Owner) create the login from the
 -- staff profile and hand over a temporary password; when someone forgets their password, the
@@ -21,10 +21,10 @@
 BEGIN;
 DO $$ BEGIN
   IF to_regprocedure('public.brewsip_payroll_contract()') IS NULL THEN RAISE EXCEPTION 'Run 20 first'; END IF;
-  IF to_regprocedure('public.brewsip_login_contract()') IS NOT NULL THEN RAISE EXCEPTION '21 already applied'; END IF;
+  IF to_regprocedure('public.brewsip_login_contract()') IS NOT NULL THEN RAISE EXCEPTION '22 already applied'; END IF;
 END $$;
 
-CREATE FUNCTION public.brewsip_login_contract() RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT 21 $$;
+CREATE FUNCTION public.brewsip_login_contract() RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT 22 $$;
 
 -- 0912 345 678 / +84 912 345 678 / 84912345678 → 0912345678; NULL when not a 10-digit VN number.
 CREATE FUNCTION private.v1_login_phone(_raw text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path='' AS $$
@@ -77,9 +77,9 @@ BEGIN
   FOREACH f IN ARRAY ARRAY['private.guard_employee_identity()','private.guard_store_permission()'] LOOP
     d := pg_get_functiondef(f::regprocedure);
     IF position('v1_login_grant_ok' IN d) > 0 THEN RAISE EXCEPTION '% already patched', f; END IF;
-    IF position(E'\nBEGIN\n' IN d) = 0 THEN RAISE EXCEPTION '% has unexpected shape; review 21', f; END IF;
+    IF position(E'\nBEGIN\n' IN d) = 0 THEN RAISE EXCEPTION '% has unexpected shape; review 22', f; END IF;
     n := regexp_replace(d, E'\nBEGIN\n',
-      E'\nBEGIN\n  IF private.v1_login_grant_ok(TG_TABLE_NAME, TG_OP, CASE WHEN TG_OP<>''INSERT'' THEN to_jsonb(OLD) END, to_jsonb(NEW)) THEN RETURN NEW; END IF; -- 21 phone login\n');
+      E'\nBEGIN\n  IF private.v1_login_grant_ok(TG_TABLE_NAME, TG_OP, CASE WHEN TG_OP<>''INSERT'' THEN to_jsonb(OLD) END, to_jsonb(NEW)) THEN RETURN NEW; END IF; -- 22 phone login\n');
     EXECUTE n;
   END LOOP;
 END $$;
