@@ -47,6 +47,10 @@ export const revokeKiosk = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(z.object({ id: z.uuid() }))
   .handler(async ({ data }) => (await load()).revokeKiosk(data.id));
+export const unbindKiosk = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(z.object({ id: z.uuid() }))
+  .handler(async ({ data }) => (await load()).unbindKiosk(data.id));
 // The counter screen has no login: no session middleware, only the secret link.
 export const getKioskCode = createServerFn({ method: "POST" })
   .inputValidator(kioskTokenInput)
