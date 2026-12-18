@@ -59,20 +59,20 @@ export function RuleForm({
         });
       }}
     >
-      <h2 className="font-semibold">{rule ? "Sửa quy tắc" : "Thêm quy tắc"}</h2>
+      <h2 className="font-semibold">{rule ? "Sửa lỗi" : "Thêm lỗi"}</h2>
       <p className="text-xs text-muted-foreground">
         {(rule ? rule.store_id : store)
-          ? "Quy tắc tại cửa hàng đã chọn"
-          : "Quy tắc chung · chỉ Owner quản lý"}
-        . Lịch sử biên bản không đổi.
+          ? "Chỉ áp dụng cho cửa hàng đang chọn."
+          : "Áp dụng cho tất cả cửa hàng (chỉ Owner sửa được)."}{" "}
+        Sửa ở đây không làm thay đổi các biên bản đã lập.
       </p>
       {rule && (
         <>
-          <Label htmlFor="rule-code">Mã quy tắc</Label>
+          <Label htmlFor="rule-code">Mã lỗi</Label>
           <Input id="rule-code" value={code} readOnly disabled />
         </>
       )}
-      <Label htmlFor="rule-name">Tên quy tắc</Label>
+      <Label htmlFor="rule-name">Tên lỗi</Label>
       <Input
         id="rule-name"
         value={name}
@@ -80,11 +80,11 @@ export function RuleForm({
         required
         maxLength={200}
       />
-      <Label htmlFor="rule-category">Danh mục</Label>
+      <Label htmlFor="rule-category">Nhóm (ví dụ: Giờ giấc, Vệ sinh)</Label>
       <Input id="rule-category" value={category} onChange={(e) => setCategory(e.target.value)} />
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <Label htmlFor="severity">Cấp độ</Label>
+          <Label htmlFor="severity">Mức độ (V1 nhẹ nhất → V4 nặng nhất)</Label>
           <select
             id="severity"
             className={selectClass}
@@ -108,7 +108,7 @@ export function RuleForm({
           />
         </div>
       </div>
-      <Label htmlFor="rule-description">Mô tả quy tắc</Label>
+      <Label htmlFor="rule-description">Mô tả (không bắt buộc)</Label>
       <Textarea
         id="rule-description"
         value={description}
@@ -120,7 +120,7 @@ export function RuleForm({
       </label>
       {m.error && <p role="alert">{m.error}</p>}
       <Button disabled={m.isPending || !canManageRule(access, rule ? rule.store_id : store)}>
-        Lưu quy tắc
+        Lưu
       </Button>
     </form>
   );
@@ -163,7 +163,7 @@ export function ReportForm({
       }}
     >
       <h2 className="font-semibold">Lập biên bản</h2>
-      <Label htmlFor="report-employee">Nhân viên vi phạm</Label>
+      <Label htmlFor="report-employee">Ai vi phạm?</Label>
       <select
         id="report-employee"
         className={selectClass}
@@ -180,7 +180,7 @@ export function ReportForm({
             </option>
           ))}
       </select>
-      <Label htmlFor="report-rule">Quy tắc vi phạm</Label>
+      <Label htmlFor="report-rule">Lỗi gì?</Label>
       <select
         id="report-rule"
         className={selectClass}
@@ -188,12 +188,12 @@ export function ReportForm({
         onChange={(e) => setRule(e.target.value)}
         required
       >
-        <option value="">Chọn quy tắc</option>
+        <option value="">Chọn lỗi</option>
         {rules
           .filter((v) => v.active && (!v.store_id || v.store_id === store))
           .map((v) => (
             <option key={v.id} value={v.id}>
-              {v.violation_name} · {v.severity} · {v.point_deduction} điểm
+              {v.violation_name} · trừ {v.point_deduction} điểm
             </option>
           ))}
       </select>
@@ -205,7 +205,7 @@ export function ReportForm({
         value={date}
         onChange={(e) => setDate(e.target.value)}
       />
-      <Label htmlFor="report-text">Mô tả biên bản</Label>
+      <Label htmlFor="report-text">Chuyện gì đã xảy ra?</Label>
       <Textarea
         id="report-text"
         required
@@ -214,7 +214,7 @@ export function ReportForm({
         onChange={(e) => setText(e.target.value)}
       />
       <p className="text-xs text-muted-foreground">
-        Lưu biên bản trước, sau đó bổ sung ảnh private trong chi tiết.
+        Muốn thêm ảnh: lưu biên bản trước, rồi thêm ảnh ở phần chi tiết.
       </p>
       {m.error && <p role="alert">{m.error}</p>}
       <Button disabled={m.isPending}>Lưu biên bản</Button>
@@ -222,6 +222,18 @@ export function ReportForm({
   );
 }
 export const statusLabels = { pending: "Chờ duyệt", approved: "Đã duyệt", rejected: "Từ chối" };
+/** dd/mm/yyyy from a yyyy-mm-dd date. */
+export function formatDay(d: string) {
+  const [y, m, day] = d.split("-");
+  return y && m && day ? `${day}/${m}/${y}` : d;
+}
+function eventLabel(type: string, to: string) {
+  if (type === "reported") return "Lập biên bản";
+  if (type === "explanation") return "Nhân viên gửi giải thích";
+  if (to === "approved") return "Đã duyệt";
+  if (to === "rejected") return "Đã từ chối";
+  return statusLabels[to as keyof typeof statusLabels] ?? to;
+}
 export function ViolationDetail({
   id,
   own,
@@ -263,7 +275,7 @@ export function ViolationDetail({
       <div className="flex justify-between gap-2">
         <h2 className="font-semibold">Chi tiết biên bản</h2>
         <Button variant="ghost" size="sm" onClick={onClose}>
-          Đóng chi tiết
+          Đóng
         </Button>
       </div>
       {query.isPending && <p role="status">Đang tải biên bản…</p>}
@@ -271,11 +283,15 @@ export function ViolationDetail({
       {r && (
         <>
           <h3 className="font-medium">
-            {r.rule_snapshot?.violation_name ?? "Chưa có snapshot"} · {statusLabels[r.status]}
+            {r.rule_snapshot?.violation_name ?? "Vi phạm"} · {statusLabels[r.status]}
           </h3>
           <p className="text-sm">
-            {r.incident_date} · {r.rule_snapshot?.severity} · {r.rule_snapshot?.point_deduction}{" "}
-            điểm {r.status === "approved" ? "chính thức" : "(chưa tính)"}
+            Ngày {formatDay(r.incident_date)} · trừ {r.rule_snapshot?.point_deduction} điểm{" "}
+            {r.status === "approved"
+              ? ""
+              : r.status === "rejected"
+                ? "(không tính vì bị từ chối)"
+                : "(chưa tính, đang chờ duyệt)"}
           </p>
           <div className="rounded-lg border bg-muted/40 p-3" aria-label="Người vi phạm">
             <h4 className="mb-2 text-sm font-semibold">Người vi phạm</h4>
@@ -298,10 +314,14 @@ export function ViolationDetail({
             </dl>
           </div>
           <p className="whitespace-pre-wrap text-sm">{r.description}</p>
-          <p className="text-sm">Giải trình: {r.employee_explanation ?? "Chưa có"}</p>
+          <p className="text-sm">
+            Lời giải thích của nhân viên: {r.employee_explanation ?? "Chưa có"}
+          </p>
           {r.status === "pending" && (own || approver) && (
             <div className="space-y-2">
-              <Label htmlFor="detail-text">{own ? "Nội dung giải trình" : "Lý do xử lý"}</Label>
+              <Label htmlFor="detail-text">
+                {own ? "Bạn giải thích lý do" : "Ghi chú khi duyệt hoặc từ chối"}
+              </Label>
               <Textarea
                 id="detail-text"
                 value={text}
@@ -313,7 +333,7 @@ export function ViolationDetail({
                   disabled={x.isPending || !text.trim()}
                   onClick={() => x.mutate({ id, text, expected_updated_at: r.updated_at })}
                 >
-                  Gửi giải trình
+                  Gửi lời giải thích
                 </Button>
               )}
               {approver && (
@@ -329,7 +349,7 @@ export function ViolationDetail({
                       })
                     }
                   >
-                    Phê duyệt
+                    Duyệt
                   </Button>
                   <Button
                     variant="outline"
@@ -359,13 +379,11 @@ export function ViolationDetail({
               <EvidenceButton key={e.id} id={e.id} />
             ))}
           </div>
-          <h3 className="font-semibold">Lịch sử trạng thái và giải trình</h3>
+          <h3 className="font-semibold">Diễn biến</h3>
           <ol className="space-y-2 text-sm">
             {query.data?.events.map((e) => (
               <li key={e.id} className="border-l-2 pl-3">
-                <p>
-                  {e.event_type} · {e.from_status ?? "Mới"} → {e.to_status}
-                </p>
+                <p>{eventLabel(e.event_type, e.to_status)}</p>
                 <p className="text-xs text-muted-foreground">
                   <PersonName id={e.actor_id} /> · {new Date(e.created_at).toLocaleString("vi-VN")}
                 </p>
@@ -374,7 +392,7 @@ export function ViolationDetail({
             ))}
           </ol>
           <p className="text-xs text-muted-foreground">
-            Biên bản đã xử lý không sửa hoặc xóa. Điểm lấy từ snapshot khi lập.
+            Biên bản đã duyệt hoặc từ chối thì không sửa, không xóa được.
           </p>
         </>
       )}
@@ -392,23 +410,21 @@ export function RuleHistory({ id }: { id: string }) {
   });
   return (
     <section className="space-y-2 rounded-xl border p-4" aria-label="Lịch sử quy tắc">
-      <h2 className="font-semibold">Lịch sử quy tắc</h2>
-      {q.isPending && <p role="status">Đang tải lịch sử quy tắc…</p>}
+      <h2 className="font-semibold">Các lần sửa</h2>
+      {q.isPending && <p role="status">Đang tải…</p>}
       {q.error && <p role="alert">{q.error.message}</p>}
       {q.data?.versions.map((v) => (
         <article key={v.id} className="border-b pb-2 text-sm">
           <p>
-            {v.snapshot.violation_name} · {v.snapshot.severity} · {v.snapshot.point_deduction} điểm
-            · {v.snapshot.active ? "Áp dụng" : "Ngừng áp dụng"}
+            {v.snapshot.violation_name} · mức {v.snapshot.severity} · trừ{" "}
+            {v.snapshot.point_deduction} điểm · {v.snapshot.active ? "Đang dùng" : "Ngừng dùng"}
           </p>
           <p className="text-xs text-muted-foreground">
             <PersonName id={v.actor_id} /> · {new Date(v.created_at).toLocaleString("vi-VN")}
           </p>
         </article>
       ))}
-      {q.data && !q.data.versions.length && (
-        <p className="text-sm">Chưa có phiên bản được ghi nhận.</p>
-      )}
+      {q.data && !q.data.versions.length && <p className="text-sm">Chưa có lần sửa nào.</p>}
       <div className="flex gap-2">
         <Button
           size="sm"
@@ -416,7 +432,7 @@ export function RuleHistory({ id }: { id: string }) {
           disabled={page === 1}
           onClick={() => setPage((p) => p - 1)}
         >
-          Lịch sử trước
+          Trang trước
         </Button>
         <Button
           size="sm"
@@ -424,7 +440,7 @@ export function RuleHistory({ id }: { id: string }) {
           disabled={page * 20 >= (q.data?.count ?? 0)}
           onClick={() => setPage((p) => p + 1)}
         >
-          Lịch sử sau
+          Trang sau
         </Button>
       </div>
     </section>

@@ -86,7 +86,7 @@ function Checklists() {
     <>
       <PageHeader
         title="Checklist ca"
-        desc="Mỗi ca dùng chung một checklist. Vi phạm và điểm của từng người được ghi nhận riêng."
+        desc="Danh sách việc cần làm trong mỗi ca"
         action={manage && <Button onClick={() => setEdit(null)}>Thêm mẫu checklist</Button>}
       />
       <PickStoreNotice what="tạo mẫu checklist và mở ca" />
@@ -106,7 +106,7 @@ function Checklists() {
             void navigate({ search: (p) => ({ ...p, tab: "runs", page: 1 }) });
           }}
         >
-          Phiên checklist
+          Checklist trong ngày
         </Button>
         <Button
           variant={templates ? "default" : "outline"}
@@ -176,12 +176,11 @@ function Checklists() {
               <article key={t.id} className="space-y-3 rounded-xl border bg-card p-5">
                 <h2 className="font-semibold">{t.name}</h2>
                 <p className="text-sm text-muted-foreground">
-                  {kinds[t.kind]} · Phiên bản {t.version} ·{" "}
-                  {t.is_active ? "Đang áp dụng" : "Ngừng sử dụng"}
+                  {kinds[t.kind]} · {t.is_active ? "Đang dùng" : "Ngừng dùng"}
                 </p>
                 <p className="text-xs">
                   {access?.stores.find((s) => s.id === t.store_id)?.store_name} · {t.items.length}{" "}
-                  hạng mục
+                  việc
                 </p>
                 <ol className="list-inside list-decimal space-y-1 text-sm">
                   {t.items.map((i) => (
@@ -189,14 +188,14 @@ function Checklists() {
                       {i.time ? `${i.time} · ` : ""}
                       {i.label}
                       {weekdayText(i.weekdays) ? ` (${weekdayText(i.weekdays)})` : ""}
-                      {i.required ? " *" : ""}
-                      {i.evidence_required ? " · Có ảnh" : ""}
+                      {i.required ? " (bắt buộc)" : ""}
+                      {i.evidence_required ? " · cần chụp ảnh" : ""}
                     </li>
                   ))}
                 </ol>
                 <div className="flex flex-wrap gap-2">
                   {t.is_active && can(access, "checklist.perform", t.store_id) && (
-                    <Button onClick={() => setStart(t)}>Tạo / tham gia ca</Button>
+                    <Button onClick={() => setStart(t)}>Vào ca</Button>
                   )}
                   {can(access, "content.manage", t.store_id) && (
                     <Button variant="outline" onClick={() => setEdit(t)}>
@@ -209,7 +208,7 @@ function Checklists() {
           </div>
           {!rows.data?.templates.length && (
             <p className="rounded-xl border p-8 text-center text-muted-foreground">
-              Chưa có mẫu checklist phù hợp.
+              Chưa có mẫu checklist nào.
             </p>
           )}
           <Pagination
@@ -225,8 +224,8 @@ function Checklists() {
           {canOpenDay && (
             <div className="mb-4 space-y-2 rounded-xl border bg-card p-4">
               <p className="text-sm text-muted-foreground">
-                Mở cùng lúc checklist của tất cả các ca trong ngày (mẫu loại “Ca làm việc”). Ca
-                trước rảnh có thể làm trước việc của ca sau; app ghi lại ai làm và lúc mấy giờ.
+                Mở checklist của tất cả các ca trong ngày cùng lúc. Ca trước rảnh có thể làm trước
+                việc của ca sau.
               </p>
               <Button
                 disabled={day.isPending}
@@ -245,25 +244,25 @@ function Checklists() {
               >
                 <div>
                   <h2 className="font-semibold">
-                    {r.template_snapshot.name} · {r.shift}
+                    {r.template_snapshot.name}
+                    {r.shift && r.shift !== r.template_snapshot.name ? ` · ${r.shift}` : ""}
                   </h2>
                   <p className="text-sm text-muted-foreground">
-                    {access?.stores.find((s) => s.id === r.store_id)?.store_name} · {kinds[r.kind]}{" "}
-                    · Phiên bản {r.template_snapshot.version}
+                    {access?.stores.find((s) => s.id === r.store_id)?.store_name} · {kinds[r.kind]}
                   </p>
                   <p className="mt-1 text-sm">
-                    {r.status === "completed" ? "Đã hoàn thành" : "Đang thực hiện"}
+                    {r.status === "completed" ? "Đã xong" : "Đang làm"}
                   </p>
                 </div>
                 <Button variant="outline" onClick={() => setDetail(r.id)}>
-                  Chi tiết phiên ca
+                  Mở checklist
                 </Button>
               </article>
             ))}
           </div>
           {!rows.data?.runs.length && (
             <p className="rounded-xl border p-8 text-center text-muted-foreground">
-              Chưa có phiên checklist trong ngày này. Chọn Mẫu checklist để tạo hoặc tham gia ca.
+              Ngày này chưa có checklist nào. Vào tab “Mẫu checklist” và bấm “Vào ca” để bắt đầu.
             </p>
           )}
           <Pagination

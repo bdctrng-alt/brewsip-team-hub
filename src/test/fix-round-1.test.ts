@@ -62,7 +62,7 @@ describe("fix round 1 (Owner spec 2026-12-11)", () => {
       /^Đã duyệt bởi QA OP \(Operating Partner, được Owner ủy quyền\)/,
     );
     expect(decidedLine("approved", "Chủ thương hiệu", "owner", at)).toContain("(Owner)");
-    expect(decidedLine("changes_requested", "X", "partner", at)).toMatch(/^Yêu cầu chỉnh sửa/);
+    expect(decidedLine("changes_requested", "X", "partner", at)).toMatch(/^Yêu cầu sửa lại/);
     expect(decidedLine("approved", "X", "owner", null)).toBe("");
   });
   it("N2: returned splits can be edited again; submitted/approved cannot", () => {

@@ -11,7 +11,7 @@ import { dots, vnd } from "@/lib/revenue";
 
 const select = "h-8 rounded-md border bg-background px-2 text-sm";
 const results = [
-  ["", "Chưa xác nhận"],
+  ["", "Chưa chấm"],
   ["done", "Đạt"],
   ["failed", "Không đạt"],
   ["missed", "Không làm"],
@@ -73,7 +73,7 @@ function Panel({ k, items }: { k: RunKpi; items: ChecklistItem[] }) {
   const name = (id: string | null) => k.staff.find((s) => s.employee_id === id)?.full_name ?? "—";
   return (
     <section className="space-y-3 rounded-lg border border-primary/30 p-4" aria-label="KPI ca">
-      <h3 className="font-medium">KPI ca: người làm ca, doanh thu, giao việc và xác nhận</h3>
+      <h3 className="font-medium">Chấm điểm ca: ai làm ca, doanh thu ca, giao việc</h3>
       {k.can_edit ? (
         <>
           <fieldset className="text-sm">
@@ -98,7 +98,7 @@ function Panel({ k, items }: { k: RunKpi; items: ChecklistItem[] }) {
             </div>
           </fieldset>
           <label className="block text-sm">
-            Doanh thu ca (mốc đạt: {vnd(k.target)})
+            Doanh thu ca (đạt từ {vnd(k.target)} thì có thưởng ca)
             <Input
               inputMode="numeric"
               className="mt-1 max-w-xs"
@@ -125,13 +125,13 @@ function Panel({ k, items }: { k: RunKpi; items: ChecklistItem[] }) {
               })
             }
           >
-            Lưu người làm ca và doanh thu
+            Lưu
           </Button>
         </>
       ) : (
         <p className="text-sm">
           Người làm ca: {k.staff_ids.map(name).join(", ") || "chưa ghi"} · Doanh thu ca:{" "}
-          {vnd(k.shift_revenue)} / mốc {vnd(k.target)}
+          {vnd(k.shift_revenue)} / cần đạt {vnd(k.target)}
         </p>
       )}
       <div className="space-y-2">
@@ -145,8 +145,8 @@ function Panel({ k, items }: { k: RunKpi; items: ChecklistItem[] }) {
         ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        "Cả ca" = việc chung, tính cho mọi người làm ca. Không ai tự xác nhận việc mình chịu trách
-        nhiệm. Việc được miễn không tính vào điểm checklist.
+        Chọn “Cả ca” nếu việc đó của mọi người trong ca. Không ai tự chấm việc của chính mình. Việc
+        được miễn thì không tính điểm.
       </p>
     </section>
   );
@@ -170,16 +170,16 @@ function TaskRow({
   if (!k.can_edit)
     return (
       <p className="text-sm">
-        {item.label} · trọng số {item.weight ?? 2} ·{" "}
+        {item.label} · {item.weight ?? 2} điểm ·{" "}
         {cur?.assigned_to ? name(cur.assigned_to) : "Cả ca"} · <b>{label}</b>
         {cur?.reason ? ` (${cur.reason})` : ""}
-        {cur?.verified_by_name ? ` · xác nhận: ${cur.verified_by_name}` : ""}
+        {cur?.verified_by_name ? ` · người chấm: ${cur.verified_by_name}` : ""}
       </p>
     );
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
       <span className="min-w-40 flex-1">
-        {item.label} <span className="text-muted-foreground">· trọng số {item.weight ?? 2}</span>
+        {item.label} <span className="text-muted-foreground">· {item.weight ?? 2} điểm</span>
       </span>
       <select
         aria-label={`Người chịu trách nhiệm ${item.label}`}
@@ -234,7 +234,7 @@ function TaskRow({
         Lưu
       </Button>
       {cur?.verified_by_name && (
-        <span className="text-xs text-muted-foreground">Xác nhận: {cur.verified_by_name}</span>
+        <span className="text-xs text-muted-foreground">Người chấm: {cur.verified_by_name}</span>
       )}
       {save.error && (
         <span role="alert" className="w-full text-destructive">

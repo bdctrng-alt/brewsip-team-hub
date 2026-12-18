@@ -47,13 +47,17 @@ export function usePerformanceWrite<T, R>(action: (d: T) => Promise<R>, onSaved?
   });
   return { ...m, error };
 }
+/** "1 đã duyệt (trừ 2 điểm) · 1 chờ duyệt", or "Không có". */
+export function violationText(approved: number, points: number, pending: number) {
+  const parts = [
+    approved ? `${approved} đã duyệt (trừ ${points} điểm)` : "",
+    pending ? `${pending} chờ duyệt` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Không có";
+}
 export function Ratio({ done, total }: { done: number; total: number }) {
   const p = percentage(done, total);
-  return (
-    <span>
-      {done}/{total} · {p === null ? "Chưa có dữ liệu" : `${p}%`}
-    </span>
-  );
+  return <span>{p === null ? "Chưa có" : `${done}/${total} (${p}%)`}</span>;
 }
 export function MetricCards({
   m,
@@ -66,21 +70,18 @@ export function MetricCards({
   const tile = (
     <>
       <p className="font-medium">Vi phạm</p>
-      <p>
-        {m.pending} chờ · {m.approved} đã duyệt · {m.points} điểm
-      </p>
+      <p>{violationText(m.approved, m.points, m.pending)}</p>
     </>
   );
   return (
     <div className="grid gap-3 sm:grid-cols-3 text-sm">
       <div className="rounded-lg bg-muted p-3">
-        <p className="font-medium">Checklist · đóng góp</p>
+        <p className="font-medium">Việc checklist đã làm</p>
         <Ratio done={m.checklist_completed_contributions} total={m.checklist_contributions} />
       </div>
       <div className="rounded-lg bg-muted p-3">
-        <p className="font-medium">Đào tạo hiện hành</p>
+        <p className="font-medium">Bài đào tạo đã học xong</p>
         <Ratio done={m.training_completed} total={m.training_assigned} />
-        <p>{m.training_historical_completed} phiên bản đã học trong kỳ (lịch sử)</p>
       </div>
       {violations ? (
         <Link
@@ -120,7 +121,7 @@ export function ViolationUpload({ id }: { id: string }) {
         }}
       />
       <p className="text-xs text-muted-foreground">
-        Ảnh private · tối đa 10 MB · lưu tự động vào lịch sử.
+        Ảnh tối đa 10 MB, chỉ người có quyền mới xem được.
       </p>
       {m.isPending && <p role="status">Đang tải ảnh…</p>}
       {m.error && <p role="alert">{m.error}</p>}
@@ -147,7 +148,7 @@ export function EvidenceButton({ id }: { id: string }) {
           target="_blank"
           rel="noopener noreferrer"
         >
-          Xem ảnh (liên kết 60 giây)
+          Xem ảnh
         </a>
       )}
     </div>
@@ -185,7 +186,7 @@ export function EmployeeSelect({
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
-        <option value="">{required ? "Chọn nhân viên" : "Tất cả trong phạm vi"}</option>
+        <option value="">{required ? "Chọn nhân viên" : "Tất cả nhân viên"}</option>
         {q.data?.map((v) => (
           <option key={v.id} value={v.id}>
             {v.full_name}

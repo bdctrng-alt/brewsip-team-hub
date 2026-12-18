@@ -71,8 +71,7 @@ export function TemplateForm({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogTitle>{template ? "Sửa mẫu checklist" : "Thêm mẫu checklist"}</DialogTitle>
         <DialogDescription>
-          Chỉnh sửa lưu phiên bản mới; các phiên ca cũ giữ nguyên mẫu đã chụp. Không xóa hạng mục đã
-          dùng.
+          Sửa mẫu chỉ áp dụng cho các ca sau. Các ca đã làm vẫn giữ nguyên.
         </DialogDescription>
         <form
           className="space-y-4"
@@ -80,7 +79,7 @@ export function TemplateForm({
             e.preventDefault();
             const parsed = templateInput.safeParse(form);
             if (!parsed.success) {
-              setValidation("Nhập tên mẫu và ít nhất một hạng mục có nội dung.");
+              setValidation("Nhập tên mẫu và ít nhất một việc.");
               return;
             }
             mutation.mutate(parsed.data);
@@ -114,21 +113,21 @@ export function TemplateForm({
               checked={form.is_active}
               onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
             />
-            Kích hoạt mẫu
+            Đang dùng mẫu này
           </label>
           {form.items.map((item, index) => (
             <fieldset key={item.id} className="space-y-3 rounded-lg border p-3">
-              <legend className="px-1 text-sm">Hạng mục {index + 1}</legend>
+              <legend className="px-1 text-sm">Việc {index + 1}</legend>
               <Input
-                aria-label={`Nội dung hạng mục ${index + 1}`}
+                aria-label={`Nội dung việc ${index + 1}`}
                 value={item.label}
                 required
                 onChange={(e) => update(item.id, { label: e.target.value })}
               />
               <label className="block space-y-1 text-sm">
-                <span>Giờ làm (tùy chọn, ví dụ 15h30)</span>
+                <span>Làm lúc mấy giờ (không bắt buộc, ví dụ 15h30)</span>
                 <Input
-                  aria-label={`Giờ làm hạng mục ${index + 1}`}
+                  aria-label={`Giờ làm việc ${index + 1}`}
                   maxLength={20}
                   value={item.time ?? ""}
                   onChange={(e) => update(item.id, { time: e.target.value || undefined })}
@@ -155,7 +154,7 @@ export function TemplateForm({
               </div>
               <div className="flex flex-wrap gap-4 text-sm">
                 <label className="flex items-center gap-2">
-                  Trọng số KPI
+                  Độ quan trọng (điểm)
                   <select
                     aria-label={`Trọng số KPI ${item.label}`}
                     className="h-8 rounded-md border bg-background px-2"
@@ -183,7 +182,7 @@ export function TemplateForm({
                     checked={item.evidence_required}
                     onChange={(e) => update(item.id, { evidence_required: e.target.checked })}
                   />
-                  Yêu cầu ảnh
+                  Cần chụp ảnh
                 </label>
               </div>
               <div className="flex gap-2">
@@ -213,7 +212,7 @@ export function TemplateForm({
                     setForm({ ...form, items: form.items.filter((i) => i.id !== item.id) })
                   }
                 >
-                  Xóa hạng mục
+                  Xóa việc này
                 </Button>
               </div>
             </fieldset>
@@ -231,7 +230,7 @@ export function TemplateForm({
               })
             }
           >
-            Thêm hạng mục
+            Thêm việc
           </Button>
           <OperationError error={validation || mutation.error} />
           <div>
@@ -270,10 +269,9 @@ export function StartShiftForm({
       }}
     >
       <DialogContent>
-        <DialogTitle>Tạo hoặc tham gia phiên ca</DialogTitle>
+        <DialogTitle>Vào ca</DialogTitle>
         <DialogDescription>
-          {template.name} · {kinds[template.kind]} · Phiên chung cho mọi nhân viên cùng cửa
-          hàng/ngày/ca/loại.
+          {template.name} · {kinds[template.kind]}. Mọi người cùng ca dùng chung một checklist.
         </DialogDescription>
         <form
           className="space-y-4"
@@ -283,7 +281,7 @@ export function StartShiftForm({
           }}
         >
           <label className="block space-y-1">
-            <span>Ngày thực hiện</span>
+            <span>Ngày</span>
             <Input type="date" required value={runDate} onChange={(e) => setDate(e.target.value)} />
           </label>
           <label className="block space-y-1">
@@ -296,7 +294,7 @@ export function StartShiftForm({
             />
           </label>
           <OperationError error={mutation.error} />
-          <Button disabled={mutation.isPending}>Mở phiên chung</Button>
+          <Button disabled={mutation.isPending}>Mở checklist ca</Button>
         </form>
       </DialogContent>
     </Dialog>
@@ -334,13 +332,13 @@ function ResponseEditor({
       </h3>
       <p className="text-xs text-muted-foreground">
         {item.required ? "Bắt buộc" : "Không bắt buộc"}
-        {` · Trọng số ${item.weight ?? 2}`}
-        {item.evidence_required ? " · Yêu cầu ảnh bằng chứng" : ""}
+        {` · ${item.weight ?? 2} điểm`}
+        {item.evidence_required ? " · Cần chụp ảnh" : ""}
         {weekdayText(item.weekdays) ? ` · Chỉ làm ${weekdayText(item.weekdays)}` : ""}
       </p>
       {response && (
         <p className="text-xs">
-          {response.completed ? "Đã hoàn thành" : "Chưa hoàn thành"} · Người thực hiện:{" "}
+          {response.completed ? "Đã xong" : "Chưa xong"} · Người làm:{" "}
           <PersonName id={response.performed_by} /> ·{" "}
           {new Date(response.performed_at).toLocaleString("vi-VN")}
         </p>
@@ -353,7 +351,7 @@ function ResponseEditor({
               checked={completed}
               onChange={(e) => setCompleted(e.target.checked)}
             />
-            Đánh dấu hoàn thành
+            Đã làm xong
           </label>
           <label className="block space-y-1 text-sm">
             <span>Ghi chú cho {item.label}</span>
@@ -388,7 +386,7 @@ function ResponseEditor({
             })
           }
         >
-          Lưu hạng mục
+          Lưu
         </Button>
       )}
     </article>
@@ -416,15 +414,17 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogTitle>
-          {run ? `${run.template_snapshot.name} · ${run.shift}` : "Chi tiết phiên checklist"}
+          {run
+            ? `${run.template_snapshot.name}${run.shift && run.shift !== run.template_snapshot.name ? ` · ${run.shift}` : ""}`
+            : "Checklist ca"}
         </DialogTitle>
         <DialogDescription>
           {run
-            ? `${run.run_date} · ${kinds[run.kind]} · Phiên bản ${run.template_snapshot.version} · ${run.status === "completed" ? "Đã hoàn thành" : "Đang thực hiện"}`
-            : "Đang tải phiên ca…"}
+            ? `${run.run_date.split("-").reverse().join("/")} · ${kinds[run.kind]} · ${run.status === "completed" ? "Đã xong" : "Đang làm"}`
+            : "Đang tải…"}
         </DialogDescription>
         <p className="text-xs text-muted-foreground">
-          Phiên chung cập nhật mỗi 15 giây. Bấm tải lại để xem thay đổi mới nhất.
+          Tự cập nhật mỗi 15 giây. Muốn xem ngay thì bấm Tải lại.
         </p>
         <Button
           variant="outline"
@@ -432,7 +432,7 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
             void query.refetch();
           }}
         >
-          Tải lại phiên ca
+          Tải lại
         </Button>
         {query.isPending ? (
           <p role="status">Đang tải checklist…</p>
@@ -442,8 +442,8 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
           run && (
             <>
               <p className="text-sm">
-                Đã hoàn thành {query.data.responses.filter((r) => r.completed).length}/
-                {run.template_snapshot.items.length} hạng mục
+                Đã xong {query.data.responses.filter((r) => r.completed).length}/
+                {run.template_snapshot.items.length} việc
               </p>
               {run.template_snapshot.items.map((item) => {
                 const response = query.data.responses.find((r) => r.item_id === item.id);
@@ -464,7 +464,7 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
               <OperationError error={mutation.error} />
               {writable && !can(access, "checklist.close", run.store_id) && (
                 <p className="text-sm text-muted-foreground">
-                  Nhân viên tick từng việc; Trưởng ca hoặc Quản lý xác nhận hoàn thành và đóng ca.
+                  Nhân viên đánh dấu từng việc đã làm. Cuối ca, Trưởng ca hoặc Quản lý bấm đóng ca.
                 </p>
               )}
               {writable && can(access, "checklist.close", run.store_id) && (
@@ -475,12 +475,12 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
                   }
                   onClick={() => mutation.mutate({ id })}
                 >
-                  Xác nhận hoàn thành và đóng ca
+                  Đóng ca
                 </Button>
               )}
               {run.status === "completed" && (
                 <p role="status">
-                  Lịch sử đã khóa ·{" "}
+                  Ca đã đóng ·{" "}
                   {run.completed_at ? new Date(run.completed_at).toLocaleString("vi-VN") : ""}
                 </p>
               )}

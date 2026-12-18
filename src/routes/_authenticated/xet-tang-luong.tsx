@@ -97,13 +97,13 @@ export function Facts({ f }: { f: RaiseFacts }) {
         </dd>
       </div>
       <div>
-        <dt className="text-muted-foreground">Đào tạo đã hoàn thành</dt>
+        <dt className="text-muted-foreground">Bài đào tạo đã học xong</dt>
         <dd>
           {f.training_completed ?? 0}/{f.training_assigned ?? 0} tài liệu
         </dd>
       </div>
       <div>
-        <dt className="text-muted-foreground">Mục checklist đã làm (90 ngày)</dt>
+        <dt className="text-muted-foreground">Việc checklist đã làm (3 tháng qua)</dt>
         <dd>{f.checklist_contributions_90d ?? 0}</dd>
       </div>
       <div className="sm:col-span-2">
@@ -206,7 +206,7 @@ function DecideForm({ p, onDone }: { p: RaiseProposal; onDone: () => void }) {
         value={date}
         onChange={(e) => setDate(e.target.value)}
       />
-      <Label htmlFor={`n-${p.id}`}>Lý do (bắt buộc khi từ chối hoặc yêu cầu chỉnh sửa)</Label>
+      <Label htmlFor={`n-${p.id}`}>Ghi chú (bắt buộc nếu từ chối hoặc yêu cầu sửa lại)</Label>
       <Textarea
         id={`n-${p.id}`}
         maxLength={2000}
@@ -228,7 +228,7 @@ function DecideForm({ p, onDone }: { p: RaiseProposal; onDone: () => void }) {
             m.mutate({ id: p.id, action: "request_changes", note, effective_date: "" })
           }
         >
-          Yêu cầu chỉnh sửa
+          Yêu cầu sửa lại
         </Button>
         <Button
           variant="outline"
@@ -356,15 +356,15 @@ function Raises() {
         title="Xét tăng lương"
         desc={
           decider
-            ? "Duyệt đề xuất tăng lương · lương mới chỉ được lưu khi đề xuất được duyệt"
-            : "Đề xuất tăng lương cho nhân viên cửa hàng · Owner hoặc Partner của cửa hàng sẽ duyệt"
+            ? "Duyệt đề xuất tăng lương. Lương mới chỉ đổi khi đã duyệt."
+            : "Đề xuất tăng lương cho nhân viên. Owner hoặc Partner sẽ duyệt."
         }
       />
       <p className="mb-4 rounded-lg bg-muted p-3 text-sm">
-        Vi phạm không được dùng để xét lương; vi phạm chỉ ảnh hưởng điểm KPI.
+        Vi phạm không ảnh hưởng đến việc tăng lương.
       </p>
 
-      <h2 className="mb-2 text-lg font-semibold">Đề xuất</h2>
+      <h2 className="mb-2 text-lg font-semibold">Các đề xuất</h2>
       <div className="mb-3 flex flex-wrap gap-2">
         {(["", "pending", "changes_requested", "approved", "rejected", "cancelled"] as const).map(
           (st) => (
@@ -399,7 +399,7 @@ function Raises() {
               <p className="my-1 text-sm">
                 Đề xuất:{" "}
                 {p.pay_visible === false ? (
-                  <span className="text-muted-foreground">ẩn (bạn không có quyền xem lương)</span>
+                  <span className="text-muted-foreground">(bạn không được xem lương)</span>
                 ) : (
                   <Pay base={p.proposed_base_salary} hourly={p.proposed_hourly_rate} />
                 )}
@@ -431,7 +431,7 @@ function Raises() {
               )}
               {p.status === "pending" && p.decision_note && (
                 <p className="mt-2 text-xs text-muted-foreground">
-                  Lần trước được yêu cầu chỉnh sửa: {p.decision_note}
+                  Lần trước bị trả lại để sửa: {p.decision_note}
                 </p>
               )}
               {(p.status === "pending" || p.status === "changes_requested") && (
@@ -445,7 +445,7 @@ function Raises() {
                     )}
                   {p.can_decide && deciding !== p.id && (
                     <Button size="sm" onClick={() => setDeciding(p.id)}>
-                      Xem xét và quyết định
+                      Duyệt / từ chối
                     </Button>
                   )}
                   {(owner || p.proposed_by === access?.userId) && (
@@ -496,7 +496,7 @@ function Raises() {
         )}
       </section>
 
-      <h2 className="mb-2 text-lg font-semibold">Nhân viên có thể đề xuất</h2>
+      <h2 className="mb-2 text-lg font-semibold">Đề xuất tăng lương cho ai?</h2>
       {candidates.isPending && <p role="status">Đang tải nhân viên…</p>}
       {candidates.error && <p role="alert">{candidates.error.message}</p>}
       <section className="space-y-3">
@@ -507,7 +507,7 @@ function Raises() {
                 {c.full_name} · {c.employee_code} · {storeName(c.store_id)}
               </h3>
               {c.pending_id ? (
-                <span className="text-sm text-muted-foreground">Đang có đề xuất mở</span>
+                <span className="text-sm text-muted-foreground">Đang có đề xuất chờ duyệt</span>
               ) : (
                 proposing !== c.employee_id && (
                   <Button size="sm" onClick={() => setProposing(c.employee_id)}>
@@ -524,7 +524,7 @@ function Raises() {
         ))}
         {candidates.data && !candidates.data.length && (
           <p className="rounded-xl border p-8 text-center text-muted-foreground">
-            Không có nhân viên đang làm việc trong cửa hàng đã chọn.
+            Cửa hàng này chưa có nhân viên đang làm.
           </p>
         )}
       </section>

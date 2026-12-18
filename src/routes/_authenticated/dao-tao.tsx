@@ -90,7 +90,7 @@ function Training() {
     <>
       <PageHeader
         title="Đào tạo"
-        desc="Tài liệu được phân công theo cửa hàng và vai trò; lịch sử học được giữ theo phiên bản."
+        desc="Tài liệu nhân viên cần đọc và học"
         action={
           manage && (
             <div className="flex flex-wrap gap-2">
@@ -110,7 +110,7 @@ function Training() {
             void navigate({ search: (prev) => ({ ...prev, tab: "library" }) });
           }}
         >
-          Thư viện đào tạo
+          Tài liệu
         </Button>
         <Button
           variant={search.tab === "history" ? "default" : "outline"}
@@ -118,7 +118,7 @@ function Training() {
             void navigate({ search: (prev) => ({ ...prev, tab: "history" }) });
           }}
         >
-          Lịch sử đào tạo
+          Bài đã học
         </Button>
       </div>
       {search.tab !== "history" && (
@@ -164,21 +164,21 @@ function Training() {
               {rows.data?.categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
-                  {c.is_archived ? " (lưu trữ)" : ""}
+                  {c.is_archived ? " (ngừng dùng)" : ""}
                 </option>
               ))}
             </select>
           </div>
           {rows.data && (
             <p className="mb-4 rounded-lg bg-muted p-3 text-sm">
-              Đã học {done}/{published} tài liệu đang áp dụng trên trang này.
+              Bạn đã học {done}/{published} tài liệu.
             </p>
           )}
         </>
       )}
       <OperationError error={approve.error} />
       {rows.isPending ? (
-        <p role="status">Đang tải thư viện đào tạo…</p>
+        <p role="status">Đang tải…</p>
       ) : rows.error ? (
         <div>
           <OperationError error={rows.error.message} />
@@ -198,8 +198,7 @@ function Training() {
               <article key={h.id} className="rounded-xl border bg-card p-4">
                 <h2 className="font-medium">{h.material_snapshot.title}</h2>
                 <p className="text-sm text-muted-foreground">
-                  Phiên bản {h.material_revision} · Hoàn thành{" "}
-                  {new Date(h.completed_at).toLocaleString("vi-VN")}
+                  Học xong lúc {new Date(h.completed_at).toLocaleString("vi-VN")}
                 </p>
                 <p className="mt-2 whitespace-pre-wrap text-sm">{h.material_snapshot.body}</p>
                 {h.material_snapshot.attachment_paths.map((path) => (
@@ -209,12 +208,9 @@ function Training() {
             ))
           ) : (
             <p className="rounded-xl border p-8 text-center text-muted-foreground">
-              Chưa có lịch sử hoàn thành đào tạo.
+              Bạn chưa học xong bài nào.
             </p>
           )}
-          <p className="text-xs text-muted-foreground">
-            Hiển thị tối đa 100 lần hoàn thành gần nhất; lịch sử cũ vẫn được lưu.
-          </p>
         </div>
       ) : (
         <>
@@ -223,10 +219,9 @@ function Training() {
               <article key={m.id} className="flex flex-col gap-3 rounded-xl border bg-card p-5">
                 <div className="flex justify-between gap-2 text-xs">
                   <span className="rounded-full bg-muted px-2 py-1">{statuses[m.status]}</span>
-                  <span className="text-muted-foreground">Phiên bản {m.revision}</span>
                 </div>
                 <h2 className="font-semibold">{m.title}</h2>
-                <p className="text-sm text-muted-foreground">{m.description || "Chưa có mô tả"}</p>
+                <p className="text-sm text-muted-foreground">{m.description}</p>
                 <p className="text-xs text-muted-foreground">
                   {access?.stores.find((s) => s.id === m.store_id)?.store_name} ·{" "}
                   {rows.data?.categories.find((c) => c.id === m.category_id)?.name ??
@@ -234,8 +229,8 @@ function Training() {
                 </p>
                 <p className="text-xs">
                   {currentCompletion(m, rows.data?.completions ?? [])
-                    ? "Đã hoàn thành phiên bản hiện tại"
-                    : "Chưa hoàn thành phiên bản hiện tại"}
+                    ? "✓ Bạn đã học xong"
+                    : "Bạn chưa học"}
                 </p>
                 <div className="mt-auto flex gap-2">
                   <Button variant="outline" onClick={() => setDetail(m)}>
@@ -256,9 +251,7 @@ function Training() {
                   <ReturnMaterial id={m.id} />
                 )}
                 {m.status === "review" && (
-                  <p className="text-xs text-muted-foreground">
-                    Đang chờ Owner hoặc người được ủy quyền duyệt. Người soạn không tự duyệt được.
-                  </p>
+                  <p className="text-xs text-muted-foreground">Đang chờ Owner duyệt.</p>
                 )}
                 {(m.status === "rejected" || m.status === "changes_requested") && (
                   <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">
@@ -269,8 +262,8 @@ function Training() {
                         bởi <PersonName id={m.reviewed_by} />
                       </>
                     ) : null}
-                    {m.review_note ? ` · Lý do: ${m.review_note}` : ""}. Người soạn bấm “Chỉnh sửa”,
-                    sửa rồi chọn “Gửi duyệt”.
+                    {m.review_note ? ` · Lý do: ${m.review_note}` : ""}. Bấm “Chỉnh sửa” để sửa rồi
+                    gửi duyệt lại.
                   </p>
                 )}
               </article>
@@ -290,7 +283,7 @@ function Training() {
           />
           {manage && (
             <section className="mt-6 space-y-2">
-              <h2 className="font-semibold">Quản lý danh mục</h2>
+              <h2 className="font-semibold">Danh mục tài liệu</h2>
               {rows.data?.categories
                 .filter((c) => c.store_id === store)
                 .map((c) => (
@@ -300,7 +293,7 @@ function Training() {
                   >
                     <span>
                       {c.name}
-                      {c.is_archived ? " · Đã lưu trữ" : ""}
+                      {c.is_archived ? " · Ngừng dùng" : ""}
                     </span>
                     <Button variant="ghost" onClick={() => setCategory(c)}>
                       Sửa danh mục
@@ -362,7 +355,7 @@ function ReturnMaterial({ id }: { id: string }) {
           disabled={w.isPending || !note.trim()}
           onClick={() => w.mutate({ action: "request_changes" })}
         >
-          Yêu cầu chỉnh sửa
+          Yêu cầu sửa lại
         </Button>
         <Button
           size="sm"
