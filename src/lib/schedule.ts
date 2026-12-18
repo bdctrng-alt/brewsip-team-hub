@@ -32,6 +32,8 @@ export type ScheduleWeek = {
   week_start: string;
   deadline: string;
   registration_open: boolean;
+  /** Monday of next week (SQL 24): the only week staff may register for. */
+  next_week?: string;
   can_manage: boolean;
   my_employee_id: string | null;
   status: "draft" | "published";
