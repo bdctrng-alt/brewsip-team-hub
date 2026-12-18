@@ -1,4 +1,4 @@
--- Rollback of 25: restore brewsip_schedule_week exactly as in SQL 24.
+-- Rollback of 26: restore brewsip_schedule_week exactly as in SQL 24.
 CREATE OR REPLACE FUNCTION public.brewsip_schedule_week(_store uuid, _week date) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE adm boolean; me uuid; w public.schedule_weeks; show boolean;

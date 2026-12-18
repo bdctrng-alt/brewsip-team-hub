@@ -1,6 +1,6 @@
--- 25: Lịch làm hides Owner / Partner / Operating Partner (Owner request 2026-12-18). Quản lý stays.
+-- 26: Lịch làm hides Owner / Partner / Operating Partner (Owner request 2026-12-18). Quản lý stays.
 -- Only brewsip_schedule_week changes (employees list for managers, used by Xếp lịch + Đăng ký ca).
--- No table, RLS or permission change. Rollback: 25-hide-partners-from-schedule.rollback.draft.sql (= SQL 24 body).
+-- No table, RLS or permission change. Rollback: 26-hide-partners-from-schedule.rollback.draft.sql (= SQL 24 body).
 CREATE OR REPLACE FUNCTION public.brewsip_schedule_week(_store uuid, _week date) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE adm boolean; me uuid; w public.schedule_weeks; show boolean;
