@@ -404,10 +404,10 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
           )}
         </p>
         <p className="mt-1 text-muted-foreground">
-          Mỗi hàng là một người, mỗi cột là một ngày. Bấm <b>+</b> để xếp ca (ca người đó đã đăng ký
-          rảnh hiện ở trên cùng), bấm <b>×</b> trên thẻ ca để bỏ. Thẻ ca hiện giờ Vào ca / Ra ca
-          thật và đổi màu theo trạng thái. Xếp xong bấm <b>Lưu lịch</b>, rồi <b>Công bố lịch</b> để
-          nhân viên thấy.
+          Mỗi hàng là một người, mỗi cột là một ngày. Bấm vào ô để chọn ca: tích một hoặc nhiều ca
+          (ca người đó đã đăng ký rảnh hiện ở trên cùng), bỏ tích để bỏ ca. Thẻ ca hiện giờ Vào ca /
+          Ra ca thật và đổi màu theo trạng thái. Xếp xong bấm <b>Lưu lịch</b>, rồi{" "}
+          <b>Công bố lịch</b> để nhân viên thấy.
         </p>
       </div>
       <ScheduleGrid d={d} store={store} today={localDate()} picks={picks} onToggle={toggle} />

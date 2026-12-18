@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Plus, Star, X } from "lucide-react";
+import { Plus, Star } from "lucide-react";
 import { getAttendanceDay } from "@/lib/attendance.functions";
 import type { DayShift } from "@/lib/attendance";
 import {
@@ -22,7 +22,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 // Xếp lịch as a week grid (Owner 2026-12-18): one row per person, one column per day. Each
-// shift is a coloured card with the real Vào ca / Ra ca times; "+" adds a shift, "×" removes one.
+// shift is a coloured card with the real Vào ca / Ra ca times; clicking a cell opens tick boxes.
 // Changes stay local until "Lưu lịch" (the parent keeps the picks).
 
 const STATE_CLASS: Record<ShiftState | "new", string> = {
@@ -184,7 +184,15 @@ export function ScheduleGrid({
                       key={day}
                       className={`p-1.5 align-top ${day === today ? "bg-green-50/40" : ""}`}
                     >
-                      <div className="flex min-h-16 flex-col gap-1.5">
+                      <CellPicker
+                        label={`Chọn ca cho ${e.name} ngày ${gridDayLabel(day)}`}
+                        types={types.filter((t) => t.active || ps.some((p) => p.t.id === t.id))}
+                        picked={new Set(ps.map((p) => p.t.id))}
+                        free={free}
+                        onToggle={(t) =>
+                          onToggle({ employee_id: e.id, date: day, shift_type_id: t.id })
+                        }
+                      >
                         {ps.map((p) => {
                           const a = saved.get(pickKey(p));
                           const s = a ? byAssignment.get(a.id) : undefined;
@@ -202,9 +210,9 @@ export function ScheduleGrid({
                             <div
                               key={p.t.id}
                               title={st === "new" ? "Mới xếp, chưa lưu" : SHIFT_STATE_LABEL[st]}
-                              className={`group relative rounded-lg border px-2 py-1.5 ${clash ? "border-2 border-red-600" : ""} ${STATE_CLASS[st]}`}
+                              className={`rounded-lg border px-2 py-1.5 text-left ${clash ? "border-2 border-red-600" : ""} ${STATE_CLASS[st]}`}
                             >
-                              <div className="pr-4 font-medium">{p.t.name}</div>
+                              <div className="font-medium">{p.t.name}</div>
                               <div className="text-xs tabular-nums">
                                 {s?.record?.check_in
                                   ? `${hm(s.record.check_in)} – ${s.record.check_out ? hm(s.record.check_out) : "--:--"}`
@@ -220,32 +228,15 @@ export function ScheduleGrid({
                                     : ""}
                                 </div>
                               )}
-                              <button
-                                type="button"
-                                aria-label={`Bỏ ${p.t.name} của ${e.name} ngày ${gridDayLabel(day)}`}
-                                className="absolute right-1 top-1 rounded p-0.5 opacity-60 hover:bg-black/10 hover:opacity-100"
-                                onClick={() => onToggle(p)}
-                              >
-                                <X className="size-3.5" />
-                              </button>
                             </div>
                           );
                         })}
-                        <AddShift
-                          label={`Xếp ca cho ${e.name} ngày ${gridDayLabel(day)}`}
-                          compact={ps.length > 0}
-                          types={types.filter((t) => t.active && !ps.some((p) => p.t.id === t.id))}
-                          free={free}
-                          onPick={(t) =>
-                            onToggle({ employee_id: e.id, date: day, shift_type_id: t.id })
-                          }
-                        />
                         {free.length > 0 && (
-                          <p className="text-[11px] leading-tight text-green-700">
+                          <p className="text-left text-[11px] leading-tight text-green-700">
                             Đăng ký: {free.map((t) => t.name).join(", ")}
                           </p>
                         )}
-                      </div>
+                      </CellPicker>
                     </td>
                   );
                 })}
@@ -258,46 +249,49 @@ export function ScheduleGrid({
   );
 }
 
-function AddShift({
+// The whole cell opens one list with tick boxes (Owner 2026-12-18: no extra "+" under a shift;
+// tick several shifts at once and they all show in the same cell). Ticking adds, unticking removes.
+function CellPicker({
   label,
-  compact,
   types,
+  picked,
   free,
-  onPick,
+  onToggle,
+  children,
 }: {
   label: string;
-  compact: boolean;
   types: ShiftType[];
+  picked: Set<string>;
   free: ShiftType[];
-  onPick: (t: ShiftType) => void;
+  onToggle: (t: ShiftType) => void;
+  children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  if (types.length === 0) return null;
   const ok = types.filter((t) => coveredBy(t, free));
   const rest = types.filter((t) => !coveredBy(t, free));
+  const empty = picked.size === 0;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-label={label}
-        className={`grid w-full place-items-center rounded-lg border border-dashed text-muted-foreground hover:bg-muted ${compact ? "h-7" : "min-h-14"}`}
+        className={`flex min-h-16 w-full flex-col gap-1.5 rounded-lg p-0.5 hover:bg-muted/60 ${open ? "ring-2 ring-primary" : ""}`}
       >
-        <span className="flex flex-col items-center">
-          <Plus className="size-4" />
-        </span>
+        {empty && (
+          <span className="grid min-h-14 w-full place-items-center rounded-lg border border-dashed text-muted-foreground">
+            <Plus className="size-4" />
+          </span>
+        )}
+        {children}
       </PopoverTrigger>
       <PopoverContent className="w-64 p-2" align="start">
+        <p className="px-2 pb-1 text-xs text-muted-foreground">
+          Tích chọn một hoặc nhiều ca. Bỏ tích để bỏ ca.
+        </p>
         {ok.length > 0 && (
           <p className="px-2 py-1 text-xs font-semibold text-green-700">Rảnh theo đăng ký</p>
         )}
         {ok.map((t) => (
-          <ShiftOption
-            key={t.id}
-            t={t}
-            onPick={(x) => {
-              setOpen(false);
-              onPick(x);
-            }}
-          />
+          <ShiftOption key={t.id} t={t} checked={picked.has(t.id)} onToggle={onToggle} />
         ))}
         {rest.length > 0 && (
           <p className="px-2 py-1 text-xs font-semibold text-muted-foreground">
@@ -305,30 +299,40 @@ function AddShift({
           </p>
         )}
         {rest.map((t) => (
-          <ShiftOption
-            key={t.id}
-            t={t}
-            onPick={(x) => {
-              setOpen(false);
-              onPick(x);
-            }}
-          />
+          <ShiftOption key={t.id} t={t} checked={picked.has(t.id)} onToggle={onToggle} />
         ))}
+        <button
+          type="button"
+          className="mt-1 w-full rounded-md bg-primary px-2 py-1.5 text-sm font-medium text-primary-foreground"
+          onClick={() => setOpen(false)}
+        >
+          Xong
+        </button>
       </PopoverContent>
     </Popover>
   );
 }
-function ShiftOption({ t, onPick }: { t: ShiftType; onPick: (t: ShiftType) => void }) {
+function ShiftOption({
+  t,
+  checked,
+  onToggle,
+}: {
+  t: ShiftType;
+  checked: boolean;
+  onToggle: (t: ShiftType) => void;
+}) {
   return (
-    <button
-      type="button"
-      className="flex w-full justify-between rounded px-2 py-1.5 text-left text-sm hover:bg-muted"
-      onClick={() => onPick(t)}
-    >
-      <span>{t.name}</span>
+    <label className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">
+      <input
+        type="checkbox"
+        className="size-4 accent-primary"
+        checked={checked}
+        onChange={() => onToggle(t)}
+      />
+      <span className="flex-1">{t.name}</span>
       <span className="tabular-nums text-muted-foreground">
         {t.start}–{t.end}
       </span>
-    </button>
+    </label>
   );
 }
