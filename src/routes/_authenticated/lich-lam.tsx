@@ -30,7 +30,7 @@ import {
 } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
-import { ScheduleGrid } from "@/components/ScheduleGrid";
+import { ScheduleGrid, ScheduleView } from "@/components/ScheduleGrid";
 import { AttendanceTab } from "@/components/AttendanceAdmin";
 import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
@@ -455,7 +455,6 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
 
 // ───────── Lịch làm (xem) ─────────
 function WeekView({ d }: { d: ScheduleWeek }) {
-  const name = new Map(d.employees.map((e) => [e.id, e.name]));
   if (d.status !== "published" && !d.can_manage)
     return <p className="text-sm text-muted-foreground">Lịch tuần này chưa được công bố.</p>;
   if (d.assignments.length === 0)
@@ -465,53 +464,7 @@ function WeekView({ d }: { d: ScheduleWeek }) {
       {d.status !== "published" && (
         <p className="text-sm text-amber-700">Bản nháp, nhân viên chưa thấy lịch này.</p>
       )}
-      <div className="grid gap-3 md:grid-cols-2">
-        {weekDays(d.week_start).map((day) => {
-          const rows = d.assignments.filter((a) => a.date === day);
-          const byShift = [...new Set(rows.map((a) => a.shift_type_id))]
-            .map((id) => rows.filter((a) => a.shift_type_id === id))
-            .sort((a, b) => a[0]!.start.localeCompare(b[0]!.start));
-          return (
-            <section key={day} className="rounded-xl border bg-card p-4" aria-label={dayLabel(day)}>
-              <h3 className="mb-2 font-semibold">{dayLabel(day)}</h3>
-              {byShift.length === 0 && <p className="text-sm text-muted-foreground">Không có ca</p>}
-              <ul className="space-y-1 text-sm">
-                {byShift.map((g) => (
-                  <li key={g[0]!.shift_type_id}>
-                    <b>{g[0]!.shift_name}</b>{" "}
-                    <span className="text-muted-foreground">{timeOf(g[0]!)}</span>:{" "}
-                    {g.map((a, i) => (
-                      <span key={a.employee_id}>
-                        {i > 0 && ", "}
-                        <span
-                          className={
-                            a.employee_id === d.my_employee_id ? "font-semibold text-primary" : ""
-                          }
-                        >
-                          {name.get(a.employee_id) ?? "Nhân viên"}
-                          {a.employee_id === d.my_employee_id ? " (bạn)" : ""}
-                          {a.extra && (
-                            <span className="font-normal text-amber-700">
-                              {" "}
-                              (xếp thêm
-                              {d.can_manage && d.status === "published"
-                                ? a.seen
-                                  ? ", đã xem"
-                                  : ", chưa xem"
-                                : ""}
-                              )
-                            </span>
-                          )}
-                        </span>
-                      </span>
-                    ))}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
-      </div>
+      <ScheduleView d={d} today={localDate()} />
     </div>
   );
 }
