@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Plus, Star } from "lucide-react";
+import { ArrowDown, ArrowUp, ListOrdered, Plus, Star } from "lucide-react";
 import { getAttendanceDay } from "@/lib/attendance.functions";
+import { saveRowOrder } from "@/lib/schedule.functions";
 import type { DayShift } from "@/lib/attendance";
 import {
   SHIFT_STATE_LABEL,
@@ -10,6 +11,7 @@ import {
   gridDayLabel,
   initials,
   isoWeekday,
+  moveItem,
   overlaps,
   pickKey,
   shiftState,
@@ -113,8 +115,59 @@ export function ScheduleGrid({
       .map((t) => ({ employee_id: emp, date: day, shift_type_id: t.id, t }))
       .filter((p) => picks.has(pickKey(p)));
 
+  // Owner 2026-12-18: the order of people is set by hand (▲▼), per store, by Quản lý trở lên (SQL 27).
+  const client = useQueryClient();
+  const saveOrder = useServerFn(saveRowOrder);
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [orderErr, setOrderErr] = useState("");
+  const byId = useMemo(() => new Map(d.employees.map((e) => [e.id, e])), [d]);
+  const rows = order ? order.flatMap((id) => byId.get(id) ?? []) : d.employees;
+  const save = useMutation({
+    mutationFn: (ids: string[]) => saveOrder({ data: { store, ids } }),
+    onSuccess: async () => {
+      setOrderErr("");
+      await client.invalidateQueries({ queryKey: ["v1-schedule"] });
+      setOrder(null);
+    },
+    onError: (e) => setOrderErr(e instanceof Error ? e.message : "Không lưu được thứ tự."),
+  });
+
   return (
     <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {order ? (
+          <>
+            <span className="text-sm">Bấm ▲ ▼ để đổi chỗ, xong bấm Lưu thứ tự.</span>
+            <button
+              type="button"
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              disabled={save.isPending}
+              onClick={() => save.mutate(order)}
+            >
+              Lưu thứ tự
+            </button>
+            <button
+              type="button"
+              className="rounded-md border px-3 py-1.5 text-sm"
+              onClick={() => {
+                setOrder(null);
+                setOrderErr("");
+              }}
+            >
+              Hủy
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+            onClick={() => setOrder(d.employees.map((e) => e.id))}
+          >
+            <ListOrdered className="size-4" /> Sắp xếp thứ tự nhân viên
+          </button>
+        )}
+        {orderErr && <span className="text-sm text-red-700">{orderErr}</span>}
+      </div>
       <div className="flex flex-wrap gap-2 text-xs">
         {(["upcoming", "working", "ontime", "late", "open", "leave"] as const).map((s) => (
           <span key={s} className={`rounded-md border px-2 py-0.5 ${STATE_CLASS[s]}`}>
@@ -153,23 +206,46 @@ export function ScheduleGrid({
             </tr>
           </thead>
           <tbody>
-            {d.employees.map((e) => (
+            {rows.map((e, i) => (
               <tr key={e.id} className="border-b last:border-0">
                 <th
                   scope="row"
-                  className="sticky left-0 z-10 bg-card px-3 py-2 text-left font-medium"
+                  className="sticky left-0 z-10 bg-card px-2 py-1 text-left font-medium"
                 >
                   <div className="flex items-center gap-2">
-                    <span
-                      aria-hidden
-                      className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold text-white ${avatarColor(e.id)}`}
-                    >
-                      {initials(e.name)}
-                    </span>
-                    <span className="leading-tight">
-                      {e.name}
+                    {order ? (
+                      <span className="flex shrink-0 flex-col">
+                        <button
+                          type="button"
+                          aria-label={`Đưa ${e.name} lên`}
+                          disabled={i === 0}
+                          className="rounded p-0.5 hover:bg-muted disabled:opacity-30"
+                          onClick={() => setOrder((o) => (o ? moveItem(o, i, -1) : o))}
+                        >
+                          <ArrowUp className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Đưa ${e.name} xuống`}
+                          disabled={i === rows.length - 1}
+                          className="rounded p-0.5 hover:bg-muted disabled:opacity-30"
+                          onClick={() => setOrder((o) => (o ? moveItem(o, i, 1) : o))}
+                        >
+                          <ArrowDown className="size-3.5" />
+                        </button>
+                      </span>
+                    ) : (
+                      <span
+                        aria-hidden
+                        className={`grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white ${avatarColor(e.id)}`}
+                      >
+                        {initials(e.name)}
+                      </span>
+                    )}
+                    <span className="min-w-0 leading-tight">
+                      <span className="block truncate">{e.name}</span>
                       {e.position && (
-                        <span className="block text-xs font-normal text-muted-foreground">
+                        <span className="block truncate text-[11px] font-normal text-muted-foreground">
                           {e.position}
                         </span>
                       )}
@@ -182,7 +258,7 @@ export function ScheduleGrid({
                   return (
                     <td
                       key={day}
-                      className={`p-1.5 align-top ${day === today ? "bg-green-50/40" : ""}`}
+                      className={`p-1 align-top ${day === today ? "bg-green-50/40" : ""}`}
                     >
                       <CellPicker
                         label={`Chọn ca cho ${e.name} ngày ${gridDayLabel(day)}`}
@@ -210,7 +286,7 @@ export function ScheduleGrid({
                             <div
                               key={p.t.id}
                               title={st === "new" ? "Mới xếp, chưa lưu" : SHIFT_STATE_LABEL[st]}
-                              className={`rounded-lg border px-2 py-1.5 text-left ${clash ? "border-2 border-red-600" : ""} ${STATE_CLASS[st]}`}
+                              className={`rounded-md border px-1.5 py-0.5 text-left leading-tight ${clash ? "border-2 border-red-600" : ""} ${STATE_CLASS[st]}`}
                             >
                               <div className="font-medium">{p.t.name}</div>
                               <div className="text-xs tabular-nums">
@@ -281,10 +357,10 @@ function CellPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-label={label}
-        className={`flex min-h-16 w-full flex-col gap-1.5 rounded-lg p-0.5 hover:bg-muted/60 ${open ? "ring-2 ring-primary" : ""}`}
+        className={`flex min-h-10 w-full flex-col gap-1 rounded-lg p-0.5 hover:bg-muted/60 ${open ? "ring-2 ring-primary" : ""}`}
       >
         {empty && (
-          <span className="grid min-h-14 w-full place-items-center rounded-lg border border-dashed text-muted-foreground">
+          <span className="grid min-h-9 w-full place-items-center rounded-lg border border-dashed text-muted-foreground">
             <Plus className="size-4" />
           </span>
         )}
@@ -361,13 +437,8 @@ function dayPart(start: string): keyof typeof PART_CLASS {
 export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
   const days = weekDays(d.week_start);
   const withShift = new Set(d.assignments.map((a) => a.employee_id));
-  const people = d.employees
-    .filter((e) => withShift.has(e.id))
-    .sort(
-      (a, b) =>
-        Number(b.id === d.my_employee_id) - Number(a.id === d.my_employee_id) ||
-        a.name.localeCompare(b.name, "vi"),
-    );
+  // Same order as Xếp lịch (set by the manager); your own row is highlighted.
+  const people = d.employees.filter((e) => withShift.has(e.id));
   const cell = (emp: string, day: string) =>
     d.assignments
       .filter((a) => a.employee_id === emp && a.date === day)
@@ -419,12 +490,12 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
                 <tr key={e.id} className={`border-b last:border-0 ${me ? "bg-primary/5" : ""}`}>
                   <th
                     scope="row"
-                    className={`sticky left-0 z-10 px-3 py-2 text-left font-medium ${me ? "bg-primary/10" : "bg-card"}`}
+                    className={`sticky left-0 z-10 px-2 py-1 text-left font-medium ${me ? "bg-primary/10" : "bg-card"}`}
                   >
                     <div className="flex items-center gap-2">
                       <span
                         aria-hidden
-                        className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold text-white ${avatarColor(e.id)}`}
+                        className={`grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white ${avatarColor(e.id)}`}
                       >
                         {initials(e.name)}
                       </span>
@@ -442,13 +513,13 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
                   {days.map((day) => (
                     <td
                       key={day}
-                      className={`p-1.5 align-top ${day === today ? "bg-green-50/40" : ""}`}
+                      className={`p-1 align-top ${day === today ? "bg-green-50/40" : ""}`}
                     >
-                      <div className="flex min-h-14 flex-col gap-1.5">
+                      <div className="flex min-h-9 flex-col gap-1">
                         {cell(e.id, day).map((a) => (
                           <div
                             key={a.id}
-                            className={`rounded-lg border px-2 py-1.5 ${PART_CLASS[dayPart(a.start)]}`}
+                            className={`rounded-md border px-1.5 py-0.5 leading-tight ${PART_CLASS[dayPart(a.start)]}`}
                           >
                             <div className="font-medium">{a.shift_name}</div>
                             <div className="text-xs tabular-nums">

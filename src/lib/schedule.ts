@@ -74,6 +74,16 @@ export const scheduleInput = z.object({
   items: z.array(cell.extend({ employee_id: z.uuid() })).max(1000),
 });
 export const publishInput = z.object({ store: z.uuid(), week: monday, publish: z.boolean() });
+/** Row order of people in Lịch làm, set by hand per store (SQL 27). */
+export const rowOrderInput = z.object({ store: z.uuid(), ids: z.array(z.uuid()).max(500) });
+/** Move item i one step up (-1) or down (+1); returns a new array, unchanged at the ends. */
+export function moveItem<T>(list: T[], i: number, step: -1 | 1): T[] {
+  const j = i + step;
+  if (i < 0 || i >= list.length || j < 0 || j >= list.length) return list;
+  const n = [...list];
+  [n[i], n[j]] = [n[j]!, n[i]!];
+  return n;
+}
 export const shiftTypeInput = z
   .object({
     id: z.uuid().nullable(),
