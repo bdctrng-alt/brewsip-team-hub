@@ -4,6 +4,12 @@ import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  cancelAdvance,
+  decideAdvance,
+  getAdvanceList,
+  getMyAdvance,
+  requestAdvance,
+  saveAdvanceSettings,
   decidePayroll,
   getMyPayslips,
   getPayrollMonth,
@@ -13,6 +19,7 @@ import {
   savePayrollSettings,
 } from "@/lib/payroll.functions";
 import {
+  ADVANCE_STATUS,
   PAY_STATUS,
   PAY_TYPE,
   lineTotal,
@@ -115,6 +122,8 @@ function Payroll() {
         </div>
       </div>
       <PickStoreNotice what="xem bảng lương" />
+      {store !== "all" && <MyAdvance store={store} />}
+      {d && (d.can_prepare || d.can_approve) && <AdvanceAdmin store={store} month={month} />}
       {data.error && <Err text={(data.error as Error).message} />}
       {d && (d.can_prepare || d.can_approve) && <Sheet key={`${store}-${month}`} d={d} />}
       <MyPayslips />
@@ -201,6 +210,7 @@ function Sheet({ d }: { d: PayMonth }) {
               <th className="p-2 text-right">Tăng ca</th>
               <th className="p-2 text-right">Phụ cấp ăn</th>
               <th className="p-2 text-right">Thưởng</th>
+              <th className="p-2 text-right">Đã ứng</th>
               <th className="p-2">Cộng/trừ khác</th>
               <th className="p-2 text-right">Thực nhận</th>
             </tr>
@@ -235,6 +245,7 @@ function Sheet({ d }: { d: PayMonth }) {
                   <div className="text-xs text-muted-foreground">{l.meal_count} ca</div>
                 </td>
                 <td className="p-2 text-right">{vnd(l.bonus)}</td>
+                <td className="p-2 text-right">{l.advance ? `−${vnd(l.advance)}` : "—"}</td>
                 <td className="p-2">
                   {editable ? (
                     <div className="grid gap-1">
@@ -361,6 +372,8 @@ function Payslip({ l }: { l: PayLine }) {
       </dd>
       <dt className="text-muted-foreground">Thưởng tháng</dt>
       <dd>{vnd(l.bonus)}</dd>
+      <dt className="text-muted-foreground">Đã ứng</dt>
+      <dd>{l.advance ? `−${vnd(l.advance)}` : "—"}</dd>
       <dt className="text-muted-foreground">Cộng/trừ khác</dt>
       <dd>
         {l.adjust ? vnd(l.adjust) : "—"}
@@ -410,8 +423,19 @@ function Settings() {
 function SettingsForm({
   s,
 }: {
-  s: { meal_allowance: number; meal_min_hours: number; ot_multiplier: number };
+  s: {
+    meal_allowance: number;
+    meal_min_hours: number;
+    ot_multiplier: number;
+    advance_percent?: number;
+    advance_from_day?: number;
+    advance_per_month?: number;
+  };
 }) {
+  const [pct, setPct] = useState(String(s.advance_percent ?? 50));
+  const [fromDay, setFromDay] = useState(String(s.advance_from_day ?? 15));
+  const [perMonth, setPerMonth] = useState(String(s.advance_per_month ?? 1));
+  const adv = useWrite(useServerFn(saveAdvanceSettings));
   const [meal, setMeal] = useState(dots(String(s.meal_allowance)));
   const [hours, setHours] = useState(String(s.meal_min_hours));
   const [ot, setOt] = useState(String(s.ot_multiplier));
@@ -459,6 +483,210 @@ function SettingsForm({
       <p className="mt-2 text-xs text-muted-foreground">
         Cài đặt mới áp dụng khi bấm "Tính lại và lưu nháp". Bảng lương đã chốt không đổi.
       </p>
+      {s.advance_percent !== undefined && (
+        <>
+          <h3 className="mb-2 mt-4 font-semibold">Ứng lương</h3>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <Label htmlFor="adv-pct">Được ứng tối đa (% lương đã làm)</Label>
+              <Input id="adv-pct" value={pct} onChange={(e) => setPct(e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="adv-day">Được ứng từ ngày</Label>
+              <Input id="adv-day" value={fromDay} onChange={(e) => setFromDay(e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="adv-times">Số lần mỗi tháng</Label>
+              <Input
+                id="adv-times"
+                value={perMonth}
+                onChange={(e) => setPerMonth(e.target.value)}
+              />
+            </div>
+          </div>
+          <Err text={adv.error} />
+          <Button
+            className="mt-3"
+            variant="outline"
+            disabled={adv.isPending}
+            onClick={() =>
+              adv.mutate({
+                data: {
+                  percent: num(pct),
+                  from_day: Math.round(num(fromDay)),
+                  per_month: Math.round(num(perMonth)),
+                },
+              })
+            }
+          >
+            Lưu cài đặt ứng lương
+          </Button>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Ứng lương: staff ask for part of the pay earned so far this month (Owner rules, SQL 20). */
+function MyAdvance({ store }: { store: string }) {
+  const { access } = useAuth();
+  const fetch = useServerFn(getMyAdvance);
+  const q = useQuery({
+    queryKey: ["v1-payroll", "advance-mine", access?.userId, store],
+    queryFn: () => fetch({ data: { store } }),
+    enabled: !!access,
+    retry: false,
+  });
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const send = useWrite(useServerFn(requestAdvance), () => {
+    setAmount("");
+    setReason("");
+  });
+  const cancel = useWrite(useServerFn(cancelAdvance));
+  if (!q.data?.employee) return null;
+  const { quote, requests } = q.data;
+  const n = parseMoney(amount);
+  return (
+    <section className="mb-6 rounded-xl border bg-card p-4">
+      <h2 className="mb-1 font-semibold">Ứng lương</h2>
+      <p className="text-sm text-muted-foreground">
+        Được ứng tối đa {quote.percent}% lương đã làm trong tháng, {quote.per_month} lần/tháng, từ
+        ngày {quote.from_day}. Khoản đã duyệt sẽ tự trừ vào lương cuối tháng.
+      </p>
+      <p className="mt-2 text-sm">
+        Lương đã làm tháng {quote.month} (đến hôm nay): <b>{vnd(quote.earned)}</b> · Được ứng tối
+        đa: <b>{vnd(quote.limit)}</b>
+      </p>
+      {quote.can_request ? (
+        <form
+          className="mt-3 grid gap-2 sm:grid-cols-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send.mutate({ data: { store, amount: n, reason } });
+          }}
+        >
+          <div>
+            <Label htmlFor="adv-amount">Số tiền muốn ứng (đ)</Label>
+            <Input
+              id="adv-amount"
+              inputMode="numeric"
+              value={amount}
+              onChange={(e) => setAmount(dots(e.target.value))}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Label htmlFor="adv-reason">Lý do (không bắt buộc)</Label>
+            <Input
+              id="adv-reason"
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+          <div className="flex items-center gap-2 sm:col-span-3">
+            <Button disabled={send.isPending || n < 1000 || n > quote.limit}>
+              Gửi yêu cầu ứng lương
+            </Button>
+            {n > quote.limit && (
+              <span className="text-sm text-red-700">Vượt quá số được ứng tối đa.</span>
+            )}
+          </div>
+        </form>
+      ) : (
+        <p className="mt-2 rounded-lg bg-muted p-2 text-sm">{quote.blocked_reason}</p>
+      )}
+      <Err text={send.error || cancel.error} />
+      {requests.length > 0 && (
+        <ul className="mt-3 space-y-1 text-sm">
+          {requests.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center gap-2 border-t pt-1">
+              Tháng {a.month} · {vnd(a.amount)} · <b>{ADVANCE_STATUS[a.status]}</b>
+              {a.decision_note && (
+                <span className="text-muted-foreground">“{a.decision_note}”</span>
+              )}
+              {a.status === "pending" && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={cancel.isPending}
+                  onClick={() => cancel.mutate({ data: { id: a.id } })}
+                >
+                  Hủy yêu cầu
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AdvanceAdmin({ store, month }: { store: string; month: string }) {
+  const { access } = useAuth();
+  const fetch = useServerFn(getAdvanceList);
+  const q = useQuery({
+    queryKey: ["v1-payroll", "advance-list", access?.userId, store, month],
+    queryFn: () => fetch({ data: { store, month } }),
+    enabled: !!access,
+    retry: false,
+  });
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const decide = useWrite(useServerFn(decideAdvance));
+  if (!q.data) return null;
+  return (
+    <section className="mb-6 rounded-xl border bg-card p-4">
+      <h2 className="mb-2 font-semibold">Yêu cầu ứng lương tháng {month}</h2>
+      {q.data.requests.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Chưa có yêu cầu nào.</p>
+      ) : (
+        <ul className="space-y-2 text-sm">
+          {q.data.requests.map((a) => (
+            <li key={a.id} className="rounded-lg border p-2">
+              <b>{a.full_name}</b> xin ứng <b>{vnd(a.amount)}</b> ·{" "}
+              {new Date(a.requested_at).toLocaleString("vi-VN")} · {ADVANCE_STATUS[a.status]}
+              <div className="text-xs text-muted-foreground">
+                Lương đã làm lúc gửi: {vnd(a.earned)} · tối đa {vnd(a.limit)}
+                {a.reason ? ` · Lý do: ${a.reason}` : ""}
+                {a.decided_by_name ? ` · Người duyệt: ${a.decided_by_name}` : ""}
+                {a.decision_note ? ` · “${a.decision_note}”` : ""}
+              </div>
+              {a.status === "pending" && q.data.can_decide && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Input
+                    aria-label={`Ghi chú ứng lương ${a.full_name}`}
+                    className="w-64"
+                    placeholder="Ghi chú (bắt buộc khi từ chối)"
+                    value={notes[a.id] ?? ""}
+                    onChange={(e) => setNotes((n) => ({ ...n, [a.id]: e.target.value }))}
+                  />
+                  <Button
+                    size="sm"
+                    disabled={decide.isPending}
+                    onClick={() =>
+                      decide.mutate({ data: { id: a.id, approve: true, note: notes[a.id] ?? "" } })
+                    }
+                  >
+                    Duyệt ứng
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={decide.isPending}
+                    onClick={() =>
+                      decide.mutate({ data: { id: a.id, approve: false, note: notes[a.id] ?? "" } })
+                    }
+                  >
+                    Từ chối
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Err text={decide.error} />
     </section>
   );
 }

@@ -16,6 +16,8 @@ export type PayLine = {
   meal_count: number;
   meal_pay: number;
   bonus: number;
+  /** Approved salary advances of the month, deducted (SQL 20). */
+  advance?: number;
   adjust: number;
   adjust_reason: string | null;
   total: number;
@@ -99,7 +101,7 @@ export const paySettingsInput = z.object({
   ot_multiplier: z.number().min(1).max(5),
 });
 
-/** Same total the database stores: base + OT + meals + bonus + adjustment. */
+/** Same total the database stores: base + OT + meals + bonus − advances + adjustment. */
 export function lineTotal(
   l: Pick<PayLine, "base_pay" | "ot_pay" | "meal_pay" | "bonus" | "adjust">,
 ) {
@@ -111,3 +113,56 @@ export function parseMoney(s: string) {
   const n = Number(s.replace(/[^\d]/g, "") || 0);
   return neg ? -n : n;
 }
+
+// ───────────── Ứng lương (SQL 20) ─────────────
+export type Advance = {
+  id: string;
+  store_id: string;
+  employee_id: string;
+  full_name: string;
+  month: string;
+  amount: number;
+  reason: string | null;
+  earned: number;
+  limit: number;
+  status: "pending" | "approved" | "rejected" | "cancelled";
+  requested_at: string;
+  decided_by_name: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+};
+export type AdvanceQuote = {
+  month: string;
+  today: string;
+  earned: number;
+  limit: number;
+  percent: number;
+  from_day: number;
+  per_month: number;
+  hours: number;
+  can_request: boolean;
+  blocked_reason: string | null;
+};
+export type AdvanceMine =
+  { employee: false } | { employee: true; quote: AdvanceQuote; requests: Advance[] };
+export const ADVANCE_STATUS: Record<Advance["status"], string> = {
+  pending: "Chờ duyệt",
+  approved: "Đã duyệt",
+  rejected: "Từ chối",
+  cancelled: "Đã hủy",
+};
+export const advanceStoreInput = z.object({ store: z.uuid() });
+export const advanceRequestInput = z.object({
+  store: z.uuid(),
+  amount: z.number().int().min(1000, "Số tiền tối thiểu 1.000 đ").max(1_000_000_000),
+  reason: z.string().trim().max(500),
+});
+export const advanceListInput = z.object({ store: z.uuid(), month });
+export const advanceDecideInput = z
+  .object({ id: z.uuid(), approve: z.boolean(), note: z.string().trim().max(1000) })
+  .refine((d) => d.approve || d.note.length > 0, { message: "Cần ghi lý do khi từ chối" });
+export const advanceSettingsInput = z.object({
+  percent: z.number().min(0).max(100),
+  from_day: z.number().int().min(1).max(28),
+  per_month: z.number().int().min(0).max(5),
+});

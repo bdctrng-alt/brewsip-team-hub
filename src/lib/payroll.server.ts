@@ -1,6 +1,13 @@
 import type { z } from "zod";
 import { v1Caller } from "./v1.server";
 import type {
+  AdvanceMine,
+  Advance,
+  advanceDecideInput,
+  advanceListInput,
+  advanceRequestInput,
+  advanceSettingsInput,
+  advanceStoreInput,
   PayLine,
   PayMonth,
   PaySettings,
@@ -82,4 +89,63 @@ export async function myPayslips() {
   const r = await supabase.rpc("brewsip_my_payslips");
   fail(r.error, "Không tải được phiếu lương.");
   return (r.data ?? []) as PayLine[];
+}
+
+const ADVANCE_LOCKED = "Ứng lương đang khóa: cơ sở dữ liệu chưa có SQL 20.";
+async function advanceCaller() {
+  const ctx = await v1Caller();
+  const c = await ctx.supabase.rpc("brewsip_payroll_contract");
+  if (c.error || (c.data as number) < 20) throw new Error(ADVANCE_LOCKED);
+  return ctx;
+}
+export async function advanceMine(input: z.infer<typeof advanceStoreInput>) {
+  const { supabase } = await advanceCaller();
+  const r = await supabase.rpc("brewsip_advance_mine", { _store: input.store });
+  fail(r.error, "Không tải được ứng lương.");
+  return r.data as AdvanceMine;
+}
+export async function advanceRequest(input: z.infer<typeof advanceRequestInput>) {
+  const { supabase } = await advanceCaller();
+  const r = await supabase.rpc("brewsip_advance_request", {
+    _store: input.store,
+    _amount: input.amount,
+    _reason: input.reason,
+  });
+  fail(r.error, "Không gửi được yêu cầu ứng lương.");
+  return { id: r.data as string };
+}
+export async function advanceCancel(id: string) {
+  const { supabase } = await advanceCaller();
+  const r = await supabase.rpc("brewsip_advance_cancel", { _id: id });
+  fail(r.error, "Không hủy được yêu cầu.");
+  return { ok: true };
+}
+export async function advanceList(input: z.infer<typeof advanceListInput>) {
+  const { supabase } = await advanceCaller();
+  const r = await supabase.rpc("brewsip_advance_list", {
+    _store: input.store,
+    _month: input.month,
+  });
+  fail(r.error, "Không tải được yêu cầu ứng lương.");
+  return r.data as { can_decide: boolean; requests: Advance[] };
+}
+export async function advanceDecide(input: z.infer<typeof advanceDecideInput>) {
+  const { supabase } = await advanceCaller();
+  const r = await supabase.rpc("brewsip_advance_decide", {
+    _id: input.id,
+    _approve: input.approve,
+    _note: input.note,
+  });
+  fail(r.error, "Không duyệt được yêu cầu ứng lương.");
+  return { ok: true };
+}
+export async function advanceSettingsSave(input: z.infer<typeof advanceSettingsInput>) {
+  const { supabase } = await advanceCaller();
+  const r = await supabase.rpc("brewsip_advance_settings_save", {
+    _percent: input.percent,
+    _from_day: input.from_day,
+    _per_month: input.per_month,
+  });
+  fail(r.error, "Không lưu được cài đặt ứng lương.");
+  return { ok: true };
 }
