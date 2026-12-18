@@ -117,14 +117,6 @@ function Payroll() {
       <PickStoreNotice what="xem bảng lương" />
       {data.error && <Err text={(data.error as Error).message} />}
       {d && (d.can_prepare || d.can_approve) && <Sheet key={`${store}-${month}`} d={d} />}
-      {d && !d.can_prepare && !d.can_approve && d.lines.length > 0 && (
-        <section className="mb-6 rounded-xl border bg-card p-4">
-          <h2 className="mb-2 font-semibold">Phiếu lương tháng {month}</h2>
-          {d.lines.map((l) => (
-            <Payslip key={l.employee_id} l={l} />
-          ))}
-        </section>
-      )}
       <MyPayslips />
       <Settings />
     </>
@@ -389,11 +381,13 @@ function MyPayslips() {
     enabled: !!access,
     retry: false,
   });
-  if (!q.data?.length) return null;
+  // People without pay (e.g. a Partner's own record) get no empty payslip.
+  const slips = (q.data ?? []).filter((l) => l.total !== 0 || l.hours > 0);
+  if (!slips.length) return null;
   return (
     <section className="mb-6 rounded-xl border bg-card p-4">
       <h2 className="mb-2 font-semibold">Phiếu lương của bạn</h2>
-      {q.data.map((l) => (
+      {slips.map((l) => (
         <Payslip key={`${l.month}-${l.employee_id}`} l={l} />
       ))}
     </section>
