@@ -124,7 +124,13 @@ export async function writeEmployee(input: EmployeeInput) {
     throw new Error(
       result.error.code === "23505"
         ? "Mã nhân viên đã tồn tại."
-        : "Không lưu được hồ sơ. Kiểm tra quyền và dữ liệu.",
+        : result.error.code === "23514" && /date_of_birth/.test(result.error.message ?? "")
+          ? "Ngày sinh không hợp lệ: năm sinh phải từ 1940 đến 2015."
+          : result.error.code === "23514"
+            ? "Có thông tin không hợp lệ. Kiểm tra lại ngày tháng và số điện thoại."
+            : result.error.code === "42501"
+              ? "Bạn không có quyền lưu hồ sơ ở cửa hàng này."
+              : "Không lưu được hồ sơ. Kiểm tra quyền và dữ liệu.",
     );
   return { id: result.data.id as string };
 }

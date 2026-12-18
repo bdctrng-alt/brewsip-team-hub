@@ -95,6 +95,14 @@ export const NO_CONTRACT_POSITIONS = ["Partner", "Operating Partner"];
 export const needsContract = (position: string | null | undefined) =>
   !NO_CONTRACT_POSITIONS.includes((position ?? "").trim());
 const optionalDate = z.union([z.iso.date(), z.literal("")]);
+/** Same range as the database check on employees.date_of_birth (SQL 08). */
+export const BIRTH_MIN = "1940-01-01";
+export const BIRTH_MAX = "2015-12-31";
+/** Catches typos such as year 0008 (Safari lets a 4-digit year start with zeros). */
+export const START_MIN = "1990-01-01";
+export const START_MAX = "2100-12-31";
+const inRange = (min: string, max: string) => (v: string | undefined) =>
+  !v || (v >= min && v <= max);
 export const employeeInput = z.object({
   id: z.uuid().optional(),
   // Blank on create: the database assigns the next NV0001-style code.
@@ -107,8 +115,10 @@ export const employeeInput = z.object({
   position: z.string().trim().min(1).max(100),
   employment_type: z.enum(["part_time", "full_time"]),
   store_id: z.uuid(),
-  start_date: optionalDate,
-  date_of_birth: optionalDate.optional(),
+  start_date: optionalDate.refine(inRange(START_MIN, START_MAX), "Ngày bắt đầu làm không hợp lệ."),
+  date_of_birth: optionalDate
+    .optional()
+    .refine(inRange(BIRTH_MIN, BIRTH_MAX), "Năm sinh phải từ 1940 đến 2015."),
   status: z.enum(["active", "inactive", "resigned"]),
 });
 export type EmployeeInput = z.infer<typeof employeeInput>;
