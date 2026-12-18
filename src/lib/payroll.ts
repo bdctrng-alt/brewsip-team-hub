@@ -103,9 +103,9 @@ export const paySettingsInput = z.object({
 
 /** Same total the database stores: base + OT + meals + bonus − advances + adjustment. */
 export function lineTotal(
-  l: Pick<PayLine, "base_pay" | "ot_pay" | "meal_pay" | "bonus" | "adjust">,
+  l: Pick<PayLine, "base_pay" | "ot_pay" | "meal_pay" | "bonus" | "adjust" | "advance">,
 ) {
-  return l.base_pay + l.ot_pay + l.meal_pay + l.bonus + l.adjust;
+  return l.base_pay + l.ot_pay + l.meal_pay + l.bonus - (l.advance ?? 0) + l.adjust;
 }
 /** "1.250.000" style digits → number; "-200.000" allowed for deductions. */
 export function parseMoney(s: string) {
