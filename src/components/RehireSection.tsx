@@ -35,7 +35,7 @@ export function RehireSection({
     retry: false,
   });
   const [open, setOpen] = useState(false);
-  // Before SQL 25 is applied (or without permission) the section stays hidden.
+  // Before SQL 26 is applied (or without permission) the section stays hidden.
   if (q.isPending || q.error || !q.data) return null;
   const { can_rehire, events } = q.data;
   if (!events.length && !can_rehire) return null;
