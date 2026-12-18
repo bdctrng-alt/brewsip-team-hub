@@ -122,3 +122,16 @@ describe("Employee date boxes", () => {
     expect(save.mock.calls[0]?.[0].data.start_date).toBe("");
   });
 });
+
+describe("Partner positions", () => {
+  it("offers Partner and Operating Partner and hides the contract type for them", () => {
+    open();
+    expect(screen.getByLabelText("Loại hợp đồng")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Vị trí/), { target: { value: "Partner" } });
+    expect(screen.queryByLabelText("Loại hợp đồng")).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Vị trí/), { target: { value: "Operating Partner" } });
+    expect(screen.queryByLabelText("Loại hợp đồng")).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Vị trí/), { target: { value: "Barista" } });
+    expect(screen.getByLabelText("Loại hợp đồng")).toBeInTheDocument();
+  });
+});

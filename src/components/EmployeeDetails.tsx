@@ -8,7 +8,7 @@ import { getCompensation, saveCompensation } from "@/lib/raise.functions";
 import { ROLE_LABEL, SOURCE_LABEL, formatVnd } from "@/lib/raise";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
-import { can, type EmployeeInput } from "@/lib/access";
+import { can, needsContract, type EmployeeInput } from "@/lib/access";
 import { EmployeeFields } from "./EmployeeForm";
 import { formatDay, historyText, statusLabel } from "@/lib/employee-labels";
 import { useAuth } from "./AuthProvider";
@@ -78,8 +78,12 @@ export function EmployeeDetails({
               <dd>{formatDay(employee.date_of_birth)}</dd>
               <dt>Vị trí</dt>
               <dd>{employee.position || "—"}</dd>
-              <dt>Hợp đồng</dt>
-              <dd>{employee.employment_type === "part_time" ? "Part-time" : "Full-time"}</dd>
+              {needsContract(employee.position) && (
+                <>
+                  <dt>Hợp đồng</dt>
+                  <dd>{employee.employment_type === "part_time" ? "Part-time" : "Full-time"}</dd>
+                </>
+              )}
               <dt>Ngày bắt đầu</dt>
               <dd>{formatDay(employee.start_date)}</dd>
               <dt>Trạng thái</dt>
