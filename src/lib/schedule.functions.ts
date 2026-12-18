@@ -4,6 +4,7 @@ import {
   myShiftsInput,
   publishInput,
   registrationInput,
+  rowOrderInput,
   scheduleInput,
   seenInput,
   shiftTypeInput,
@@ -39,3 +40,7 @@ export const markShiftsSeen = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(seenInput)
   .handler(async ({ data }) => (await load()).markSeen(data));
+export const saveRowOrder = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(rowOrderInput)
+  .handler(async ({ data }) => (await load()).saveRowOrder(data));

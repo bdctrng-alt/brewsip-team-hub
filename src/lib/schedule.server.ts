@@ -6,6 +6,7 @@ import type {
   myShiftsInput,
   publishInput,
   registrationInput,
+  rowOrderInput,
   scheduleInput,
   seenInput,
   shiftTypeInput,
@@ -88,4 +89,13 @@ export async function markSeen(input: z.infer<typeof seenInput>) {
   const r = await supabase.rpc("brewsip_shift_seen", { _ids: input.ids });
   fail(r.error, "Không lưu được.");
   return { count: (r.data ?? 0) as number };
+}
+export async function saveRowOrder(input: z.infer<typeof rowOrderInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_schedule_order_save", {
+    _store: input.store,
+    _ids: input.ids,
+  });
+  fail(r.error, "Không lưu được thứ tự nhân viên.");
+  return { ok: true };
 }

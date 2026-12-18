@@ -118,3 +118,14 @@ describe("week grid helpers (Owner 2026-12-18)", () => {
     expect(gridDayLabel("2026-12-20")).toBe("CN 20/12");
   });
 });
+
+describe("moveItem (thứ tự nhân viên)", () => {
+  it("swaps with the neighbour and leaves the ends alone", async () => {
+    const { moveItem } = await import("@/lib/schedule");
+    expect(moveItem(["a", "b", "c"], 1, -1)).toEqual(["b", "a", "c"]);
+    expect(moveItem(["a", "b", "c"], 1, 1)).toEqual(["a", "c", "b"]);
+    const l = ["a", "b"];
+    expect(moveItem(l, 0, -1)).toBe(l);
+    expect(moveItem(l, 1, 1)).toBe(l);
+  });
+});
