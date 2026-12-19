@@ -1,4 +1,4 @@
--- 28 — Siết quyền đặt lại mật khẩu. Runs after 22 (independent of 23–27).
+-- 29 — Siết quyền đặt lại mật khẩu. Runs after 22 (independent of 23–27).
 -- Owner report (2026-12-19): resetting passwords must never let someone get into a higher account.
 -- Before: the target's rank was read only at the employee's home store, so a Partner / Operating
 -- Partner / Manager whose profile sits in a store where they hold no (or a lower) role counted as

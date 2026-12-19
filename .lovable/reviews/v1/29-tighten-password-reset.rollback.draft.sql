@@ -1,4 +1,4 @@
--- Inverse of 28: back to the 22 rule (rank at the home store only). Not recommended.
+-- Inverse of 29: back to the 22 rule (rank at the home store only). Not recommended.
 BEGIN;
 CREATE OR REPLACE FUNCTION private.v1_can_manage_login(_employee uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$

@@ -59,4 +59,4 @@ use the editor.
 - A session is never sent to another project. The service-role key (Staging: BREWSIP_STAGING_SERVICE_ROLE_KEY; Production: Lovable's SUPABASE_SERVICE_ROLE_KEY) is server-only, must match the session's project, and is used only for Auth Admin invite calls, never table writes.
 - Invitations are idempotent rows in account_invitations; never delete Auth users when cancelling. Stores are deactivated, never deleted. People are shown via PersonName, never raw UUIDs.
 - Phone logins (SQL 22): placeholder address <phone>@sdt.brewsip.invalid, created/reset only through brewsip_create_phone_login / brewsip_reset_login_password (DB checks rank and logs). app_metadata.must_change_password routes to /doi-mat-khau (UI routing only). Show logins with displayLogin(), never the placeholder address.
-- Password resets (SQL 28): target rank = highest role in any store (v1_user_top_rank); Partner/OP reset only by Owner. Changing a password always asks for the current one.
+- Password resets (SQL 29): target rank = highest role in any store (v1_user_top_rank); Partner/OP reset only by Owner. Changing a password always asks for the current one.
