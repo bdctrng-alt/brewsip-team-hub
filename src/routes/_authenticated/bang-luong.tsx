@@ -178,7 +178,8 @@ function Sheet({ d }: { d: PayMonth }) {
             {sheet ? PAY_STATUS[sheet.status] : "Chưa lưu (số liệu xem trước)"}
           </h2>
           <p className="text-muted-foreground">
-            Giờ làm lấy từ "Nhập giờ làm" (KPI & Thưởng). Thưởng tháng:{" "}
+            Giờ làm tự lấy từ chấm công QR (nếu đã bấm "Lưu giờ làm" ở KPI & Thưởng thì dùng số đã
+            lưu). Thưởng tháng:{" "}
             {d.bonus_status
               ? `bảng thưởng ${BONUS_STATUS[d.bonus_status] ?? d.bonus_status}`
               : "chưa có bảng thưởng"}
