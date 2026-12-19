@@ -24,6 +24,7 @@ export const Route = createFileRoute("/doi-mat-khau")({
 function ChangePassword() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
+  const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,11 +38,30 @@ function ChangePassword() {
       setError(validation);
       return;
     }
+    if (!current) {
+      setError("Nhập mật khẩu hiện tại.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const supabase = await getSupabase();
-      const result = await supabase.auth.updateUser({ password });
+      // Someone holding an unlocked, signed-in phone must not be able to take the account over:
+      // the current password is checked first (and sent along, so Supabase checks it too when
+      // "require current password" is on for the project).
+      const check = await supabase.auth.signInWithPassword({
+        email: user!.email ?? "",
+        password: current,
+      });
+      if (check.error) {
+        setError(
+          check.error.code === "invalid_credentials"
+            ? "Mật khẩu hiện tại không đúng."
+            : authError(check.error.code),
+        );
+        return;
+      }
+      const result = await supabase.auth.updateUser({ password, current_password: current });
       if (result.error) {
         setError(authError(result.error.code));
         return;
@@ -74,6 +94,19 @@ function ChangePassword() {
         </Link>
       ) : (
         <form onSubmit={submit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="current-password">
+              {forced ? "Mật khẩu tạm quản lý đưa" : "Mật khẩu hiện tại"}
+            </Label>
+            <Input
+              id="current-password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+            />
+          </div>
           <div className="space-y-2">
             <Label htmlFor="new-password">Mật khẩu mới</Label>
             <Input
