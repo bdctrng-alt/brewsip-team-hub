@@ -162,7 +162,8 @@ const pay = (base: number | null, hourly: number | null) =>
 /**
  * N1: salary of one employee. The database decides who sees it (Owner; Operating Partner and
  * Partner of the store; Manager with the Owner's tick; the person themself) and who may change it
- * (Owner; Partner of the store for lower roles, never themself). Every change is kept in history.
+ * (Owner; Operating Partner of the store for anyone below OP; Partner of the store for lower roles;
+ * never themself). Every change is kept in history.
  */
 function SalarySection({ employeeId }: { employeeId: string }) {
   const { access } = useAuth();
