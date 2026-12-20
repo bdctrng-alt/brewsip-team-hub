@@ -7,9 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authError } from "@/lib/auth";
-import { loginIdentifier, mustChangePassword } from "@/lib/phone-login";
+import { loginIdentifier, mustChangePassword, safeNext } from "@/lib/phone-login";
+import { z } from "zod";
 
 export const Route = createFileRoute("/login")({
+  validateSearch: z.object({ next: z.string().max(300).optional().catch(undefined) }),
   head: () => ({
     meta: [
       { title: "Đăng nhập — Brewsip" },
@@ -25,13 +27,20 @@ export const Route = createFileRoute("/login")({
 function Login() {
   const { user, loading, recovery, invite } = useAuth();
   const navigate = useNavigate();
+  const { next } = Route.useSearch();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     // Single post-sign-in navigation, after AuthProvider verified the user and its invite state.
-    if (!loading && user)
+    if (!loading && user) {
+      const back = safeNext(next);
+      // A scanned QR code (/cham-cong?c=…) or any page the person opened before logging in.
+      if (!invite && !recovery && !mustChangePassword(user) && back) {
+        void navigate({ href: back, replace: true });
+        return;
+      }
       void navigate({
         to: invite
           ? "/accept-invite"
@@ -42,7 +51,8 @@ function Login() {
               : "/",
         replace: true,
       });
-  }, [user, loading, recovery, invite, navigate]);
+    }
+  }, [user, loading, recovery, invite, navigate, next]);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);

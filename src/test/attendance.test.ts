@@ -336,6 +336,18 @@ describe("overtime reason optional (Owner 2026-12-20)", () => {
   });
 });
 
+describe("login keeps the scanned QR page (SQL 48)", () => {
+  it("only allows in-app paths", async () => {
+    const { safeNext } = await import("@/lib/phone-login");
+    expect(safeNext("/cham-cong?c=abc.123.def")).toBe("/cham-cong?c=abc.123.def");
+    expect(safeNext("//evil.com")).toBeUndefined();
+    expect(safeNext("https://evil.com")).toBeUndefined();
+    expect(safeNext("/\\evil.com")).toBeUndefined();
+    expect(safeNext("/login?next=/x")).toBeUndefined();
+    expect(safeNext(undefined)).toBeUndefined();
+  });
+});
+
 describe("Hủy trừ điểm without a note (Owner 2026-12-20)", () => {
   it("accepts an empty note", async () => {
     const { cancelInput, CANCEL_DEFAULT_REASON } = await import("@/lib/performance");
