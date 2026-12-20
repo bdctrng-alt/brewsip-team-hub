@@ -153,3 +153,23 @@ describe("danh sách cần xử lý", () => {
     expect(pendingOf(day(null))[0]?.what).toContain("vắng");
   });
 });
+
+import { createRequestInput } from "@/lib/requests";
+
+describe("xin nghỉ / đổi ca", () => {
+  const a = "54e7b1bc-f6f9-496b-9cab-fd12bb207316";
+  it("xin nghỉ không cần người, nhờ làm hộ cần người, đổi ca cần cả ca của người kia", () => {
+    const base = { assignment: a, cover: null, cover_assignment: null, reason: "Ốm" };
+    expect(createRequestInput.safeParse({ ...base, kind: "leave" }).success).toBe(true);
+    expect(createRequestInput.safeParse({ ...base, kind: "cover" }).success).toBe(false);
+    expect(createRequestInput.safeParse({ ...base, kind: "cover", cover: a }).success).toBe(true);
+    expect(createRequestInput.safeParse({ ...base, kind: "swap", cover: a }).success).toBe(false);
+    expect(
+      createRequestInput.safeParse({ ...base, kind: "swap", cover: a, cover_assignment: a })
+        .success,
+    ).toBe(true);
+    expect(createRequestInput.safeParse({ ...base, kind: "leave", reason: " " }).success).toBe(
+      false,
+    );
+  });
+});
