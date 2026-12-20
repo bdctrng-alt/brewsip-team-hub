@@ -168,6 +168,12 @@ function CheckIn() {
           {s && (
             <>
               <h2 className="mb-2 text-lg font-semibold">Brewsip {s.store_name}</h2>
+              {s.code_at && Date.now() - Date.parse(s.code_at) > 90_000 && (
+                <p className="mb-3 rounded-lg border border-blue-200 bg-blue-50 p-2 text-sm text-blue-950">
+                  Bạn quét mã lúc <b>{hm(s.code_at)}</b>. Giờ chấm công sẽ tính theo lúc quét mã,
+                  không tính thời gian đăng nhập.
+                </p>
+              )}
               {s.today.length > 0 ? (
                 <ul className="mb-3 text-sm">
                   {s.today.map((t) => (

@@ -5,13 +5,13 @@ import {
   getVerifiedUser,
   hasPendingInvite,
 } from "@/lib/supabase-access";
-import { mustChangePassword } from "@/lib/phone-login";
+import { mustChangePassword, safeNext } from "@/lib/phone-login";
 import { AccessGuard } from "@/components/AccessGuard";
 import { AppShell } from "@/components/AppShell";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
+  beforeLoad: async ({ location }) => {
     // Captured before the SDK consumes the fragment; bindPendingInvite preserves it
     // after the hash is gone. A stale in-memory invite never overrides a verified user.
     const link = captureAuthLink();
@@ -23,7 +23,8 @@ export const Route = createFileRoute("/_authenticated")({
           hash: window.location.hash.slice(1),
           replace: true,
         });
-      throw redirect({ to: "/login" });
+      // Keep where the person was going (e.g. /cham-cong?c=<QR code>) so login does not lose a scanned code.
+      throw redirect({ to: "/login", search: { next: safeNext(location.href) } });
     }
     bindPendingInvite(user.id);
     // An invited user who has not set a password yet never reaches the dashboard, in any tab.

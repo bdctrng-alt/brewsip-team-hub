@@ -50,6 +50,8 @@ export type AttendanceRecord = {
 };
 export type ScanStatus = {
   store_name: string;
+  /** SQL 48: when the scanned code was on the counter screen (= the time Vào ca / Ra ca will use). */
+  code_at?: string;
   open: AttendanceRecord | null;
   today: { shift_name: string; start: string; end: string; done: boolean }[];
 };

@@ -44,3 +44,11 @@ export type LoginStatus = {
   phone_ok: boolean;
 };
 export type TempPassword = { login: string; temp_password: string };
+
+/** Where to go after login: only an in-app path ("/..."), never another site ("//x", "https://…"). */
+export function safeNext(next: unknown): string | undefined {
+  if (typeof next !== "string" || next.length > 300) return undefined;
+  if (!next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return undefined;
+  if (next.startsWith("/login")) return undefined;
+  return next;
+}
