@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { v1Caller } from "./v1.server";
+import { otReasonText } from "./attendance";
 import { PRODUCTION_PUBLISHABLE_KEY, PRODUCTION_URL, STAGING_URL, isStagingTarget } from "./access";
 import type {
   AttendanceDay,
@@ -155,7 +156,7 @@ export async function approveOt(input: z.infer<typeof otInput>) {
   const r = await supabase.rpc("brewsip_attendance_ot", {
     _record: input.record,
     _minutes: input.minutes,
-    _reason: input.reason,
+    _reason: otReasonText(input.minutes, input.reason),
   });
   fail(r.error, "Không lưu được tăng ca.");
   return { ok: true };

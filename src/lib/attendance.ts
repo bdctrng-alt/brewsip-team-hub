@@ -171,8 +171,18 @@ export type OnShift = { on_shift: boolean; required: boolean };
 export const otInput = z.object({
   record: z.uuid(),
   minutes: z.number().int().min(0, "Số phút không hợp lệ").max(720, "Tối đa 720 phút"),
-  reason: z.string().trim().min(1, "Cần ghi lý do tăng ca").max(500),
+  /** Optional since 2026-12-20 (Owner): empty → a standard text, see otReasonText. */
+  reason: z.string().trim().max(500),
 });
+const OT_APPROVED = "Quản lý duyệt tăng ca";
+const OT_REFUSED = "Quản lý không tính tăng ca";
+/** The database needs a non-empty ot_reason (it marks "decided"); fill a standard one when the manager writes none. */
+export function otReasonText(minutes: number, reason: string) {
+  return reason.trim() || (minutes > 0 ? OT_APPROVED : OT_REFUSED);
+}
+export function isDefaultOtReason(reason: string | null | undefined) {
+  return reason === OT_APPROVED || reason === OT_REFUSED;
+}
 export const otNoteInput = z.object({
   record: z.uuid(),
   note: z.string().trim().min(1, "Cần ghi lý do").max(500, "Tối đa 500 ký tự"),
