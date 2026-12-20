@@ -85,3 +85,71 @@ describe("kiosk device key (SQL 21)", () => {
     ).toBe(false);
   });
 });
+
+import { pendingOf, type AttendanceDay, type AttendanceRecord } from "@/lib/attendance";
+
+const rec = (over: Partial<AttendanceRecord> = {}): AttendanceRecord => ({
+  id: "r",
+  employee_id: "e",
+  date: "2026-12-19",
+  assignment_id: "a",
+  shift_name: "Ca Sáng",
+  start: "07:00",
+  end: "12:00",
+  check_in: "2026-12-19T00:00:00Z",
+  check_out: "2026-12-19T05:00:00Z",
+  in_source: "qr",
+  out_source: "qr",
+  late_minutes: 0,
+  late: false,
+  paid_minutes: 300,
+  forgot_out: false,
+  corrections: [],
+  ...over,
+});
+const day = (
+  record: AttendanceRecord | null,
+  extra: Partial<AttendanceDay> = {},
+): AttendanceDay => ({
+  date: "2026-12-19",
+  shifts: [
+    {
+      assignment_id: "a",
+      employee_id: "e",
+      name: "An",
+      shift_name: "Ca Sáng",
+      start: "07:00",
+      end: "12:00",
+      started: true,
+      ended: true,
+      record,
+    },
+  ],
+  unscheduled: [],
+  employees: [],
+  ...extra,
+});
+
+describe("danh sách cần xử lý", () => {
+  it("ca bình thường không có gì", () => {
+    expect(pendingOf(day(rec()))).toEqual([]);
+  });
+  it("muộn chưa chọn thì hiện, đã chọn thì hết", () => {
+    expect(pendingOf(day(rec({ late: true, late_minutes: 15 })))).toHaveLength(1);
+    expect(pendingOf(day(rec({ late: true, late_minutes: 15, late_status: "excused" })))).toEqual(
+      [],
+    );
+  });
+  it("làm quá giờ ca hơn 10 phút cần duyệt tăng ca; đã quyết (kể cả 0 phút) thì hết", () => {
+    const over = { check_out: "2026-12-19T05:40:00Z" };
+    expect(pendingOf(day(rec(over)))[0]?.what).toContain("chưa duyệt tăng ca");
+    expect(pendingOf(day(rec({ ...over, ot_minutes: 0, ot_reason: "không tính" })))).toEqual([]);
+    expect(pendingOf(day(rec({ check_out: "2026-12-19T05:10:00Z" })))).toEqual([]);
+  });
+  it("quên Ra ca và vắng chưa ghi nghỉ có phép", () => {
+    expect(pendingOf(day(rec({ check_out: null, forgot_out: true })))[0]?.what).toContain(
+      "quên Ra ca",
+    );
+    expect(pendingOf(day(null))[0]?.what).toContain("vắng");
+  });
+});

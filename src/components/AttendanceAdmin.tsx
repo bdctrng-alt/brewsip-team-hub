@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   createKiosk,
@@ -15,12 +15,13 @@ import {
 import {
   hm,
   hoursText,
+  pendingOf,
   vnIso,
   vnTime,
   type AttendanceRecord,
   type DayShift,
 } from "@/lib/attendance";
-import { addDays, dayLabel } from "@/lib/schedule";
+import { addDays, dayLabel, shortDate } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
 import { PersonName } from "@/components/PersonName";
 import { Button } from "@/components/ui/button";
@@ -101,6 +102,7 @@ export function AttendanceTab({ store }: { store: string }) {
         phép / Không phép, Không phép sẽ tự tạo vi phạm và trừ điểm. Giờ công chỉ tính trong giờ ca.
         Sửa chấm công phải ghi lý do, mọi lần sửa đều được lưu lại.
       </p>
+      <PendingList store={store} today={today} current={date} onPick={setDate} />
       {q.isLoading && <p className="text-sm">Đang tải…</p>}
       {q.error && <p role="alert">{q.error.message}</p>}
       {q.data && (
@@ -137,6 +139,85 @@ export function AttendanceTab({ store }: { store: string }) {
         </>
       )}
     </div>
+  );
+}
+
+const PENDING_DAYS = 31;
+
+/** Everything left to handle in the last 31 days, so the manager doesn't open each day. */
+function PendingList({
+  store,
+  today,
+  current,
+  onPick,
+}: {
+  store: string;
+  today: string;
+  current: string;
+  onPick: (d: string) => void;
+}) {
+  const fetchDay = useServerFn(getAttendanceDay);
+  const days = Array.from({ length: PENDING_DAYS }, (_, i) => addDays(today, -i));
+  const qs = useQueries({
+    queries: days.map((date) => ({
+      queryKey: ["v1-attendance-day", store, date],
+      queryFn: () => fetchDay({ data: { store, date } }),
+      retry: false,
+      staleTime: 60_000,
+    })),
+  });
+  const loading = qs.some((q) => q.isLoading);
+  const items = qs.flatMap((q) => (q.data ? pendingOf(q.data) : []));
+  const offSchedule = qs.flatMap((q) =>
+    q.data ? q.data.unscheduled.filter((r) => r.check_out).map(() => q.data.date) : [],
+  );
+  const offDays = [...new Set(offSchedule)];
+  return (
+    <section className="rounded-xl border bg-card p-3 text-sm">
+      <h3 className="font-semibold">
+        Cần xử lý trong {PENDING_DAYS} ngày qua
+        {!loading && ` (${items.length})`}
+      </h3>
+      {loading && <p className="text-muted-foreground">Đang kiểm tra…</p>}
+      {!loading && items.length === 0 && (
+        <p className="text-green-700">Không còn việc nào cần xử lý.</p>
+      )}
+      {items.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {items.map((it, i) => (
+            <li key={i}>
+              <button
+                type="button"
+                className={`w-full rounded-lg px-2 py-1 text-left hover:bg-muted ${
+                  it.date === current ? "bg-muted" : ""
+                }`}
+                onClick={() => onPick(it.date)}
+              >
+                <span className="font-medium">{dayLabel(it.date)}</span> · <b>{it.name}</b> ·{" "}
+                <span className="text-amber-700">{it.what}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {offDays.length > 0 && (
+        <p className="mt-2 text-muted-foreground">
+          Có {offSchedule.length} lượt chấm công ngoài lịch (vẫn được tính giờ), ngày:{" "}
+          {offDays.map((d, i) => (
+            <span key={d}>
+              {i > 0 && ", "}
+              <button type="button" className="underline" onClick={() => onPick(d)}>
+                {shortDate(d)}
+              </button>
+            </span>
+          ))}
+          . Nếu đó là ca thật, xếp ca trùng giờ ở Xếp lịch là tự gắn vào ca.
+        </p>
+      )}
+      <p className="mt-1 text-xs text-muted-foreground">
+        Bấm vào một dòng để mở đúng ngày đó bên dưới.
+      </p>
+    </section>
   );
 }
 
