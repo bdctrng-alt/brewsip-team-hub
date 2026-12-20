@@ -14,6 +14,7 @@ import {
 } from "@/lib/attendance.functions";
 import {
   hm,
+  canDecideOt,
   hoursText,
   pendingOf,
   vnIso,
@@ -99,9 +100,10 @@ export function AttendanceTab({ store }: { store: string }) {
       </div>
       <p className="text-sm text-muted-foreground">
         {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); bấm Có
-        phép / Không phép, Không phép sẽ tự tạo vi phạm và trừ điểm. Giờ công chỉ tính trong giờ ca.
-        Làm liền nhiều ca thì chỉ cần Vào ca đầu và Ra ca cuối, app tự nối ca (ghi "nối ca"). Sửa
-        chấm công phải ghi lý do, mọi lần sửa đều được lưu lại.
+        phép / Không phép, Không phép sẽ tự tạo vi phạm và trừ điểm. Giờ công chỉ tính trong giờ ca;
+        làm ngoài giờ ca không quá 10 phút được tự duyệt tăng ca, quá 10 phút thì quản lý duyệt. Làm
+        liền nhiều ca thì chỉ cần Vào ca đầu và Ra ca cuối, app tự nối ca (ghi "nối ca"). Sửa chấm
+        công phải ghi lý do, mọi lần sửa đều được lưu lại.
       </p>
       <PendingList store={store} today={today} current={date} onPick={setDate} />
       {q.isLoading && <p className="text-sm">Đang tải…</p>}
@@ -264,20 +266,23 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
             {!!r?.ot_minutes && (
               <span className="text-green-700">
                 {" "}
-                · tăng ca {hoursText(r.ot_minutes)} (đã duyệt)
+                · tăng ca {hoursText(r.ot_minutes)}{" "}
+                {r.ot_auto ? "(tự duyệt, không quá 10 phút)" : "(đã duyệt)"}
               </span>
             )}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {r?.check_in ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setExtra((v) => (v === "ot" ? null : "ot"))}
-            >
-              Duyệt tăng ca
-            </Button>
+            canDecideOt(r) && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setExtra((v) => (v === "ot" ? null : "ot"))}
+              >
+                Duyệt tăng ca
+              </Button>
+            )
           ) : (
             <Button
               size="sm"

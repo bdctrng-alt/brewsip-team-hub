@@ -215,3 +215,67 @@ describe("approval inbox rows (SQL 44)", () => {
     ]);
   });
 });
+describe("Duyệt tăng ca button", () => {
+  it("only after Ra ca with >10 min outside the shift", async () => {
+    const { canDecideOt } = await import("@/lib/attendance");
+    const base = {
+      id: "r",
+      employee_id: "e",
+      date: "2026-12-20",
+      assignment_id: "a",
+      shift_name: "Ca Chiều",
+      start: "12:00",
+      end: "17:00",
+      in_source: "qr" as const,
+      out_source: "qr" as const,
+      late_minutes: 0,
+      late: false,
+      forgot_out: false,
+      corrections: [],
+    };
+    // still working
+    expect(
+      canDecideOt({ ...base, check_in: "2026-12-20T05:22:00Z", check_out: null, paid_minutes: 0 }),
+    ).toBe(false);
+    // 07:00–12:12, paid 299 min → 13 min extra
+    expect(
+      canDecideOt({
+        ...base,
+        check_in: "2026-12-20T00:00:00Z",
+        check_out: "2026-12-20T05:12:00Z",
+        paid_minutes: 299,
+      }),
+    ).toBe(true);
+    // 5 min extra only
+    expect(
+      canDecideOt({
+        ...base,
+        check_in: "2026-12-20T00:00:00Z",
+        check_out: "2026-12-20T05:05:00Z",
+        paid_minutes: 300,
+      }),
+    ).toBe(false);
+    // ≤10 min auto-approved by the database (ot_auto): no button
+    expect(
+      canDecideOt({
+        ...base,
+        check_in: "2026-12-20T00:00:00Z",
+        check_out: "2026-12-20T05:07:00Z",
+        paid_minutes: 300,
+        ot_minutes: 7,
+        ot_auto: true,
+      }),
+    ).toBe(false);
+    // already approved: keep the button to change it
+    expect(
+      canDecideOt({
+        ...base,
+        check_in: "2026-12-20T00:00:00Z",
+        check_out: "2026-12-20T05:05:00Z",
+        paid_minutes: 300,
+        ot_minutes: 30,
+        ot_reason: "x",
+      }),
+    ).toBe(true);
+  });
+});
