@@ -8,6 +8,8 @@ import type {
   advanceRequestInput,
   advanceSettingsInput,
   advanceStoreInput,
+  MyStorePay,
+  myPayInput,
   PayLine,
   PayMonth,
   PaySettings,
@@ -89,6 +91,14 @@ export async function myPayslips() {
   const r = await supabase.rpc("brewsip_my_payslips");
   fail(r.error, "Không tải được phiếu lương.");
   return (r.data ?? []) as PayLine[];
+}
+
+export async function myPayMonth(input: z.infer<typeof myPayInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_my_pay_month", { _month: input.month });
+  // Before SQL 33 the function does not exist: show nothing rather than an error.
+  if (r.error) return [] as MyStorePay[];
+  return (r.data ?? []) as MyStorePay[];
 }
 
 const ADVANCE_LOCKED = "Ứng lương đang khóa: cơ sở dữ liệu chưa có SQL 20.";

@@ -12,6 +12,7 @@ import {
   saveAdvanceSettings,
   decidePayroll,
   getMyPayslips,
+  getMyPayMonth,
   getPayrollMonth,
   getPayrollSettings,
   reopenPayroll,
@@ -121,6 +122,7 @@ function Payroll() {
           />
         </div>
       </div>
+      <MyPay month={month} />
       <PickStoreNotice what="xem bảng lương" />
       {store !== "all" && <MyAdvance store={store} />}
       {d && (d.can_prepare || d.can_approve) && <AdvanceAdmin store={store} month={month} />}
@@ -383,6 +385,75 @@ function Payslip({ l }: { l: PayLine }) {
       <dt className="font-semibold">Thực nhận</dt>
       <dd className="font-semibold">{vnd(l.total)}</dd>
     </dl>
+  );
+}
+
+// The signed-in person's own pay this month, every store they work at (SQL 33). Shown whatever store
+// is picked: staff with an extra store usually cannot pick that store.
+function MyPay({ month }: { month: string }) {
+  const { access } = useAuth();
+  const fetch = useServerFn(getMyPayMonth);
+  const q = useQuery({
+    queryKey: ["v1-payroll", "my-pay", access?.userId, month],
+    queryFn: () => fetch({ data: { month } }),
+    enabled: !!access,
+    retry: false,
+  });
+  const rows = q.data ?? [];
+  if (!rows.length) return null;
+  const many = rows.length > 1;
+  return (
+    <section className="mb-6 rounded-xl border bg-card p-4">
+      <h2 className="font-semibold">Lương tháng {month.split("-").reverse().join("/")} của bạn</h2>
+      <p className="mb-2 text-sm text-muted-foreground">
+        Tạm tính đến hôm nay từ chấm công QR. Số chính thức là phiếu lương sau khi bảng lương được
+        duyệt.
+      </p>
+      {rows.map((r) => (
+        <dl
+          key={r.store_id}
+          className="grid grid-cols-2 gap-x-4 gap-y-1 border-t py-2 text-sm first:border-t-0 sm:grid-cols-4"
+        >
+          <div className="col-span-2 font-medium sm:col-span-4">
+            {r.store_name}
+            {many && (r.home ? " (cửa hàng chính)" : " (làm thêm)")}
+            {r.position ? ` · ${r.position}` : ""}
+            {r.sheet_status && (
+              <span className="ml-2 font-normal text-muted-foreground">
+                Bảng lương: {PAY_STATUS[r.sheet_status]}
+              </span>
+            )}
+          </div>
+          <dt className="text-muted-foreground">Lương cứng</dt>
+          <dd>{r.base_salary ? vnd(r.base_salary) : "—"}</dd>
+          <dt className="text-muted-foreground">Lương theo giờ</dt>
+          <dd>{r.hourly_rate ? `${vnd(r.hourly_rate)} / giờ` : "—"}</dd>
+          <dt className="text-muted-foreground">Giờ làm</dt>
+          <dd>
+            {r.hours} giờ{r.ot_hours ? ` + ${r.ot_hours} giờ tăng ca` : ""}
+          </dd>
+          <dt className="text-muted-foreground">Lương chính</dt>
+          <dd>{vnd(r.base_pay)}</dd>
+          <dt className="text-muted-foreground">Tăng ca</dt>
+          <dd>{vnd(r.ot_pay)}</dd>
+          <dt className="text-muted-foreground">Phụ cấp ăn</dt>
+          <dd>
+            {vnd(r.meal_pay)} ({r.meal_count} ca)
+          </dd>
+          <dt className="text-muted-foreground">Thưởng tháng (đã duyệt)</dt>
+          <dd>{vnd(r.bonus)}</dd>
+          <dt className="text-muted-foreground">Đã ứng</dt>
+          <dd>{r.advance ? `−${vnd(r.advance)}` : "—"}</dd>
+          <dt className="font-semibold">Tạm tính</dt>
+          <dd className="font-semibold">{vnd(r.total)}</dd>
+        </dl>
+      ))}
+      {many && (
+        <p className="border-t pt-2 text-sm font-semibold">
+          Tổng các cửa hàng: {vnd(rows.reduce((t, r) => t + r.total, 0))}
+        </p>
+      )}
+    </section>
   );
 }
 

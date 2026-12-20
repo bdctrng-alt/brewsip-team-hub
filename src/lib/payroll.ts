@@ -49,6 +49,26 @@ export type PayMonth = {
   lines: PayLine[];
 };
 
+/** One store of the signed-in person's own pay this month (SQL 33, brewsip_my_pay_month). */
+export type MyStorePay = {
+  store_id: string;
+  store_name: string;
+  home: boolean;
+  position: string | null;
+  hourly_rate: number;
+  base_salary: number;
+  hours: number;
+  ot_hours: number;
+  base_pay: number;
+  ot_pay: number;
+  meal_count: number;
+  meal_pay: number;
+  bonus: number;
+  advance: number;
+  total: number;
+  sheet_status: PaySheet["status"] | null;
+};
+
 export const PAY_STATUS: Record<PaySheet["status"], string> = {
   draft: "Nháp",
   submitted: "Chờ duyệt",
@@ -64,6 +84,7 @@ export const PAY_TYPE: Record<PayLine["pay_type"], string> = {
 
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Tháng không hợp lệ");
 export const payMonthInput = z.object({ store: z.uuid(), month });
+export const myPayInput = z.object({ month });
 export const paySaveInput = z.object({
   store: z.uuid(),
   month,
