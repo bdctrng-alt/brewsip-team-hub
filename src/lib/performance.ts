@@ -34,8 +34,10 @@ export const explanationInput = z.object({
 export const cancelInput = z.object({
   id: z.uuid(),
   expected_updated_at: z.string(),
-  reason: z.string().trim().min(1).max(1000),
+  /** Optional since 2026-12-20 (Owner): the staff explanation is enough; empty → CANCEL_DEFAULT_REASON. */
+  reason: z.string().trim().max(1000),
 });
+export const CANCEL_DEFAULT_REASON = "Chấp nhận giải trình của nhân viên";
 /** SQL 42: staff may explain while pending, or this many days after approval. */
 export const EXPLAIN_DAYS = 3;
 /** Until when the violator may still send / change an explanation; null = no longer. */
