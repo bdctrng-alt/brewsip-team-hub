@@ -5,6 +5,7 @@ import { v1Caller } from "./v1.server";
 import { PRODUCTION_PUBLISHABLE_KEY, PRODUCTION_URL, STAGING_URL, isStagingTarget } from "./access";
 import type {
   AttendanceDay,
+  lateInput,
   AttendanceRecord,
   Kiosk,
   KioskCode,
@@ -156,6 +157,16 @@ export async function approveOt(input: z.infer<typeof otInput>) {
     _reason: input.reason,
   });
   fail(r.error, "Không lưu được tăng ca.");
+  return { ok: true };
+}
+export async function markLate(input: z.infer<typeof lateInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_attendance_late", {
+    _record: input.record,
+    _status: input.status,
+    _reason: input.reason,
+  });
+  fail(r.error, "Không lưu được (cần SQL 37).");
   return { ok: true };
 }
 export async function markLeave(input: z.infer<typeof leaveInput>) {

@@ -9,6 +9,7 @@ import {
   monthSummaryInput,
   myAttendanceInput,
   onShiftInput,
+  lateInput,
   otInput,
   punchInput,
   scanInput,
@@ -59,6 +60,10 @@ export const approveOvertime = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(otInput)
   .handler(async ({ data }) => (await load()).approveOt(data));
+export const markLate = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(lateInput)
+  .handler(async ({ data }) => (await load()).markLate(data));
 export const markShiftLeave = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(leaveInput)
