@@ -213,6 +213,17 @@ describe("Duyệt tăng ca button", () => {
         paid_minutes: 300,
       }),
     ).toBe(false);
+    // ≤10 min auto-approved by the database (ot_auto): no button
+    expect(
+      canDecideOt({
+        ...base,
+        check_in: "2026-12-20T00:00:00Z",
+        check_out: "2026-12-20T05:07:00Z",
+        paid_minutes: 300,
+        ot_minutes: 7,
+        ot_auto: true,
+      }),
+    ).toBe(false);
     // already approved: keep the button to change it
     expect(
       canDecideOt({

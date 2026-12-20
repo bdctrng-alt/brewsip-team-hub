@@ -39,6 +39,8 @@ export type AttendanceRecord = {
   /** Overtime a manager approved (SQL 18); absent on SQL 17. */
   ot_minutes?: number;
   ot_reason?: string | null;
+  /** SQL 45: ot_minutes came from the automatic rule (≤10 minutes outside the shift, no manager needed). */
+  ot_auto?: boolean;
   forgot_out: boolean;
   corrections: Correction[];
   name?: string;
@@ -199,11 +201,12 @@ export function kioskDeviceKey(storage: Pick<Storage, "getItem" | "setItem">, ra
 export type PendingItem = { date: string; name: string; what: string };
 
 /** Minutes worked outside the shift times that a manager has not decided on yet (0 = nothing). */
-/** Owner 2026-12-20: "Duyệt tăng ca" only after Ra ca, when time outside the shift is over 10 min
- *  (or overtime was already decided, so it can be changed). Not while the person is still working. */
+/** Owner 2026-12-20: up to 10 minutes outside the shift is approved automatically (SQL 45); "Duyệt tăng ca"
+ *  only after Ra ca when it is more than 10 minutes (or a manager already decided, so it can be changed).
+ *  Not while the person is still working. */
 export function canDecideOt(r: AttendanceRecord | null | undefined) {
   if (!r?.check_in || !r.check_out || !r.assignment_id) return false;
-  if ((r.ot_minutes ?? 0) > 0 || r.ot_reason) return true;
+  if (r.ot_reason) return true;
   const raw = Math.round((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
   return raw - r.paid_minutes > 10;
 }
