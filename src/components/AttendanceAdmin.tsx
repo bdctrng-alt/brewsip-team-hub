@@ -14,6 +14,7 @@ import {
 } from "@/lib/attendance.functions";
 import {
   hm,
+  canDecideOt,
   hoursText,
   pendingOf,
   vnIso,
@@ -271,13 +272,15 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
         </div>
         <div className="flex flex-wrap gap-2">
           {r?.check_in ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setExtra((v) => (v === "ot" ? null : "ot"))}
-            >
-              Duyệt tăng ca
-            </Button>
+            canDecideOt(r) && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setExtra((v) => (v === "ot" ? null : "ot"))}
+              >
+                Duyệt tăng ca
+              </Button>
+            )
           ) : (
             <Button
               size="sm"
