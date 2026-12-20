@@ -32,6 +32,7 @@ import { localDate } from "@/lib/performance";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ScheduleGrid, ScheduleView } from "@/components/ScheduleGrid";
 import { AttendanceTab } from "@/components/AttendanceAdmin";
+import { RequestsNotice, ShiftRequestsTab } from "@/components/ShiftRequests";
 import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
@@ -43,7 +44,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 export const Route = createFileRoute("/_authenticated/lich-lam")({
   validateSearch: z.object({
     week: z.string().default("").catch(""),
-    tab: z.enum(["", "dang-ky", "xep-lich", "lich", "cham-cong", "khung-ca"]).default("").catch(""),
+    tab: z
+      .enum(["", "dang-ky", "xep-lich", "lich", "xin-nghi", "cham-cong", "khung-ca"])
+      .default("")
+      .catch(""),
   }),
   head: () => ({
     meta: [
@@ -147,6 +151,12 @@ function SchedulePage() {
           </div>
           {q.isLoading && <p className="text-sm text-muted-foreground">Đang tải…</p>}
           {q.error && <p role="alert">{q.error.message}</p>}
+          {d && tab !== "xin-nghi" && (
+            <RequestsNotice
+              store={store}
+              onOpen={() => navigate({ search: (p) => ({ ...p, tab: "xin-nghi" }) })}
+            />
+          )}
           {d && (
             <Tabs
               value={tab}
@@ -156,6 +166,9 @@ function SchedulePage() {
                 {d.my_employee_id && <TabsTrigger value="dang-ky">Đăng ký ca</TabsTrigger>}
                 {d.can_manage && <TabsTrigger value="xep-lich">Xếp lịch</TabsTrigger>}
                 <TabsTrigger value="lich">Lịch làm</TabsTrigger>
+                {(d.my_employee_id || d.can_manage) && (
+                  <TabsTrigger value="xin-nghi">Xin nghỉ / đổi ca</TabsTrigger>
+                )}
                 {d.can_manage && <TabsTrigger value="cham-cong">Chấm công</TabsTrigger>}
                 {d.can_manage && <TabsTrigger value="khung-ca">Khung ca</TabsTrigger>}
               </TabsList>
@@ -178,6 +191,9 @@ function SchedulePage() {
                   )}
                 />
                 <WeekView d={d} />
+              </TabsContent>
+              <TabsContent value="xin-nghi">
+                <ShiftRequestsTab store={store} />
               </TabsContent>
               {d.can_manage && (
                 <TabsContent value="cham-cong">

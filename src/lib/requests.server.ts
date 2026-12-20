@@ -1,0 +1,62 @@
+import type { z } from "zod";
+import { v1Caller } from "./v1.server";
+import type {
+  RequestsData,
+  answerRequestInput,
+  cancelRequestInput,
+  createRequestInput,
+  decideRequestInput,
+  requestsInput,
+} from "./requests";
+
+export const REQUESTS_LOCKED = "Chưa dùng được: cơ sở dữ liệu chưa có SQL 41.";
+
+function fail(error: { message?: string } | null, message: string) {
+  if (!error) return;
+  // Database guards raise readable Vietnamese messages; keep them, never leak SQL details.
+  const own = error.message && /[À-ỹ]/.test(error.message) ? error.message : "";
+  throw new Error(own || message);
+}
+export async function readRequests(input: z.infer<typeof requestsInput>) {
+  const { supabase } = await v1Caller();
+  const r = await supabase.rpc("brewsip_shift_requests", { _store: input.store });
+  fail(r.error, REQUESTS_LOCKED);
+  return r.data as RequestsData;
+}
+export async function createRequest(input: z.infer<typeof createRequestInput>) {
+  const { supabase } = await v1Caller();
+  const r = await supabase.rpc("brewsip_shift_request_create", {
+    _assignment: input.assignment,
+    _kind: input.kind,
+    _cover: input.cover,
+    _reason: input.reason,
+    _cover_assignment: input.cover_assignment,
+  });
+  fail(r.error, "Không gửi được yêu cầu.");
+  return { ok: true };
+}
+export async function answerRequest(input: z.infer<typeof answerRequestInput>) {
+  const { supabase } = await v1Caller();
+  const r = await supabase.rpc("brewsip_shift_request_answer", {
+    _id: input.id,
+    _accept: input.accept,
+  });
+  fail(r.error, "Không lưu được.");
+  return { ok: true };
+}
+export async function cancelRequest(input: z.infer<typeof cancelRequestInput>) {
+  const { supabase } = await v1Caller();
+  const r = await supabase.rpc("brewsip_shift_request_cancel", { _id: input.id });
+  fail(r.error, "Không hủy được.");
+  return { ok: true };
+}
+export async function decideRequest(input: z.infer<typeof decideRequestInput>) {
+  const { supabase } = await v1Caller();
+  const r = await supabase.rpc("brewsip_shift_request_decide", {
+    _id: input.id,
+    _approve: input.approve,
+    _note: input.note,
+  });
+  fail(r.error, "Không lưu được.");
+  return { ok: true };
+}
