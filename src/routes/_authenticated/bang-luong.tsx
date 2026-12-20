@@ -12,6 +12,7 @@ import {
   saveAdvanceSettings,
   decidePayroll,
   getMyPayslips,
+  getMyPayMonth,
   getPayrollMonth,
   getPayrollSettings,
   reopenPayroll,
@@ -121,6 +122,7 @@ function Payroll() {
           />
         </div>
       </div>
+      <MyPay month={month} />
       <PickStoreNotice what="xem bảng lương" />
       {store !== "all" && <MyAdvance store={store} />}
       {d && (d.can_prepare || d.can_approve) && <AdvanceAdmin store={store} month={month} />}
@@ -383,6 +385,84 @@ function Payslip({ l }: { l: PayLine }) {
       <dt className="font-semibold">Thực nhận</dt>
       <dd className="font-semibold">{vnd(l.total)}</dd>
     </dl>
+  );
+}
+
+// The signed-in person's pay earned up to today, every store they work at (SQL 35); it grows each day
+// they work. Shown whatever store is picked: staff with an extra store usually cannot pick that store.
+function MyPay({ month }: { month: string }) {
+  const { access } = useAuth();
+  const fetch = useServerFn(getMyPayMonth);
+  const q = useQuery({
+    queryKey: ["v1-payroll", "my-pay", access?.userId, month],
+    queryFn: () => fetch({ data: { month } }),
+    enabled: !!access,
+    retry: false,
+  });
+  const rows = q.data ?? [];
+  if (!rows.length) return null;
+  const many = rows.length > 1;
+  const upTo = (rows[0]?.up_to ?? "").split("-").reverse().join("/");
+  const sum = rows.reduce((t, r) => t + r.earned, 0);
+  return (
+    <section className="mb-6 rounded-xl border bg-card p-4">
+      <h2 className="font-semibold">Lương của bạn đã làm đến {upTo}</h2>
+      <p className="text-3xl font-bold">{vnd(sum)}</p>
+      <p className="mb-2 text-sm text-muted-foreground">
+        Tự cộng thêm mỗi ngày bạn đi làm (giờ lấy từ chấm công QR).
+      </p>
+      {rows.map((r) => (
+        <dl
+          key={r.store_id}
+          className="grid grid-cols-2 gap-x-4 gap-y-1 border-t py-2 text-sm sm:grid-cols-4"
+        >
+          <div className="col-span-2 font-medium sm:col-span-4">
+            {r.store_name}
+            {many && (r.home ? " (cửa hàng chính)" : " (làm thêm)")}
+            {r.position ? ` · ${r.position}` : ""}
+          </div>
+          {r.base_salary > 0 && (
+            <>
+              <dt className="text-muted-foreground">
+                Lương cứng ({r.days}/{r.days_in_month} ngày)
+              </dt>
+              <dd>
+                {vnd(r.base_earned)}{" "}
+                <span className="text-muted-foreground">/ {vnd(r.base_salary)} cả tháng</span>
+              </dd>
+            </>
+          )}
+          {(r.hourly_rate > 0 || r.hours > 0) && (
+            <>
+              <dt className="text-muted-foreground">Theo giờ</dt>
+              <dd>
+                {r.hours} giờ × {vnd(r.hourly_rate)} = {vnd(r.hour_pay)}
+              </dd>
+            </>
+          )}
+          {r.ot_hours > 0 && (
+            <>
+              <dt className="text-muted-foreground">Tăng ca đã duyệt</dt>
+              <dd>
+                {r.ot_hours} giờ = {vnd(r.ot_pay)}
+              </dd>
+            </>
+          )}
+          {many && (
+            <>
+              <dt className="font-semibold">Cộng</dt>
+              <dd className="font-semibold">{vnd(r.earned)}</dd>
+            </>
+          )}
+          {r.advance > 0 && (
+            <>
+              <dt className="text-muted-foreground">Đã ứng (trừ cuối tháng)</dt>
+              <dd>−{vnd(r.advance)}</dd>
+            </>
+          )}
+        </dl>
+      ))}
+    </section>
   );
 }
 

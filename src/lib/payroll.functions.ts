@@ -7,6 +7,7 @@ import {
   advanceRequestInput,
   advanceSettingsInput,
   advanceStoreInput,
+  myPayInput,
   payDecideInput,
   payMonthInput,
   payReopenInput,
@@ -41,6 +42,10 @@ export const savePayrollSettings = createServerFn({ method: "POST" })
 export const getMyPayslips = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .handler(async () => (await load()).myPayslips());
+export const getMyPayMonth = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(myPayInput)
+  .handler(async ({ data }) => (await load()).myPayMonth(data));
 export const getMyAdvance = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(advanceStoreInput)
