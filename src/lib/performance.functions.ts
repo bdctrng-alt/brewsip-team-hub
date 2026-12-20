@@ -6,6 +6,7 @@ import {
   reportInput,
   decisionInput,
   explanationInput,
+  cancelInput,
   reviewInput,
   metricFilter,
 } from "./performance";
@@ -38,6 +39,13 @@ export const explainViolation = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(explanationInput)
   .handler(async ({ data }) => (await import("./performance.server")).explain(data));
+export const cancelViolationFn = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(cancelInput)
+  .handler(async ({ data }) => (await import("./performance.server")).cancelViolation(data));
+export const getViolationNotice = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .handler(async () => (await import("./performance.server")).readViolationNotice());
 export const getViolation = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(z.object({ id: z.uuid() }))
