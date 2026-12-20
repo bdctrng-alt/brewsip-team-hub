@@ -279,3 +279,18 @@ describe("Duyệt tăng ca button", () => {
     ).toBe(true);
   });
 });
+describe("KPI bands text (SQL 46)", () => {
+  it("lists bands high to low and the zero band", async () => {
+    const { bandsText, scoreTone } = await import("@/lib/mykpi");
+    expect(
+      bandsText([
+        { min: 90, coef: 0.95 },
+        { min: 95, coef: 1 },
+        { min: 60, coef: 0.5 },
+      ]),
+    ).toBe("từ 95 điểm: hệ số 1 · 90–94: 0,95 · 60–89: 0,5 · dưới 60: 0");
+    expect(scoreTone({ coef: 1 })).toBe("good");
+    expect(scoreTone({ coef: 0.85 })).toBe("warn");
+    expect(scoreTone({ coef: 0 })).toBe("bad");
+  });
+});
