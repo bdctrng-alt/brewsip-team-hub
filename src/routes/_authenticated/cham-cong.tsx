@@ -11,6 +11,7 @@ import { localDate } from "@/lib/performance";
 import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
+import { OtNoteBox } from "@/components/OtNoteBox";
 
 export const Route = createFileRoute("/_authenticated/cham-cong")({
   validateSearch: z.object({ c: z.string().max(80).default("").catch("") }),
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/_authenticated/cham-cong")({
   component: CheckIn,
 });
 
-function RecordLine({ r }: { r: AttendanceRecord }) {
+function RecordLine({ r, noNote }: { r: AttendanceRecord; noNote?: boolean }) {
   return (
     <li className="rounded-lg border bg-card p-3 text-sm">
       <div className="font-medium">
@@ -56,10 +57,24 @@ function RecordLine({ r }: { r: AttendanceRecord }) {
             {r.late_status === "unexcused" ? " (không phép, đã trừ điểm)" : ""}
           </span>
         )}
+        {!!r.ot_minutes && (
+          <span className="text-green-700">
+            {" "}
+            · tăng ca {hoursText(r.ot_minutes)}
+            {r.ot_auto ? " (tự duyệt)" : " (quản lý đã duyệt)"}
+          </span>
+        )}
+        {!!r.ot_reason && !r.ot_minutes && (
+          <span className="text-muted-foreground"> · quản lý không tính tăng ca</span>
+        )}
         {r.corrections.length > 0 && (
           <span className="text-muted-foreground"> · Quản lý đã sửa</span>
         )}
       </div>
+      {r.ot_note && r.ot_reason && (
+        <div className="text-muted-foreground">Lý do bạn ghi: {r.ot_note}</div>
+      )}
+      {!noNote && <OtNoteBox r={r} />}
     </li>
   );
 }
@@ -123,6 +138,7 @@ function CheckIn() {
             {done.action === "in" && done.r.late && ` · Muộn ${done.r.late_minutes} phút.`}
             {done.action === "out" && ` · Tính công ${hoursText(done.r.paid_minutes)}.`}
           </p>
+          {done.action === "out" && <OtNoteBox r={done.r} />}
           {done.action === "in" && (
             <p className="mt-2">
               <Link to="/checklist-ca" className="font-medium underline">
@@ -205,7 +221,7 @@ function CheckIn() {
       {mine.data?.length === 0 && <p className="text-sm text-muted-foreground">Chưa có.</p>}
       <ul className="space-y-2">
         {mine.data?.map((r) => (
-          <RecordLine key={r.id} r={r} />
+          <RecordLine key={r.id} r={r} noNote={done?.action === "out" && done.r.id === r.id} />
         ))}
       </ul>
     </>

@@ -41,6 +41,9 @@ export type AttendanceRecord = {
   ot_reason?: string | null;
   /** SQL 45: ot_minutes came from the automatic rule (≤10 minutes outside the shift, no manager needed). */
   ot_auto?: boolean;
+  /** SQL 47: the staff member's own explanation of the extra time, for the manager deciding overtime. */
+  ot_note?: string | null;
+  ot_note_at?: string | null;
   forgot_out: boolean;
   corrections: Correction[];
   name?: string;
@@ -170,6 +173,10 @@ export const otInput = z.object({
   minutes: z.number().int().min(0, "Số phút không hợp lệ").max(720, "Tối đa 720 phút"),
   reason: z.string().trim().min(1, "Cần ghi lý do tăng ca").max(500),
 });
+export const otNoteInput = z.object({
+  record: z.uuid(),
+  note: z.string().trim().min(1, "Cần ghi lý do").max(500, "Tối đa 500 ký tự"),
+});
 export const lateInput = z.object({
   record: z.uuid(),
   status: z.enum(["excused", "unexcused", "clear"]),
@@ -210,6 +217,16 @@ export function canDecideOt(r: AttendanceRecord | null | undefined) {
   const raw = Math.round((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
   return raw - r.paid_minutes > 10;
 }
+/** Minutes outside the shift times (early arrival + late leaving) on a finished, scheduled record. */
+export function outsideMinutes(r: AttendanceRecord | null | undefined) {
+  if (!r?.check_in || !r.check_out || !r.assignment_id) return 0;
+  const raw = Math.round((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
+  return Math.max(0, raw - r.paid_minutes);
+}
+/** Owner 2026-12-20 (SQL 47): the staff member explains extra time over 10 minutes until a manager decides. */
+export function canWriteOtNote(r: AttendanceRecord | null | undefined) {
+  return !!r && !r.ot_reason && outsideMinutes(r) > 10;
+}
 function unapprovedExtra(r: AttendanceRecord) {
   if (!r.check_in || !r.check_out || !r.assignment_id || r.ot_reason) return 0;
   const raw = Math.round((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
@@ -232,7 +249,10 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
       add(`${s.shift_name}: muộn ${r.late_minutes} phút, chưa chọn có phép / không phép`);
     if (r.forgot_out) add(`${s.shift_name}: quên Ra ca, cần sửa giờ ra`);
     const extra = unapprovedExtra(r);
-    if (extra) add(`${s.shift_name}: làm ngoài giờ ca ${hoursText(extra)}, chưa duyệt tăng ca`);
+    if (extra)
+      add(
+        `${s.shift_name}: làm ngoài giờ ca ${hoursText(extra)}, chưa duyệt tăng ca${r.ot_note ? " (nhân viên đã ghi lý do)" : ""}`,
+      );
   }
   for (const r of day.unscheduled) {
     if (r.check_in && !r.check_out)

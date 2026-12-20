@@ -297,6 +297,11 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
           </Button>
         </div>
       </div>
+      {r?.ot_note && (
+        <div className="mt-2 rounded-lg border bg-muted/40 p-2">
+          <b>Lý do làm ngoài giờ (nhân viên ghi):</b> {r.ot_note}
+        </div>
+      )}
       {r?.late && <LateMark r={r} />}
       {r && <History r={r} />}
       {extra === "ot" && r && <OtForm r={r} onDone={() => setExtra(null)} />}
@@ -532,7 +537,7 @@ function FixForm({
 /** Overtime: only time a manager approves counts beyond the shift hours (Owner spec). */
 function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
   const [minutes, setMinutes] = useState(String(r.ot_minutes || ""));
-  const [reason, setReason] = useState(r.ot_reason ?? "");
+  const [reason, setReason] = useState(r.ot_reason ?? r.ot_note ?? "");
   const action = useServerFn(approveOvertime);
   const m = useAct(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
@@ -558,7 +563,9 @@ function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
         />
       </div>
       <div>
-        <Label htmlFor={`otr-${r.id}`}>Lý do (bắt buộc)</Label>
+        <Label htmlFor={`otr-${r.id}`}>
+          Lý do (bắt buộc){r.ot_note && !r.ot_reason ? " · đã điền sẵn lý do nhân viên ghi" : ""}
+        </Label>
         <Input
           id={`otr-${r.id}`}
           maxLength={500}

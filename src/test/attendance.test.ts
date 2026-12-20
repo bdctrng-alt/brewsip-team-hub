@@ -294,3 +294,33 @@ describe("KPI bands text (SQL 46)", () => {
     expect(scoreTone({ coef: 0 })).toBe("bad");
   });
 });
+
+describe("staff overtime note (SQL 47)", () => {
+  const base = {
+    id: "r",
+    employee_id: "e",
+    date: "2026-12-20",
+    assignment_id: "a",
+    shift_name: "Ca Sáng",
+    start: "07:00",
+    end: "12:00",
+    in_source: "qr" as const,
+    out_source: "qr" as const,
+    late_minutes: 0,
+    late: false,
+    forgot_out: false,
+    corrections: [],
+    check_in: "2026-12-20T00:00:00Z",
+    check_out: "2026-12-20T05:12:00Z",
+    paid_minutes: 300,
+  };
+  it("asks for a reason past 10 minutes until the manager decides", async () => {
+    const { canWriteOtNote, outsideMinutes } = await import("@/lib/attendance");
+    expect(outsideMinutes(base)).toBe(12);
+    expect(canWriteOtNote(base)).toBe(true);
+    expect(canWriteOtNote({ ...base, check_out: "2026-12-20T05:10:00Z" })).toBe(false);
+    expect(canWriteOtNote({ ...base, check_out: null })).toBe(false);
+    expect(canWriteOtNote({ ...base, assignment_id: null })).toBe(false);
+    expect(canWriteOtNote({ ...base, ot_reason: "ok", ot_minutes: 12 })).toBe(false);
+  });
+});
