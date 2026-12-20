@@ -276,9 +276,11 @@ export function ScheduleGrid({
                             ? "new"
                             : s
                               ? shiftState(s)
-                              : day < today
-                                ? "absent"
-                                : "upcoming";
+                              : a.leave_reason
+                                ? "leave"
+                                : day < today
+                                  ? "absent"
+                                  : "upcoming";
                           const clash = ps.some((o) => o.t.id !== p.t.id && overlaps(o.t, p.t));
                           // Saved shifts use the database flag; a new pick is checked against the registered hours.
                           const extra = a ? a.extra : !coveredBy(p.t, free);
@@ -294,6 +296,14 @@ export function ScheduleGrid({
                                   ? `${hm(s.record.check_in)} – ${s.record.check_out ? hm(s.record.check_out) : "--:--"}`
                                   : `${p.t.start} – ${p.t.end}`}
                               </div>
+                              {st === "leave" && (
+                                <div className="text-[11px]">
+                                  {(s?.leave_reason ?? a?.leave_reason ?? "Nghỉ có phép").slice(
+                                    0,
+                                    40,
+                                  )}
+                                </div>
+                              )}
                               {(extra || clash) && (
                                 <div className="text-[11px]">
                                   {clash ? "trùng giờ" : extra ? "ngoài giờ ĐK" : ""}
@@ -443,7 +453,8 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
     d.assignments
       .filter((a) => a.employee_id === emp && a.date === day)
       .sort((a, b) => a.start.localeCompare(b.start));
-  const perDay = (day: string) => d.assignments.filter((a) => a.date === day).length;
+  const perDay = (day: string) =>
+    d.assignments.filter((a) => a.date === day && !a.leave_reason).length;
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2 text-xs">
@@ -452,6 +463,7 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
             {PART_LABEL[p]}
           </span>
         ))}
+        <span className={`rounded-md border px-2 py-0.5 ${STATE_CLASS.leave}`}>Nghỉ phép</span>
         <span className="px-1 py-0.5 text-muted-foreground">
           “xếp thêm” = ca ngoài giờ người đó đã đăng ký
         </span>
@@ -519,12 +531,23 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
                         {cell(e.id, day).map((a) => (
                           <div
                             key={a.id}
-                            className={`rounded-md border px-1.5 py-0.5 leading-tight ${PART_CLASS[dayPart(a.start)]}`}
+                            title={a.leave_reason ? `Nghỉ có phép · ${a.leave_reason}` : undefined}
+                            className={`rounded-md border px-1.5 py-0.5 leading-tight ${a.leave_reason ? STATE_CLASS.leave : PART_CLASS[dayPart(a.start)]}`}
                           >
-                            <div className="font-medium">{a.shift_name}</div>
+                            <div className={`font-medium ${a.leave_reason ? "line-through" : ""}`}>
+                              {a.shift_name}
+                            </div>
                             <div className="text-xs tabular-nums">
                               {a.start} – {a.end}
                             </div>
+                            {a.leave_reason && (
+                              <div className="text-[11px] font-semibold">
+                                Nghỉ phép
+                                <span className="block font-normal">
+                                  {a.leave_reason.slice(0, 40)}
+                                </span>
+                              </div>
+                            )}
                             {a.extra && (
                               <div className="text-[11px]">
                                 xếp thêm

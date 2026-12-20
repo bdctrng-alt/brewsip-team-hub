@@ -31,6 +31,57 @@ export const explanationInput = z.object({
   expected_updated_at: z.string(),
   text: z.string().trim().min(1).max(4000),
 });
+export const cancelInput = z.object({
+  id: z.uuid(),
+  expected_updated_at: z.string(),
+  reason: z.string().trim().min(1).max(1000),
+});
+/** SQL 42: staff may explain while pending, or this many days after approval. */
+export const EXPLAIN_DAYS = 3;
+/** Until when the violator may still send / change an explanation; null = no longer. */
+export function explainUntil(
+  v: Pick<Violation, "status" | "approved_at">,
+  days = EXPLAIN_DAYS,
+): Date | "open" | null {
+  if (v.status === "pending") return "open";
+  if (v.status !== "approved" || !v.approved_at) return null;
+  return new Date(Date.parse(v.approved_at) + days * 86400000);
+}
+/** "12:50 ngày 23/12" in Việt Nam time, whatever the device clock zone. */
+export function vnDateTime(d: Date | string) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(d));
+  const g = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${g("hour")}:${g("minute")} ngày ${g("day")}/${g("month")}`;
+}
+export function canExplain(v: Pick<Violation, "status" | "approved_at">, now = Date.now()) {
+  const u = explainUntil(v);
+  return u === "open" || (u !== null && u.getTime() > now);
+}
+export type ViolationNotice = {
+  explain_days: number;
+  mine: {
+    id: string;
+    name: string | null;
+    incident_date: string;
+    status: "pending" | "approved";
+    points: number | null;
+    until: string | null;
+  }[];
+  to_review: {
+    id: string;
+    name: string | null;
+    incident_date: string;
+    employee: string;
+    store_id: string;
+  }[];
+};
 export const reviewInput = z
   .object({
     employee_id: z.uuid(),
