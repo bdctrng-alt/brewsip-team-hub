@@ -187,8 +187,8 @@ function Sheet({ d }: { d: PayMonth }) {
               : "chưa có bảng thưởng"}
             {d.bonus_status !== "approved" &&
               " → chưa cộng thưởng (chỉ cộng khi bảng thưởng đã duyệt)"}
-            . Phụ cấp ăn {vnd(d.settings.meal_allowance)} / ca từ {d.settings.meal_min_hours} tiếng
-            có Vào ca. Tăng ca tính{" "}
+            . Phụ cấp ăn {vnd(d.settings.meal_allowance)} cho mỗi {d.settings.meal_min_hours} tiếng
+            làm liền (các ca nối liền nhau được cộng giờ, có Vào ca). Tăng ca tính{" "}
             {d.settings.ot_multiplier === 1 ? "như giờ thường" : `× ${d.settings.ot_multiplier}`}.
           </p>
           {sheet?.prepared_by_name && (
@@ -536,7 +536,7 @@ function SettingsForm({
           />
         </div>
         <div>
-          <Label htmlFor="pay-hours">Ca dài từ (giờ) thì có phụ cấp</Label>
+          <Label htmlFor="pay-hours">Mỗi bao nhiêu giờ làm liền thì có 1 bữa</Label>
           <Input id="pay-hours" value={hours} onChange={(e) => setHours(e.target.value)} />
         </div>
         <div>

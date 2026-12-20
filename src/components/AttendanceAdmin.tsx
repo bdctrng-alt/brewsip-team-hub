@@ -100,7 +100,8 @@ export function AttendanceTab({ store }: { store: string }) {
       <p className="text-sm text-muted-foreground">
         {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); bấm Có
         phép / Không phép, Không phép sẽ tự tạo vi phạm và trừ điểm. Giờ công chỉ tính trong giờ ca.
-        Sửa chấm công phải ghi lý do, mọi lần sửa đều được lưu lại.
+        Làm liền nhiều ca thì chỉ cần Vào ca đầu và Ra ca cuối, app tự nối ca (ghi "nối ca"). Sửa
+        chấm công phải ghi lý do, mọi lần sửa đều được lưu lại.
       </p>
       <PendingList store={store} today={today} current={date} onPick={setDate} />
       {q.isLoading && <p className="text-sm">Đang tải…</p>}
@@ -253,8 +254,9 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
             {r?.check_in && (
               <>
                 Vào {hm(r.check_in)}
-                {r.in_source === "manual" ? " (sửa tay)" : ""} · Ra {hm(r.check_out)}
-                {r.out_source === "manual" ? " (sửa tay)" : ""} ·{" "}
+                {r.in_source === "manual" ? " (sửa tay)" : r.auto_in ? " (nối ca)" : ""} · Ra{" "}
+                {hm(r.check_out)}
+                {r.out_source === "manual" ? " (sửa tay)" : r.auto_out ? " (nối ca)" : ""} ·{" "}
               </>
             )}
             <span className={warn ? "text-amber-700" : ""}>{statusOf(s)}</span>

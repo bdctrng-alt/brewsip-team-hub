@@ -40,7 +40,13 @@ function RecordLine({ r }: { r: AttendanceRecord }) {
         )}
       </div>
       <div>
-        Vào {hm(r.check_in)} · Ra {r.check_out ? hm(r.check_out) : r.forgot_out ? "quên bấm" : "—"}{" "}
+        Vào {hm(r.check_in)}
+        {r.auto_in ? " (nối ca)" : ""} · Ra{" "}
+        {r.check_out
+          ? hm(r.check_out) + (r.auto_out ? " (nối ca)" : "")
+          : r.forgot_out
+            ? "quên bấm"
+            : "—"}{" "}
         · Tính công {hoursText(r.paid_minutes)}
         {r.late && (
           <span className="text-amber-700">
