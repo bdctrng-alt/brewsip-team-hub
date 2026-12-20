@@ -15,6 +15,7 @@ import { getDashboard, getMyPay } from "@/lib/v1.functions";
 import { getMyShifts } from "@/lib/schedule.functions";
 import { addDays, dayLabel } from "@/lib/schedule";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
+import { MyKpiCard } from "@/components/MyKpiCard";
 import { formatVnd } from "@/lib/raise";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
@@ -157,6 +158,7 @@ function Dashboard() {
           </ul>
         </section>
       )}
+      <MyKpiCard />
       <ExtraShiftNotice shifts={(myShifts.data ?? []).filter((x) => x.extra && !x.seen)} />
       {myShifts.data && (
         <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Lịch làm của bạn">
