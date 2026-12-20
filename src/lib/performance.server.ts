@@ -13,6 +13,8 @@ import {
   type reportInput,
   type decisionInput,
   type explanationInput,
+  type cancelInput,
+  type ViolationNotice,
   type reviewInput,
   type metricFilter,
 } from "./performance";
@@ -191,8 +193,29 @@ export async function explain(input: z.infer<typeof explanationInput>) {
     _text: input.text,
     _expected_updated_at: input.expected_updated_at,
   });
-  fail(r.error, "Không lưu được giải trình: cần biên bản cá nhân đang chờ và phiên bản mới nhất.");
+  if (r.error)
+    throw new Error(
+      /[À-ỹ]/.test(r.error.message ?? "")
+        ? r.error.message
+        : "Không lưu được giải trình: biên bản đã đóng hoặc không phải phiên bản mới nhất, tải lại trang.",
+    );
   return { id: input.id };
+}
+export async function cancelViolation(input: z.infer<typeof cancelInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_violation_cancel", {
+    _record: input.id,
+    _reason: input.reason,
+    _expected_updated_at: input.expected_updated_at,
+  });
+  if (r.error) throw new Error(r.error.message || "Không hủy trừ điểm được.");
+  return { id: input.id };
+}
+export async function readViolationNotice(): Promise<ViolationNotice> {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_violation_notice");
+  if (r.error) return { explain_days: 3, mine: [], to_review: [] };
+  return r.data as unknown as ViolationNotice;
 }
 export async function readPerformance(input: z.infer<typeof metricFilter>) {
   const { supabase } = await caller();

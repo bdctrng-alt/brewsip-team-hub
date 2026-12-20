@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -7,6 +7,7 @@ import { listViolations } from "@/lib/performance.functions";
 import { canManageRule, type Rule } from "@/lib/performance";
 import { can } from "@/lib/access";
 import { PageHeader } from "@/components/AppShell";
+import { ViolationNotice } from "@/components/ViolationNotice";
 import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,8 @@ export const Route = createFileRoute("/_authenticated/vi-pham")({
     from: z.string().default("").catch(""),
     to: z.string().default("").catch(""),
     page: z.number().default(1).catch(1),
+    /** Opens one violation directly (links from the "biên bản mới" banner). */
+    id: z.string().default("").catch(""),
   }),
   head: () => ({
     meta: [
@@ -49,7 +52,13 @@ function Violations() {
   const navigate = Route.useNavigate();
   const [form, setForm] = useState<"rule" | "report" | null>(null);
   const [editing, setEditing] = useState<Rule>();
-  const [detail, setDetail] = useState("");
+  const [detail, setDetail] = useState(search.id);
+  useEffect(() => {
+    if (search.id) {
+      setDetail(search.id);
+      setForm(null);
+    }
+  }, [search.id]);
   const [history, setHistory] = useState("");
   const fetch = useServerFn(listViolations);
   const query = useQuery({
@@ -75,6 +84,7 @@ function Violations() {
   return (
     <>
       <PageHeader title="Vi phạm" desc="Ghi lỗi, nhân viên giải thích, quản lý duyệt" />
+      <ViolationNotice />
       <div className="mb-4 flex flex-wrap gap-2">
         <Button
           variant={search.tab !== "rules" ? "default" : "outline"}
@@ -275,6 +285,7 @@ function Violations() {
             <ViolationDetail
               key={detail}
               id={detail}
+              ownIds={ownIds}
               own={ownIds.includes(
                 query.data?.records.find((r) => r.id === detail)?.employee_id ?? "",
               )}
@@ -283,7 +294,10 @@ function Violations() {
                   (e) => e.id === query.data?.records.find((r) => r.id === detail)?.employee_id,
                 )?.full_name
               }
-              onClose={() => setDetail("")}
+              onClose={() => {
+                setDetail("");
+                if (search.id) navigate({ search: (p) => ({ ...p, id: "" }) });
+              }}
             />
           )}
         </div>
