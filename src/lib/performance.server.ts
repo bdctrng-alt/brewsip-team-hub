@@ -14,6 +14,7 @@ import {
   type decisionInput,
   type explanationInput,
   type cancelInput,
+  CANCEL_DEFAULT_REASON,
   type ViolationNotice,
   type reviewInput,
   type metricFilter,
@@ -205,7 +206,7 @@ export async function cancelViolation(input: z.infer<typeof cancelInput>) {
   const { supabase } = await caller();
   const r = await supabase.rpc("brewsip_violation_cancel", {
     _record: input.id,
-    _reason: input.reason,
+    _reason: input.reason.trim() || CANCEL_DEFAULT_REASON,
     _expected_updated_at: input.expected_updated_at,
   });
   if (r.error) throw new Error(r.error.message || "Không hủy trừ điểm được.");
