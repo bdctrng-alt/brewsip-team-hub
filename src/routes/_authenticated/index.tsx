@@ -15,6 +15,7 @@ import { getDashboard, getMyPay } from "@/lib/v1.functions";
 import { getMyShifts } from "@/lib/schedule.functions";
 import { addDays, dayLabel } from "@/lib/schedule";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
+import { ApprovalInbox } from "@/components/ApprovalInbox";
 import { formatVnd } from "@/lib/raise";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
@@ -141,6 +142,7 @@ function Dashboard() {
         title="Tổng quan"
         desc={storeName ? `Cửa hàng Brewsip ${storeName}` : "Toàn bộ chuỗi Brewsip Coffee"}
       />
+      <ApprovalInbox />
       {!!myPay.data?.length && (
         <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Lương của bạn">
           <h2 className="mb-2 font-semibold">Lương của bạn</h2>

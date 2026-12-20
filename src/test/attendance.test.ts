@@ -173,3 +173,20 @@ describe("xin nghỉ / đổi ca", () => {
     );
   });
 });
+describe("approval inbox rows (SQL 44)", () => {
+  it("orders by kind then store and drops unknown kinds", async () => {
+    const { inboxRows } = await import("@/lib/inbox");
+    const rows = inboxRows([
+      { kind: "training", store_id: "a", store_name: "Thái Phiên", count: 1 },
+      { kind: "violation", store_id: "b", store_name: "Thái Phiên", count: 2 },
+      { kind: "violation", store_id: "c", store_name: "Cát Linh", count: 1 },
+      { kind: "something_new" as never, store_id: "a", store_name: "X", count: 3 },
+      { kind: "payroll", store_id: "a", store_name: "Thái Phiên", count: 0 },
+    ]);
+    expect(rows.map((r) => `${r.kind}:${r.store_name}`)).toEqual([
+      "violation:Cát Linh",
+      "violation:Thái Phiên",
+      "training:Thái Phiên",
+    ]);
+  });
+});
