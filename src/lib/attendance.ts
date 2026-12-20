@@ -25,6 +25,9 @@ export type AttendanceRecord = {
   check_out: string | null;
   in_source: "qr" | "manual" | null;
   out_source: "qr" | "manual" | null;
+  /** Time filled in by "nối ca" (SQL 39): back-to-back shifts need no punch in between. */
+  auto_in?: boolean;
+  auto_out?: boolean;
   late_minutes: number;
   late: boolean;
   /** Manager's call on a late check-in (SQL 37): có phép / không phép (violation filed). */
