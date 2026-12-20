@@ -42,7 +42,14 @@ function RecordLine({ r }: { r: AttendanceRecord }) {
       <div>
         Vào {hm(r.check_in)} · Ra {r.check_out ? hm(r.check_out) : r.forgot_out ? "quên bấm" : "—"}{" "}
         · Tính công {hoursText(r.paid_minutes)}
-        {r.late && <span className="text-amber-700"> · muộn {r.late_minutes} phút</span>}
+        {r.late && (
+          <span className="text-amber-700">
+            {" "}
+            · muộn {r.late_minutes} phút
+            {r.late_status === "excused" ? " (có phép)" : ""}
+            {r.late_status === "unexcused" ? " (không phép, đã trừ điểm)" : ""}
+          </span>
+        )}
         {r.corrections.length > 0 && (
           <span className="text-muted-foreground"> · Quản lý đã sửa</span>
         )}

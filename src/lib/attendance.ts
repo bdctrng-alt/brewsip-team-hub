@@ -27,6 +27,11 @@ export type AttendanceRecord = {
   out_source: "qr" | "manual" | null;
   late_minutes: number;
   late: boolean;
+  /** Manager's call on a late check-in (SQL 37): có phép / không phép (violation filed). */
+  late_status?: "excused" | "unexcused" | null;
+  late_reason?: string | null;
+  late_by_name?: string | null;
+  late_violation_id?: string | null;
   paid_minutes: number;
   /** Overtime a manager approved (SQL 18); absent on SQL 17. */
   ot_minutes?: number;
@@ -159,6 +164,11 @@ export const otInput = z.object({
   record: z.uuid(),
   minutes: z.number().int().min(0, "Số phút không hợp lệ").max(720, "Tối đa 720 phút"),
   reason: z.string().trim().min(1, "Cần ghi lý do tăng ca").max(500),
+});
+export const lateInput = z.object({
+  record: z.uuid(),
+  status: z.enum(["excused", "unexcused", "clear"]),
+  reason: z.string().trim().max(500),
 });
 export const leaveInput = z.object({
   assignment: z.uuid(),

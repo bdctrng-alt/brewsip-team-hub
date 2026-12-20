@@ -7,6 +7,7 @@ import {
   getAttendanceDay,
   listKiosks,
   approveOvertime,
+  markLate,
   markShiftLeave,
   revokeKiosk,
   unbindKiosk,
@@ -96,8 +97,9 @@ export function AttendanceTab({ store }: { store: string }) {
         </Button>
       </div>
       <p className="text-sm text-muted-foreground">
-        {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút. Giờ công chỉ tính trong giờ ca. Sửa chấm
-        công phải ghi lý do, mọi lần sửa đều được lưu lại.
+        {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); bấm Có
+        phép / Không phép, Không phép sẽ tự tạo vi phạm và trừ điểm. Giờ công chỉ tính trong giờ ca.
+        Sửa chấm công phải ghi lý do, mọi lần sửa đều được lưu lại.
       </p>
       {q.isLoading && <p className="text-sm">Đang tải…</p>}
       {q.error && <p role="alert">{q.error.message}</p>}
@@ -207,6 +209,7 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
           </Button>
         </div>
       </div>
+      {r?.late && <LateMark r={r} />}
       {r && <History r={r} />}
       {extra === "ot" && r && <OtForm r={r} onDone={() => setExtra(null)} />}
       {extra === "leave" && <LeaveForm s={s} onDone={() => setExtra(null)} />}
@@ -221,6 +224,87 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
         />
       )}
     </li>
+  );
+}
+
+// A check-in more than 10 minutes late: the manager marks it có phép or không phép (SQL 37/38).
+// "Không phép" files an approved violation with the store's "Đi muộn …" rule for those minutes;
+// changing the mark cancels it.
+function LateMark({ r }: { r: AttendanceRecord }) {
+  const [reason, setReason] = useState("");
+  const action = useServerFn(markLate);
+  const m = useAct(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    ["v1-attendance-day", "v1-my-attendance"],
+    () => setReason(""),
+  );
+  const set = (status: "excused" | "unexcused" | "clear") =>
+    m.mutate({ record: r.id, status, reason });
+  const st = r.late_status ?? null;
+  return (
+    <div
+      className={`mt-2 rounded-lg border p-2 ${
+        st === "unexcused"
+          ? "border-red-300 bg-red-50"
+          : st === "excused"
+            ? "border-green-300 bg-green-50"
+            : "border-amber-300 bg-amber-50"
+      }`}
+    >
+      <p>
+        <b>Muộn {r.late_minutes} phút</b> ·{" "}
+        {st === "excused"
+          ? "Có phép (không trừ điểm)"
+          : st === "unexcused"
+            ? "Không phép · đã tạo vi phạm và trừ điểm"
+            : "Chưa xác nhận có phép hay không"}
+        {st && r.late_by_name ? ` · ${r.late_by_name}` : ""}
+        {st && r.late_reason ? ` · “${r.late_reason}”` : ""}
+      </p>
+      {r.late_status === undefined ? (
+        <p className="text-xs text-muted-foreground">Cần cập nhật cơ sở dữ liệu (SQL 37).</p>
+      ) : (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Input
+            className="h-8 max-w-xs"
+            placeholder="Ghi chú (không bắt buộc)"
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          {st !== "excused" && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={m.isPending}
+              onClick={() => set("excused")}
+            >
+              Có phép
+            </Button>
+          )}
+          {st !== "unexcused" && (
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={m.isPending}
+              onClick={() => set("unexcused")}
+            >
+              Không phép (trừ điểm)
+            </Button>
+          )}
+          {st && (
+            <Button size="sm" variant="ghost" disabled={m.isPending} onClick={() => set("clear")}>
+              Bỏ chọn
+            </Button>
+          )}
+        </div>
+      )}
+      {m.error && (
+        <p role="alert" className="mt-1 text-red-700">
+          {m.error}
+        </p>
+      )}
+    </div>
   );
 }
 
