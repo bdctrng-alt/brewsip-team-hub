@@ -15,6 +15,8 @@ import {
 import {
   hm,
   canDecideOt,
+  isDefaultOtReason,
+  outsideMinutes,
   hoursText,
   pendingOf,
   vnIso,
@@ -534,10 +536,16 @@ function FixForm({
   );
 }
 
-/** Overtime: only time a manager approves counts beyond the shift hours (Owner spec). */
+/** Overtime: only time a manager approves counts beyond the shift hours (Owner spec).
+ *  Owner 2026-12-20: "Sao duyệt vẫn phải ghi lí do": minutes come pre-filled, the note is optional,
+ *  so approving is one tap. */
 function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
-  const [minutes, setMinutes] = useState(String(r.ot_minutes || ""));
-  const [reason, setReason] = useState(r.ot_reason ?? r.ot_note ?? "");
+  const [minutes, setMinutes] = useState(
+    String(r.ot_reason ? r.ot_minutes || 0 : outsideMinutes(r) || ""),
+  );
+  const [reason, setReason] = useState(
+    r.ot_reason && !isDefaultOtReason(r.ot_reason) ? r.ot_reason : "",
+  );
   const action = useServerFn(approveOvertime);
   const m = useAct(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
@@ -545,6 +553,7 @@ function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
     onDone,
   );
   const n = Math.round(Number(minutes.replace(",", ".")) || 0);
+  const ok = !m.isPending && n >= 0 && n <= 720;
   return (
     <form
       className="mt-3 grid gap-2 rounded-lg border p-3 sm:grid-cols-2"
@@ -554,7 +563,7 @@ function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
       }}
     >
       <div>
-        <Label htmlFor={`ot-${r.id}`}>Số phút tăng ca được tính (0 = bỏ)</Label>
+        <Label htmlFor={`ot-${r.id}`}>Số phút tăng ca được tính</Label>
         <Input
           id={`ot-${r.id}`}
           inputMode="numeric"
@@ -563,20 +572,26 @@ function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
         />
       </div>
       <div>
-        <Label htmlFor={`otr-${r.id}`}>
-          Lý do (bắt buộc){r.ot_note && !r.ot_reason ? " · đã điền sẵn lý do nhân viên ghi" : ""}
-        </Label>
+        <Label htmlFor={`otr-${r.id}`}>Ghi chú của quản lý (không bắt buộc)</Label>
         <Input
           id={`otr-${r.id}`}
           maxLength={500}
-          placeholder="Ví dụ: ở lại dọn kho"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
       </div>
-      <div className="flex gap-2 sm:col-span-2">
-        <Button size="sm" disabled={m.isPending || !reason.trim() || n < 0 || n > 720}>
-          Lưu tăng ca
+      <div className="flex flex-wrap gap-2 sm:col-span-2">
+        <Button size="sm" disabled={!ok || n === 0}>
+          Duyệt {hoursText(n)}
+        </Button>
+        <Button
+          size="sm"
+          type="button"
+          variant="outline"
+          disabled={m.isPending}
+          onClick={() => m.mutate({ record: r.id, minutes: 0, reason })}
+        >
+          Không tính tăng ca
         </Button>
         <Button size="sm" type="button" variant="ghost" onClick={onDone}>
           Hủy

@@ -51,7 +51,7 @@ describe("SQL 18 inputs", () => {
   const id = "11111111-1111-4111-8111-111111111111";
   it("OT needs a reason and 0–720 minutes", () => {
     expect(otInput.safeParse({ record: id, minutes: 30, reason: "dọn kho" }).success).toBe(true);
-    expect(otInput.safeParse({ record: id, minutes: 30, reason: "  " }).success).toBe(false);
+    expect(otInput.safeParse({ record: id, minutes: 30, reason: "  " }).success).toBe(true);
     expect(otInput.safeParse({ record: id, minutes: 721, reason: "x" }).success).toBe(false);
     expect(otInput.safeParse({ record: id, minutes: -1, reason: "x" }).success).toBe(false);
   });
@@ -322,5 +322,16 @@ describe("staff overtime note (SQL 47)", () => {
     expect(canWriteOtNote({ ...base, check_out: null })).toBe(false);
     expect(canWriteOtNote({ ...base, assignment_id: null })).toBe(false);
     expect(canWriteOtNote({ ...base, ot_reason: "ok", ot_minutes: 12 })).toBe(false);
+  });
+});
+
+describe("overtime reason optional (Owner 2026-12-20)", () => {
+  it("fills a standard text when the manager writes none", async () => {
+    const { otReasonText, isDefaultOtReason } = await import("@/lib/attendance");
+    expect(otReasonText(30, " ")).toBe("Quản lý duyệt tăng ca");
+    expect(otReasonText(0, "")).toBe("Quản lý không tính tăng ca");
+    expect(otReasonText(30, "dọn kho")).toBe("dọn kho");
+    expect(isDefaultOtReason("Quản lý duyệt tăng ca")).toBe(true);
+    expect(isDefaultOtReason("dọn kho")).toBe(false);
   });
 });
