@@ -78,7 +78,7 @@ function CheckIn() {
   });
   const mine = useQuery({
     queryKey: ["v1-my-attendance", access?.userId, today, done?.r.id],
-    queryFn: () => mineFn({ data: { from: addDays(today, -13), to: today } }),
+    queryFn: () => mineFn({ data: { from: addDays(today, -59), to: today } }),
     enabled: !!access,
     retry: false,
   });
@@ -194,7 +194,7 @@ function CheckIn() {
           )}
         </section>
       )}
-      <h2 className="mb-2 font-semibold">Chấm công 14 ngày gần đây</h2>
+      <h2 className="mb-2 font-semibold">Chấm công 60 ngày gần đây</h2>
       {mine.error && <p role="alert">{mine.error.message}</p>}
       {mine.data?.length === 0 && <p className="text-sm text-muted-foreground">Chưa có.</p>}
       <ul className="space-y-2">
