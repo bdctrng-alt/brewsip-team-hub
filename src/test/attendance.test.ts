@@ -173,6 +173,112 @@ describe("xin nghỉ / đổi ca", () => {
     );
   });
 });
+
+import { canExplain, explainUntil } from "@/lib/performance";
+describe("violation explanation window (SQL 42)", () => {
+  const approved = "2026-12-20T05:00:00Z";
+  it("pending is always open", () => {
+    expect(explainUntil({ status: "pending", approved_at: null })).toBe("open");
+    expect(canExplain({ status: "pending", approved_at: null })).toBe(true);
+  });
+  it("approved: 3 days after approval", () => {
+    const at = Date.parse(approved);
+    expect(canExplain({ status: "approved", approved_at: approved }, at + 2 * 86400000)).toBe(true);
+    expect(canExplain({ status: "approved", approved_at: approved }, at + 3 * 86400000 + 1)).toBe(
+      false,
+    );
+  });
+  it("rejected is closed", () => {
+    expect(canExplain({ status: "rejected", approved_at: null })).toBe(false);
+  });
+});
+describe("vnDateTime", () => {
+  it("shows Việt Nam time", async () => {
+    const { vnDateTime } = await import("@/lib/performance");
+    expect(vnDateTime("2026-12-23T05:50:00Z")).toBe("12:50 ngày 23/12");
+  });
+});
+describe("approval inbox rows (SQL 44)", () => {
+  it("orders by kind then store and drops unknown kinds", async () => {
+    const { inboxRows } = await import("@/lib/inbox");
+    const rows = inboxRows([
+      { kind: "training", store_id: "a", store_name: "Thái Phiên", count: 1 },
+      { kind: "violation", store_id: "b", store_name: "Thái Phiên", count: 2 },
+      { kind: "violation", store_id: "c", store_name: "Cát Linh", count: 1 },
+      { kind: "something_new" as never, store_id: "a", store_name: "X", count: 3 },
+      { kind: "payroll", store_id: "a", store_name: "Thái Phiên", count: 0 },
+    ]);
+    expect(rows.map((r) => `${r.kind}:${r.store_name}`)).toEqual([
+      "violation:Cát Linh",
+      "violation:Thái Phiên",
+      "training:Thái Phiên",
+    ]);
+  });
+});
+describe("Duyệt tăng ca button", () => {
+  it("only after Ra ca with >10 min outside the shift", async () => {
+    const { canDecideOt } = await import("@/lib/attendance");
+    const base = {
+      id: "r",
+      employee_id: "e",
+      date: "2026-12-20",
+      assignment_id: "a",
+      shift_name: "Ca Chiều",
+      start: "12:00",
+      end: "17:00",
+      in_source: "qr" as const,
+      out_source: "qr" as const,
+      late_minutes: 0,
+      late: false,
+      forgot_out: false,
+      corrections: [],
+    };
+    // still working
+    expect(
+      canDecideOt({ ...base, check_in: "2026-12-20T05:22:00Z", check_out: null, paid_minutes: 0 }),
+    ).toBe(false);
+    // 07:00–12:12, paid 299 min → 13 min extra
+    expect(
+      canDecideOt({
+        ...base,
+        check_in: "2026-12-20T00:00:00Z",
+        check_out: "2026-12-20T05:12:00Z",
+        paid_minutes: 299,
+      }),
+    ).toBe(true);
+    // 5 min extra only
+    expect(
+      canDecideOt({
+        ...base,
+        check_in: "2026-12-20T00:00:00Z",
+        check_out: "2026-12-20T05:05:00Z",
+        paid_minutes: 300,
+      }),
+    ).toBe(false);
+    // ≤10 min auto-approved by the database (ot_auto): no button
+    expect(
+      canDecideOt({
+        ...base,
+        check_in: "2026-12-20T00:00:00Z",
+        check_out: "2026-12-20T05:07:00Z",
+        paid_minutes: 300,
+        ot_minutes: 7,
+        ot_auto: true,
+      }),
+    ).toBe(false);
+    // already approved: keep the button to change it
+    expect(
+      canDecideOt({
+        ...base,
+        check_in: "2026-12-20T00:00:00Z",
+        check_out: "2026-12-20T05:05:00Z",
+        paid_minutes: 300,
+        ot_minutes: 30,
+        ot_reason: "x",
+      }),
+    ).toBe(true);
+  });
+});
 describe("KPI bands text (SQL 46)", () => {
   it("lists bands high to low and the zero band", async () => {
     const { bandsText, scoreTone } = await import("@/lib/mykpi");

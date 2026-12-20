@@ -8,8 +8,17 @@ import {
   explainViolation,
   getViolation,
   getRuleHistory,
+  cancelViolationFn,
 } from "@/lib/performance.functions";
-import { canManageRule, type Rule } from "@/lib/performance";
+import {
+  canManageRule,
+  canExplain,
+  explainUntil,
+  EXPLAIN_DAYS,
+  type Rule,
+  type Violation,
+  vnDateTime,
+} from "@/lib/performance";
 import { can } from "@/lib/access";
 import { useAuth } from "./AuthProvider";
 import { useQuery } from "@tanstack/react-query";
@@ -227,21 +236,30 @@ export function formatDay(d: string) {
   const [y, m, day] = d.split("-");
   return y && m && day ? `${day}/${m}/${y}` : d;
 }
-function eventLabel(type: string, to: string) {
+function eventLabel(type: string, to: string, reason?: string | null) {
   if (type === "reported") return "Lập biên bản";
   if (type === "explanation") return "Nhân viên gửi giải thích";
+  if (type === "status" && to === "rejected" && reason?.startsWith("Hủy trừ điểm"))
+    return "Đã hủy trừ điểm";
   if (to === "approved") return "Đã duyệt";
   if (to === "rejected") return "Đã từ chối";
   return statusLabels[to as keyof typeof statusLabels] ?? to;
 }
+function untilText(r: Pick<Violation, "status" | "approved_at">) {
+  const u = explainUntil(r);
+  return u instanceof Date ? vnDateTime(u) : "";
+}
 export function ViolationDetail({
   id,
-  own,
+  own: ownProp,
+  ownIds = [],
   name,
   onClose,
 }: {
   id: string;
   own: boolean;
+  /** The viewer's own employee ids, for a record opened from a link (not in the list page). */
+  ownIds?: string[];
   /** Violator name already shown in the list, used if the profile itself is not visible. */
   name?: string | undefined;
   onClose: () => void;
@@ -263,11 +281,26 @@ export function ViolationDetail({
     (data: { id: string; text: string; expected_updated_at: string }) => explanation({ data }),
     () => setText(""),
   );
+  const [note, setNote] = useState("");
+  const cancel = useServerFn(cancelViolationFn);
+  const c = usePerformanceWrite(
+    (data: { id: string; reason: string; expected_updated_at: string }) => cancel({ data }),
+    () => setNote(""),
+  );
   const r = query.data?.record;
   const v = query.data?.violator;
+  const own = ownProp || (!!r && ownIds.includes(r.employee_id));
   // Nobody but the Owner approves a report they wrote themselves.
   const approver =
     !!r &&
+    can(access, "violations.approve", r.store_id) &&
+    (r.reported_by !== access?.userId || !!access?.owner);
+  // SQL 42: an approved record the violator has explained can be cancelled ("Hủy trừ điểm").
+  const canCancel =
+    !!r &&
+    r.status === "approved" &&
+    !!r.employee_explanation &&
+    !own &&
     can(access, "violations.approve", r.store_id) &&
     (r.reported_by !== access?.userId || !!access?.owner);
   return (
@@ -314,62 +347,102 @@ export function ViolationDetail({
             </dl>
           </div>
           <p className="whitespace-pre-wrap text-sm">{r.description}</p>
-          <p className="text-sm">
-            Lời giải thích của nhân viên: {r.employee_explanation ?? "Chưa có"}
-          </p>
-          {r.status === "pending" && (own || approver) && (
-            <div className="space-y-2">
-              <Label htmlFor="detail-text">
-                {own ? "Bạn giải thích lý do" : "Ghi chú khi duyệt hoặc từ chối"}
+          <div className="rounded-lg border p-3 text-sm" aria-label="Giải trình của nhân viên">
+            <p className="font-medium">Giải trình của nhân viên</p>
+            <p className="whitespace-pre-wrap">{r.employee_explanation ?? "Chưa có"}</p>
+          </div>
+          {own && canExplain(r) && (
+            <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:bg-amber-950/30">
+              <Label htmlFor="explain-text">
+                {r.employee_explanation ? "Sửa lời giải thích của bạn" : "Bạn giải thích lý do"}
               </Label>
+              <p className="text-xs text-muted-foreground">
+                {r.status === "pending"
+                  ? "Quản lý sẽ đọc lời giải thích trước khi duyệt."
+                  : `Biên bản đã duyệt và đã trừ điểm. Bạn còn giải trình được đến ${untilText(r)}. Nếu lý do hợp lý, quản lý có thể hủy trừ điểm.`}
+              </p>
               <Textarea
-                id="detail-text"
+                id="explain-text"
                 value={text}
                 maxLength={4000}
                 onChange={(e) => setText(e.target.value)}
               />
-              {own && (
-                <Button
-                  disabled={x.isPending || !text.trim()}
-                  onClick={() => x.mutate({ id, text, expected_updated_at: r.updated_at })}
-                >
-                  Gửi lời giải thích
-                </Button>
-              )}
-              {approver && (
-                <div className="flex gap-2">
-                  <Button
-                    disabled={d.isPending || !text.trim()}
-                    onClick={() =>
-                      d.mutate({
-                        id,
-                        status: "approved",
-                        reason: text,
-                        expected_updated_at: r.updated_at,
-                      })
-                    }
-                  >
-                    Duyệt
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={d.isPending || !text.trim()}
-                    onClick={() =>
-                      d.mutate({
-                        id,
-                        status: "rejected",
-                        reason: text,
-                        expected_updated_at: r.updated_at,
-                      })
-                    }
-                  >
-                    Từ chối
-                  </Button>
-                </div>
-              )}
+              <Button
+                disabled={x.isPending || !text.trim()}
+                onClick={() => x.mutate({ id, text, expected_updated_at: r.updated_at })}
+              >
+                Gửi lời giải thích
+              </Button>
             </div>
           )}
-          {(d.error || x.error) && <p role="alert">{d.error || x.error}</p>}
+          {own && r.status === "approved" && !canExplain(r) && (
+            <p className="text-xs text-muted-foreground">
+              Đã quá {EXPLAIN_DAYS} ngày kể từ khi duyệt nên không gửi giải trình được nữa.
+            </p>
+          )}
+          {r.status === "pending" && approver && (
+            <div className="space-y-2">
+              <Label htmlFor="detail-text">Ghi chú khi duyệt hoặc từ chối</Label>
+              <Textarea
+                id="detail-text"
+                value={note}
+                maxLength={4000}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <div className="flex gap-2">
+                <Button
+                  disabled={d.isPending || !note.trim()}
+                  onClick={() =>
+                    d.mutate({
+                      id,
+                      status: "approved",
+                      reason: note,
+                      expected_updated_at: r.updated_at,
+                    })
+                  }
+                >
+                  Duyệt
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={d.isPending || !note.trim()}
+                  onClick={() =>
+                    d.mutate({
+                      id,
+                      status: "rejected",
+                      reason: note,
+                      expected_updated_at: r.updated_at,
+                    })
+                  }
+                >
+                  Từ chối
+                </Button>
+              </div>
+            </div>
+          )}
+          {canCancel && (
+            <div className="space-y-2 rounded-lg border p-3">
+              <Label htmlFor="cancel-text">Hủy trừ điểm</Label>
+              <p className="text-xs text-muted-foreground">
+                Nếu lời giải trình hợp lý, ghi lý do rồi bấm Hủy trừ điểm. Biên bản chuyển sang
+                &quot;Đã từ chối&quot; và không còn trừ điểm.
+              </p>
+              <Textarea
+                id="cancel-text"
+                value={note}
+                maxLength={1000}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <Button
+                variant="outline"
+                disabled={c.isPending || !note.trim()}
+                onClick={() => c.mutate({ id, reason: note, expected_updated_at: r.updated_at })}
+              >
+                Hủy trừ điểm
+              </Button>
+            </div>
+          )}
+          {(d.error || x.error || c.error) && <p role="alert">{d.error || x.error || c.error}</p>}
           {r.status === "pending" &&
             (own ||
               r.reported_by === access?.userId ||
@@ -383,16 +456,21 @@ export function ViolationDetail({
           <ol className="space-y-2 text-sm">
             {query.data?.events.map((e) => (
               <li key={e.id} className="border-l-2 pl-3">
-                <p>{eventLabel(e.event_type, e.to_status)}</p>
+                <p>{eventLabel(e.event_type, e.to_status, e.reason)}</p>
                 <p className="text-xs text-muted-foreground">
                   <PersonName id={e.actor_id} /> · {new Date(e.created_at).toLocaleString("vi-VN")}
                 </p>
-                {(e.reason || e.explanation) && <p>{e.reason || e.explanation}</p>}
+                {(e.event_type === "explanation" ? e.explanation : e.reason || e.explanation) && (
+                  <p className="whitespace-pre-wrap">
+                    {e.event_type === "explanation" ? e.explanation : e.reason || e.explanation}
+                  </p>
+                )}
               </li>
             ))}
           </ol>
           <p className="text-xs text-muted-foreground">
-            Biên bản đã duyệt hoặc từ chối thì không sửa, không xóa được.
+            Biên bản không sửa, không xóa được. Nhân viên giải trình được trong {EXPLAIN_DAYS} ngày
+            sau khi duyệt; quản lý có thể hủy trừ điểm nếu lý do hợp lý.
           </p>
         </>
       )}

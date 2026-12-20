@@ -27,6 +27,8 @@ export type Assignment = Registration & {
   /** Outside the hours the person registered (SQL 16b): they are told and confirm "Đã xem". */
   extra: boolean;
   seen: boolean;
+  /** SQL 43: set when the person is on approved leave ("Xin nghỉ" or manager "Nghỉ có phép"). */
+  leave_reason?: string | null;
 };
 export type ScheduleWeek = {
   week_start: string;
@@ -54,6 +56,8 @@ export type MyShift = {
   shift_name: string;
   start: string;
   end: string;
+  /** SQL 43: approved leave for this shift. */
+  leave_reason?: string | null;
 };
 
 const isoDate = z.iso.date();
