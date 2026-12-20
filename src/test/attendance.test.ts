@@ -173,3 +173,28 @@ describe("xin nghỉ / đổi ca", () => {
     );
   });
 });
+
+import { canExplain, explainUntil } from "@/lib/performance";
+describe("violation explanation window (SQL 42)", () => {
+  const approved = "2026-12-20T05:00:00Z";
+  it("pending is always open", () => {
+    expect(explainUntil({ status: "pending", approved_at: null })).toBe("open");
+    expect(canExplain({ status: "pending", approved_at: null })).toBe(true);
+  });
+  it("approved: 3 days after approval", () => {
+    const at = Date.parse(approved);
+    expect(canExplain({ status: "approved", approved_at: approved }, at + 2 * 86400000)).toBe(true);
+    expect(canExplain({ status: "approved", approved_at: approved }, at + 3 * 86400000 + 1)).toBe(
+      false,
+    );
+  });
+  it("rejected is closed", () => {
+    expect(canExplain({ status: "rejected", approved_at: null })).toBe(false);
+  });
+});
+describe("vnDateTime", () => {
+  it("shows Việt Nam time", async () => {
+    const { vnDateTime } = await import("@/lib/performance");
+    expect(vnDateTime("2026-12-23T05:50:00Z")).toBe("12:50 ngày 23/12");
+  });
+});
