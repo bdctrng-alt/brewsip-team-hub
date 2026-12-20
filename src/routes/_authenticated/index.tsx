@@ -175,6 +175,7 @@ function Dashboard() {
                   <b>{x.date === todayDate ? "Hôm nay" : dayLabel(x.date)}</b>: {x.shift_name}{" "}
                   {x.start}–{x.end}
                   {x.extra && <span className="text-amber-700"> · ca xếp thêm</span>}
+                  {x.leave_reason && <span className="text-violet-700"> · nghỉ phép</span>}
                   {stores.length > 1 ? ` · ${x.store_name}` : ""}
                 </li>
               ))}
