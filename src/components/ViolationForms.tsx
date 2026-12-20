@@ -424,18 +424,19 @@ export function ViolationDetail({
             <div className="space-y-2 rounded-lg border p-3">
               <Label htmlFor="cancel-text">Hủy trừ điểm</Label>
               <p className="text-xs text-muted-foreground">
-                Nếu lời giải trình hợp lý, ghi lý do rồi bấm Hủy trừ điểm. Biên bản chuyển sang
-                &quot;Đã từ chối&quot; và không còn trừ điểm.
+                Nếu lời giải trình hợp lý, bấm Hủy trừ điểm. Biên bản chuyển sang &quot;Đã từ
+                chối&quot; và không còn trừ điểm. Ghi chú thêm không bắt buộc.
               </p>
               <Textarea
                 id="cancel-text"
+                placeholder="Ghi chú (không bắt buộc)"
                 value={note}
                 maxLength={1000}
                 onChange={(e) => setNote(e.target.value)}
               />
               <Button
                 variant="outline"
-                disabled={c.isPending || !note.trim()}
+                disabled={c.isPending}
                 onClick={() => c.mutate({ id, reason: note, expected_updated_at: r.updated_at })}
               >
                 Hủy trừ điểm

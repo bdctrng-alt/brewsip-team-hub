@@ -347,3 +347,12 @@ describe("login keeps the scanned QR page (SQL 48)", () => {
     expect(safeNext(undefined)).toBeUndefined();
   });
 });
+
+describe("Hủy trừ điểm without a note (Owner 2026-12-20)", () => {
+  it("accepts an empty note", async () => {
+    const { cancelInput, CANCEL_DEFAULT_REASON } = await import("@/lib/performance");
+    const base = { id: "11111111-1111-4111-8111-111111111111", expected_updated_at: "x" };
+    expect(cancelInput.safeParse({ ...base, reason: "" }).success).toBe(true);
+    expect(CANCEL_DEFAULT_REASON.length).toBeGreaterThan(0);
+  });
+});
