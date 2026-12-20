@@ -229,3 +229,12 @@ Order: … → 30 → `32-salary-effective-date.draft.sql` (migration `v1_32_sal
 
 ## Staff see their own pay for every store (33) — applied on Staging and Production 2026-12-20 (migration v1_33_my_pay_all_stores; new function only, nothing replaced, so no backup schema)
 `33-my-pay-all-stores.draft.sql` (inverse `33-my-pay-all-stores.rollback.draft.sql`), Owner report 2026-12-20: staff's Bảng lương showed neither base salary nor pay at the extra store. New read-only `brewsip_my_pay_month(month)`: signed-in person only, one row per store they work at (home + active links) from `private.v1_payroll_compute` (position, base salary, hourly rate, QR hours, OT, meals, approved bonus, advances, estimate, sheet status); rows with no pay and no hours left out. App: "Lương tháng … của bạn" box on Bảng lương, shown whatever store is picked. Staging dry run: QA manager TP (linked to CL 500.000đ) sees the Cát Linh row.
+
+## "Lương của bạn": earned-today field (34) — applied on Staging only 2026-12-20, superseded by 35
+`34-my-pay-earned-today.draft.sql` (inverse = 33). Adds `earned` (current month, = Ứng lương figure) to `brewsip_my_pay_month`. Production goes straight from 33 to 35.
+
+## "Lương của bạn" shows pay earned up to today (35) — applied on Staging 2026-12-20
+`35-my-pay-to-today.draft.sql` (inverse `35-my-pay-to-today.rollback.draft.sql` = 34), Owner 2026-12-20: show only the money earned up to today, growing each day worked. `brewsip_my_pay_month` per store: base × days passed / days in month + QR hours to today × rate + approved OT (same formula and rounding as `v1_advance_quote`), plus approved advances. Past month = all days; future month = nothing. No meal/bonus. Staging: QA staff TP = 4.943.097đ, equal to the Ứng lương figure.
+
+## Quản lý sees only own pay in Bảng lương (36) — applied on Staging 2026-12-20
+`36-payroll-managers-own-only.draft.sql` (inverse `36-payroll-managers-own-only.rollback.draft.sql`), Owner decision 2026-12-20 "Ẩn, chỉ thấy lương mình". `private.v1_pay_admin` drops role manager: store payroll sheet + advance list only for Owner, Partner, Operating Partner with "Xem lương". Staging: QA manager sees only own box; QA partner still prepares (6 lines).

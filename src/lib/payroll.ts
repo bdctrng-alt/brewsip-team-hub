@@ -49,24 +49,24 @@ export type PayMonth = {
   lines: PayLine[];
 };
 
-/** One store of the signed-in person's own pay this month (SQL 33, brewsip_my_pay_month). */
+/** One store of the signed-in person's pay earned up to today (SQL 35, brewsip_my_pay_month). */
 export type MyStorePay = {
   store_id: string;
   store_name: string;
   home: boolean;
   position: string | null;
-  hourly_rate: number;
   base_salary: number;
+  hourly_rate: number;
+  up_to: string;
+  days: number;
+  days_in_month: number;
+  base_earned: number;
   hours: number;
+  hour_pay: number;
   ot_hours: number;
-  base_pay: number;
   ot_pay: number;
-  meal_count: number;
-  meal_pay: number;
-  bonus: number;
+  earned: number;
   advance: number;
-  total: number;
-  sheet_status: PaySheet["status"] | null;
 };
 
 export const PAY_STATUS: Record<PaySheet["status"], string> = {
