@@ -192,3 +192,41 @@ export function kioskDeviceKey(storage: Pick<Storage, "getItem" | "setItem">, ra
   storage.setItem(KIOSK_DEVICE_KEY, key);
   return key;
 }
+
+export type PendingItem = { date: string; name: string; what: string };
+
+/** Minutes worked outside the shift times that a manager has not decided on yet (0 = nothing). */
+function unapprovedExtra(r: AttendanceRecord) {
+  if (!r.check_in || !r.check_out || !r.assignment_id || r.ot_reason) return 0;
+  const raw = Math.round((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
+  const extra = raw - r.paid_minutes - (r.ot_minutes ?? 0);
+  return extra > 10 ? extra : 0;
+}
+
+/** What still needs a manager on one day: unmarked lates, extra time not decided, missing Ra ca,
+ *  absences with no "Nghỉ có phép", off-schedule punches with no Ra ca. */
+export function pendingOf(day: AttendanceDay): PendingItem[] {
+  const out: PendingItem[] = [];
+  for (const s of day.shifts) {
+    const r = s.record;
+    const add = (what: string) => out.push({ date: day.date, name: s.name, what });
+    if (!r?.check_in) {
+      if (s.ended && !s.leave_reason) add(`${s.shift_name}: vắng, chưa ghi nghỉ có phép`);
+      continue;
+    }
+    if (r.late && !r.late_status)
+      add(`${s.shift_name}: muộn ${r.late_minutes} phút, chưa chọn có phép / không phép`);
+    if (r.forgot_out) add(`${s.shift_name}: quên Ra ca, cần sửa giờ ra`);
+    const extra = unapprovedExtra(r);
+    if (extra) add(`${s.shift_name}: làm ngoài giờ ca ${hoursText(extra)}, chưa duyệt tăng ca`);
+  }
+  for (const r of day.unscheduled) {
+    if (r.check_in && !r.check_out)
+      out.push({
+        date: day.date,
+        name: r.name ?? "",
+        what: "Ngoài lịch: chưa Ra ca, cần sửa giờ ra",
+      });
+  }
+  return out;
+}
