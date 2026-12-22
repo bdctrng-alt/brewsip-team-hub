@@ -1,6 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import { Coffee, Bell, Store } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown, Coffee, Ellipsis, Store } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -23,7 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { NAV_ITEMS, canOpenPage } from "@/lib/nav";
+import { NAV_ITEMS, canOpenPage, navFor } from "@/lib/nav";
 import { StoreProvider, useStore } from "./StoreContext";
 import { useAuth } from "./AuthProvider";
 import { AccountMenu } from "./AccountMenu";
@@ -33,6 +33,23 @@ function AppSidebar() {
   const collapsed = state === "collapsed";
   const path = useRouterState({ select: (r) => r.location.pathname });
   const { access } = useAuth();
+  const { main, more } = navFor(access);
+  // "Thêm" opens by itself on a page inside it; a tap on it counts until the next page.
+  const [moreOpen, setMoreOpen] = useState<{ path: string; open: boolean } | null>(null);
+  const showMore = moreOpen?.path === path ? moreOpen.open : more.some((i) => i.url === path);
+  const link = (item: (typeof NAV_ITEMS)[number]) => (
+    <SidebarMenuItem
+      key={item.url}
+      className={!collapsed && more.includes(item) ? "pl-4" : undefined}
+    >
+      <SidebarMenuButton asChild isActive={path === item.url} tooltip={item.title}>
+        <Link to={item.url} onClick={() => setOpenMobile(false)}>
+          <item.icon />
+          <span>{item.title}</span>
+        </Link>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
@@ -52,16 +69,22 @@ function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {NAV_ITEMS.filter((item) => canOpenPage(access, item.url)).map((item) => (
-                <SidebarMenuItem key={item.url}>
-                  <SidebarMenuButton asChild isActive={path === item.url} tooltip={item.title}>
-                    <Link to={item.url} onClick={() => setOpenMobile(false)}>
-                      <item.icon />
-                      <span>{item.title}</span>
-                    </Link>
+              {main.map(link)}
+              {more.length > 0 && !collapsed && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    aria-expanded={showMore}
+                    onClick={() => setMoreOpen({ path, open: !showMore })}
+                  >
+                    <Ellipsis />
+                    <span>Thêm</span>
+                    <ChevronDown
+                      className={`ml-auto transition-transform ${showMore ? "rotate-180" : ""}`}
+                    />
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-              ))}
+              )}
+              {(showMore || collapsed) && more.map(link)}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

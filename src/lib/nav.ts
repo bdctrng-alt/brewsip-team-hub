@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 import type { Access } from "./access";
-import { can } from "./access";
+import { can, isFrontline } from "./access";
 
 export type NavItem = { title: string; url: string; icon: LucideIcon; desc: string };
 
@@ -73,6 +73,17 @@ export const NAV_ITEMS = [
   },
   { title: "Cài đặt", url: "/cai-dat", icon: Settings, desc: "Cửa hàng, vai trò và phân quyền" },
 ] as const satisfies readonly NavItem[];
+
+/** Pages Nhân viên / Trưởng ca use every day; the rest of their menu sits under "Thêm". */
+const DAILY = ["/", "/lich-lam", "/cham-cong", "/checklist-ca", "/bang-luong"];
+export function navFor(access: Access | null) {
+  const items = NAV_ITEMS.filter((i) => canOpenPage(access, i.url));
+  if (!isFrontline(access)) return { main: items, more: [] };
+  return {
+    main: items.filter((i) => DAILY.includes(i.url)),
+    more: items.filter((i) => !DAILY.includes(i.url)),
+  };
+}
 
 export const ROLES = [
   { key: "owner", label: "Chủ thương hiệu", desc: "Quản trị và phê duyệt toàn hệ thống" },
