@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { v1Caller } from "./v1.server";
+import { staffScores } from "./mykpi";
 import type {
   BonusSettings,
   probationInput,
@@ -35,6 +36,10 @@ export async function readMonth(input: { month: string; store?: string | undefin
   });
   fail(r.error, "Không tải được bảng thưởng.");
   return (r.data ?? []) as StoreBonus[];
+}
+/** Points only, for the Nhân sự list. */
+export async function readScores(input: { month: string; store?: string | undefined }) {
+  return staffScores(await readMonth(input));
 }
 export async function saveTimesheet(input: z.infer<typeof timesheetInput>) {
   const { supabase } = await caller();

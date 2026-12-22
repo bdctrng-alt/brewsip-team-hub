@@ -9,7 +9,9 @@ import {
   decideRaise,
   listRaiseCandidates,
   listRaiseProposals,
+  listRaiseSuggestions,
   proposeRaise,
+  proposeRaiseAdd,
   resubmitRaise,
 } from "@/lib/raise.functions";
 import {
@@ -23,6 +25,8 @@ import {
   type RaiseFacts,
   type RaiseProposal,
 } from "@/lib/raise";
+import { suggestedPay, suggestedReason, type Suggestion } from "@/lib/raise-suggest";
+import { RaiseSettingsCard, SuggestionBox } from "@/components/RaiseSuggestion";
 import { PageHeader } from "@/components/AppShell";
 import { PersonName } from "@/components/PersonName";
 import { useStore } from "@/components/StoreContext";
@@ -127,11 +131,21 @@ function Pay({ base, hourly }: { base: number | null; hourly: number | null }) {
   );
 }
 
-function ProposeForm({ c, onDone }: { c: RaiseCandidate; onDone: () => void }) {
+function ProposeForm({
+  c,
+  s,
+  onDone,
+}: {
+  c: RaiseCandidate;
+  s: Suggestion | undefined;
+  onDone: () => void;
+}) {
   const action = useServerFn(proposeRaise);
-  const [hourly, setHourly] = useState("");
-  const [base, setBase] = useState("");
-  const [reason, setReason] = useState("");
+  // Pre-filled from the suggestion; everything stays editable.
+  const start = s ? suggestedPay(s, c.hourly_rate, c.base_salary) : { hourly: null, base: null };
+  const [hourly, setHourly] = useState(start.hourly === null ? "" : dots(String(start.hourly)));
+  const [base, setBase] = useState(start.base === null ? "" : dots(String(start.base)));
+  const [reason, setReason] = useState(s ? suggestedReason(s) : "");
   const m = useRaiseWrite((data: Parameters<typeof action>[0]["data"]) => action({ data }), onDone);
   const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/\D/g, "")));
   return (
@@ -147,11 +161,9 @@ function ProposeForm({ c, onDone }: { c: RaiseCandidate; onDone: () => void }) {
         });
       }}
     >
-      {c.pay_visible && (
-        <p className="text-sm">
-          Lương hiện tại: <Pay base={c.base_salary} hourly={c.hourly_rate} />
-        </p>
-      )}
+      <p className="text-sm">
+        Lương hiện tại: <Pay base={c.base_salary} hourly={c.hourly_rate} />
+      </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor={`h-${c.employee_id}`}>Lương theo giờ đề xuất (đ)</Label>
@@ -188,6 +200,104 @@ function ProposeForm({ c, onDone }: { c: RaiseCandidate; onDone: () => void }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** For someone who may not see the pay: only how much more, the database adds it to the current pay. */
+function AddForm({
+  employeeId,
+  proposalId,
+  kind,
+  amount,
+  text,
+  onDone,
+}: {
+  employeeId: string;
+  proposalId: string | null;
+  kind: "hourly" | "monthly";
+  amount: number | null;
+  text: string;
+  onDone: () => void;
+}) {
+  const action = useServerFn(proposeRaiseAdd);
+  const hourly = kind === "hourly";
+  const [value, setValue] = useState(
+    amount === null ? "" : hourly ? dots(String(amount)) : String(amount),
+  );
+  const [reason, setReason] = useState(text);
+  const m = useRaiseWrite((data: Parameters<typeof action>[0]["data"]) => action({ data }), onDone);
+  return (
+    <form
+      className="mt-3 space-y-3 rounded-lg border p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        m.mutate({
+          employee_id: employeeId,
+          id: proposalId,
+          hourly_add: hourly ? Number(value.replace(/\D/g, "")) : null,
+          base_pct: hourly ? null : Number(value.replace(",", ".")),
+          reason,
+        });
+      }}
+    >
+      <Label htmlFor={`a-${employeeId}`}>
+        {hourly ? "Tăng thêm mỗi giờ (đ)" : "Tăng thêm lương tháng (%)"}
+      </Label>
+      <Input
+        id={`a-${employeeId}`}
+        className="max-w-48"
+        inputMode="decimal"
+        required
+        value={value}
+        onChange={(e) => setValue(hourly ? dots(e.target.value) : e.target.value)}
+      />
+      <Label htmlFor={`ar-${employeeId}`}>Lý do đề xuất</Label>
+      <Textarea
+        id={`ar-${employeeId}`}
+        required
+        maxLength={2000}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      {m.error && <p role="alert">{m.error}</p>}
+      <div className="flex gap-2">
+        <Button disabled={m.isPending || !value.trim()}>
+          {proposalId ? "Gửi lại để duyệt" : "Gửi đề xuất"}
+        </Button>
+        <Button variant="outline" type="button" onClick={onDone}>
+          Hủy
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function HiddenPayForm({
+  id,
+  s,
+  onDone,
+}: {
+  id: string;
+  s: Suggestion | undefined;
+  onDone: () => void;
+}) {
+  if (!s) return <p className="mt-3 text-sm">Đang tải gợi ý…</p>;
+  if (s.pay_kind === "none")
+    return (
+      <p className="mt-3 text-sm" role="alert">
+        Nhân viên này chưa được nhập lương. Nhờ Owner hoặc Partner nhập lương trong Nhân sự trước.
+      </p>
+    );
+  const amount = s.pay_kind === "hourly" ? s.hourly_add : s.base_pct;
+  return (
+    <AddForm
+      employeeId={id}
+      proposalId={null}
+      kind={s.pay_kind}
+      amount={amount ?? null}
+      text={suggestedReason(s)}
+      onDone={onDone}
+    />
   );
 }
 
@@ -314,7 +424,9 @@ function Raises() {
   const storeArg = store && store !== "all" ? { store } : {};
   const fetchCandidates = useServerFn(listRaiseCandidates);
   const fetchProposals = useServerFn(listRaiseProposals);
+  const fetchSuggestions = useServerFn(listRaiseSuggestions);
   const cancelFn = useServerFn(cancelRaise);
+  const [count, setCount] = useState(4);
   const [proposing, setProposing] = useState("");
   const [deciding, setDeciding] = useState("");
   const [editing, setEditing] = useState("");
@@ -339,6 +451,21 @@ function Raises() {
     retry: false,
     refetchInterval: 15_000,
   });
+  // Heavier than the lists (scores of 7 months), so it is not polled.
+  const suggestions = useQuery({
+    queryKey: ["v1-raises", "suggestions", access?.userId, store],
+    queryFn: () => fetchSuggestions({ data: storeArg }),
+    enabled: allowed && !!store,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  const people = suggestions.data?.people ?? {};
+  // Suggested people first, best level on top; the rest keep the alphabetical order.
+  const rank = (id: string) =>
+    ["excellent", "very_good", "good", "none"].indexOf(people[id]?.level ?? "none");
+  const sorted = [...(candidates.data ?? [])].sort(
+    (a, b) => rank(a.employee_id) - rank(b.employee_id),
+  );
   const cancel = useRaiseWrite((id: string) => cancelFn({ data: { id } }));
   if (!allowed)
     return (
@@ -361,8 +488,11 @@ function Raises() {
         }
       />
       <p className="mb-4 rounded-lg bg-muted p-3 text-sm">
-        Vi phạm không ảnh hưởng đến việc tăng lương.
+        App chỉ gợi ý dựa trên điểm KPI, giờ làm và vi phạm. Người đề xuất và người duyệt mới là
+        người quyết định.
       </p>
+
+      {owner && suggestions.data && <RaiseSettingsCard settings={suggestions.data.settings} />}
 
       <h2 className="mb-2 text-lg font-semibold">Các đề xuất</h2>
       <div className="mb-3 flex flex-wrap gap-2">
@@ -398,6 +528,14 @@ function Raises() {
               </h3>
               <p className="my-1 text-sm">
                 Đề xuất:{" "}
+                {p.facts.add && (
+                  <b>
+                    tăng thêm{" "}
+                    {p.facts.add.hourly !== null
+                      ? `${formatVnd(p.facts.add.hourly)}/giờ`
+                      : `${p.facts.add.base_pct}% lương tháng`}{" "}
+                  </b>
+                )}
                 {p.pay_visible === false ? (
                   <span className="text-muted-foreground">(bạn không được xem lương)</span>
                 ) : (
@@ -417,6 +555,9 @@ function Raises() {
               </p>
               <p className="mb-3 whitespace-pre-wrap text-sm">{p.reason}</p>
               <Facts f={p.facts} />
+              {p.facts.suggestion && (
+                <SuggestionBox s={p.facts.suggestion} count={p.facts.suggestion.months_used ?? 4} />
+              )}
               {p.status !== "pending" && p.decided_at && (
                 <p className="mt-3 text-xs text-muted-foreground">
                   {RAISE_STATUS[p.status]} bởi{" "}
@@ -463,7 +604,19 @@ function Raises() {
               {p.can_decide && deciding === p.id && (
                 <DecideForm p={p} onDone={() => setDeciding("")} />
               )}
-              {editing === p.id && <ResubmitForm p={p} onDone={() => setEditing("")} />}
+              {editing === p.id &&
+                (p.facts.add ? (
+                  <AddForm
+                    employeeId={p.employee_id}
+                    proposalId={p.id}
+                    kind={p.facts.add.hourly !== null ? "hourly" : "monthly"}
+                    amount={p.facts.add.hourly ?? p.facts.add.base_pct}
+                    text={p.reason}
+                    onDone={() => setEditing("")}
+                  />
+                ) : (
+                  <ResubmitForm p={p} onDone={() => setEditing("")} />
+                ))}
             </article>
           );
         })}
@@ -496,11 +649,32 @@ function Raises() {
         )}
       </section>
 
-      <h2 className="mb-2 text-lg font-semibold">Đề xuất tăng lương cho ai?</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Đề xuất tăng lương cho ai?</h2>
+        <label className="flex items-center gap-2 text-sm">
+          Xem số liệu của
+          <select
+            className="h-9 rounded-md border bg-background px-2"
+            value={count}
+            onChange={(e) => setCount(Number(e.target.value))}
+          >
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <option key={n} value={n}>
+                {n} tháng gần nhất
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {suggestions.error && (
+        <p role="alert" className="mb-3">
+          {suggestions.error.message}
+        </p>
+      )}
       {candidates.isPending && <p role="status">Đang tải nhân viên…</p>}
       {candidates.error && <p role="alert">{candidates.error.message}</p>}
       <section className="space-y-3">
-        {candidates.data?.map((c) => (
+        {sorted.map((c) => (
           <article key={c.employee_id} className="rounded-xl border bg-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold">
@@ -516,10 +690,20 @@ function Raises() {
                 )
               )}
             </div>
-            <div className="mt-2">
+            {people[c.employee_id] && <SuggestionBox s={people[c.employee_id]!} count={count} />}
+            <div className="mt-3">
               <Facts f={c.facts} />
             </div>
-            {proposing === c.employee_id && <ProposeForm c={c} onDone={() => setProposing("")} />}
+            {proposing === c.employee_id &&
+              (c.pay_visible ? (
+                <ProposeForm c={c} s={people[c.employee_id]} onDone={() => setProposing("")} />
+              ) : (
+                <HiddenPayForm
+                  id={c.employee_id}
+                  s={people[c.employee_id]}
+                  onDone={() => setProposing("")}
+                />
+              ))}
           </article>
         ))}
         {candidates.data && !candidates.data.length && (

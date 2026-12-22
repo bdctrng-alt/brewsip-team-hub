@@ -1,5 +1,6 @@
 import { v1Caller } from "./v1.server";
 import type { z } from "zod";
+import type { addInput, RaiseSettings, RaiseSuggestions } from "./raise-suggest";
 import {
   canDecideRaise,
   type Compensation,
@@ -104,4 +105,30 @@ export async function setCompensation(input: z.infer<typeof compensationInput>) 
   });
   fail(r.error, "Không lưu được lương.");
   return { ok: true };
+}
+/** Labels, numbers and thresholds; the database returns only people the caller may propose for. */
+export async function readSuggestions(input: { store?: string | undefined }) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_raise_suggestions", { _store: input.store ?? null });
+  fail(r.error, "Không tải được gợi ý tăng lương.");
+  return (r.data ?? null) as RaiseSuggestions | null;
+}
+export async function saveSettings(input: RaiseSettings) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_raise_settings_save", { _s: input });
+  fail(r.error, "Không lưu được cài đặt xét tăng lương.");
+  return { ok: true };
+}
+/** Proposes an increase without knowing the current pay; the database adds it. */
+export async function proposeAdd(input: z.infer<typeof addInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_propose_raise_add", {
+    _employee: input.employee_id,
+    _id: input.id,
+    _hourly_add: input.hourly_add,
+    _base_pct: input.base_pct,
+    _reason: input.reason,
+  });
+  fail(r.error, "Không gửi được đề xuất; kiểm tra quyền và đề xuất đang chờ.");
+  return { id: r.data as string };
 }
