@@ -10,6 +10,7 @@ import {
   myAttendanceInput,
   onShiftInput,
   lateInput,
+  earlyInput,
   otInput,
   otNoteInput,
   punchInput,
@@ -65,6 +66,10 @@ export const saveOtNote = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(otNoteInput)
   .handler(async ({ data }) => (await load()).saveOtNote(data));
+export const markEarly = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(earlyInput)
+  .handler(async ({ data }) => (await load()).markEarly(data));
 export const markLate = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(lateInput)
