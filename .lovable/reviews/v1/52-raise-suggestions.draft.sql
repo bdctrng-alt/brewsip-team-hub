@@ -7,15 +7,17 @@
 -- (a month without checklist work scores 100 in the bonus sheet, which must not earn a raise).
 
 CREATE TABLE public.raise_settings (
-  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), -- write_audit_log needs a uuid
   levels jsonb NOT NULL,
   full_time_hours numeric NOT NULL CHECK (full_time_hours BETWEEN 0 AND 400),
   part_time_hours numeric NOT NULL CHECK (part_time_hours BETWEEN 0 AND 400),
   updated_by uuid REFERENCES auth.users(id),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX raise_settings_one_row ON public.raise_settings ((true));
 ALTER TABLE public.raise_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.raise_settings FROM PUBLIC, anon, authenticated;
+-- The API role refuses an UPDATE without WHERE, hence the one in brewsip_raise_settings_save.
 -- Best level first. max_violations null = no limit (violations already lower the KPI score).
 INSERT INTO public.raise_settings(levels, full_time_hours, part_time_hours) VALUES ('[
   {"key":"excellent","months":2,"avg_min":98,"month_min":98,"max_violations":0,"hourly_add":3000,"base_pct":12},
@@ -174,7 +176,8 @@ BEGIN
       'hourly_add', round((l->>'hourly_add')::numeric), 'base_pct', (l->>'base_pct')::numeric);
   END LOOP;
   UPDATE public.raise_settings SET levels=clean, full_time_hours=(_s->>'full_time_hours')::numeric,
-    part_time_hours=(_s->>'part_time_hours')::numeric, updated_by=auth.uid(), updated_at=now();
+    part_time_hours=(_s->>'part_time_hours')::numeric, updated_by=auth.uid(), updated_at=now()
+  WHERE id IS NOT NULL;
 END $function$;
 
 -- Propose "tăng thêm bao nhiêu" without seeing the pay (Quản lý không có "Xem lương"): the database

@@ -690,10 +690,10 @@ function Raises() {
                 )
               )}
             </div>
-            <div className="mt-2">
+            {people[c.employee_id] && <SuggestionBox s={people[c.employee_id]!} count={count} />}
+            <div className="mt-3">
               <Facts f={c.facts} />
             </div>
-            {people[c.employee_id] && <SuggestionBox s={people[c.employee_id]!} count={count} />}
             {proposing === c.employee_id &&
               (c.pay_visible ? (
                 <ProposeForm c={c} s={people[c.employee_id]} onDone={() => setProposing("")} />

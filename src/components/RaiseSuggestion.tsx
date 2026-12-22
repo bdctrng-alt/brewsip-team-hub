@@ -35,6 +35,9 @@ export function SuggestionBox({ s, count }: { s: Suggestion; count: number }) {
           {s.level === "none" ? "Chưa đủ để tăng" : LEVEL_LABEL[s.level]}
         </span>
         {addText(s) && <b>{addText(s)}</b>}
+        {s.months_used && (
+          <span className="text-muted-foreground">(xét {s.months_used} tháng gần nhất)</span>
+        )}
         {s.level !== "none" && s.pay_kind === "none" && (
           <span className="text-muted-foreground">Chưa nhập lương nên chưa có mức tăng</span>
         )}
