@@ -8,6 +8,7 @@ import {
   listKiosks,
   approveOvertime,
   markLate,
+  markEarly,
   markShiftLeave,
   revokeKiosk,
   unbindKiosk,
@@ -248,7 +249,7 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
   const [edit, setEdit] = useState(false);
   const [extra, setExtra] = useState<"ot" | "leave" | null>(null);
   const r = s.record;
-  const warn = (!r?.check_in && s.ended && !s.leave_reason) || r?.forgot_out || r?.late;
+  const warn = (!r?.check_in && s.ended && !s.leave_reason) || r?.forgot_out || r?.late || r?.early;
   return (
     <li className={`rounded-xl border bg-card p-3 text-sm ${warn ? "border-amber-400" : ""}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -265,6 +266,7 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
             )}
             <span className={warn ? "text-amber-700" : ""}>{statusOf(s)}</span>
             {r?.late && <span className="text-amber-700"> · muộn {r.late_minutes} phút</span>}
+            {r?.early && <span className="text-amber-700"> · về sớm {r.early_minutes} phút</span>}
             {!!r?.ot_minutes && (
               <span className="text-green-700">
                 {" "}
@@ -305,6 +307,7 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
         </div>
       )}
       {r?.late && <LateMark r={r} />}
+      {r?.early && <LateMark r={r} kind="early" />}
       {r && <History r={r} />}
       {extra === "ot" && r && <OtForm r={r} onDone={() => setExtra(null)} />}
       {extra === "leave" && <LeaveForm s={s} onDone={() => setExtra(null)} />}
@@ -325,9 +328,11 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
 // A check-in more than 10 minutes late: the manager marks it có phép or không phép (SQL 37/38).
 // "Không phép" files an approved violation with the store's "Đi muộn …" rule for those minutes;
 // changing the mark cancels it.
-function LateMark({ r }: { r: AttendanceRecord }) {
+// SQL 51: the same for Ra ca more than 10 minutes before the shift end ("Cho phép" / "Không cho phép").
+function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "early" }) {
   const [reason, setReason] = useState("");
-  const action = useServerFn(markLate);
+  const early = kind === "early";
+  const action = useServerFn(early ? markEarly : markLate);
   const m = useAct(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
     ["v1-attendance-day", "v1-my-attendance"],
@@ -335,7 +340,11 @@ function LateMark({ r }: { r: AttendanceRecord }) {
   );
   const set = (status: "excused" | "unexcused" | "clear") =>
     m.mutate({ record: r.id, status, reason });
-  const st = r.late_status ?? null;
+  const st = (early ? r.early_status : r.late_status) ?? null;
+  const by = early ? r.early_by_name : r.late_by_name;
+  const why = early ? r.early_reason : r.late_reason;
+  const yes = early ? "Cho phép" : "Có phép";
+  const no = early ? "Không cho phép" : "Không phép";
   return (
     <div
       className={`mt-2 rounded-lg border p-2 ${
@@ -347,17 +356,26 @@ function LateMark({ r }: { r: AttendanceRecord }) {
       }`}
     >
       <p>
-        <b>Muộn {r.late_minutes} phút</b> ·{" "}
+        <b>{early ? `Về sớm ${r.early_minutes} phút` : `Muộn ${r.late_minutes} phút`}</b> ·{" "}
         {st === "excused"
-          ? "Có phép (không trừ điểm)"
+          ? `${yes} (không trừ điểm)`
           : st === "unexcused"
-            ? "Không phép · đã tạo vi phạm và trừ điểm"
-            : "Chưa xác nhận có phép hay không"}
-        {st && r.late_by_name ? ` · ${r.late_by_name}` : ""}
-        {st && r.late_reason ? ` · “${r.late_reason}”` : ""}
+            ? `${no} · đã tạo vi phạm và trừ điểm`
+            : early
+              ? "Chưa chọn cho phép hay không"
+              : "Chưa xác nhận có phép hay không"}
+        {st && by ? ` · ${by}` : ""}
+        {st && why ? ` · “${why}”` : ""}
       </p>
-      {r.late_status === undefined ? (
-        <p className="text-xs text-muted-foreground">Cần cập nhật cơ sở dữ liệu (SQL 37).</p>
+      {early && r.early_note && (
+        <p className="mt-1">
+          <b>Lý do nhân viên ghi:</b> {r.early_note}
+        </p>
+      )}
+      {(early ? r.early_status : r.late_status) === undefined ? (
+        <p className="text-xs text-muted-foreground">
+          Cần cập nhật cơ sở dữ liệu (SQL {early ? 51 : 37}).
+        </p>
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Input
@@ -374,7 +392,7 @@ function LateMark({ r }: { r: AttendanceRecord }) {
               disabled={m.isPending}
               onClick={() => set("excused")}
             >
-              Có phép
+              {yes}
             </Button>
           )}
           {st !== "unexcused" && (
@@ -384,7 +402,7 @@ function LateMark({ r }: { r: AttendanceRecord }) {
               disabled={m.isPending}
               onClick={() => set("unexcused")}
             >
-              Không phép (trừ điểm)
+              {no} (trừ điểm)
             </Button>
           )}
           {st && (
