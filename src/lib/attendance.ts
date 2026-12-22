@@ -276,3 +276,120 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
   }
   return out;
 }
+
+/** Owner 2026-12-22: one month on one table (rows = people, columns = days) instead of opening each day. */
+export type MonthCell = {
+  date: string;
+  minutes: number;
+  ot: number;
+  shifts: number;
+  late: number;
+  lateUnexcused: number;
+  early: number;
+  earlyUnexcused: number;
+  absent: number;
+  leave: number;
+  forgot: number;
+  working: number;
+  upcoming: number;
+  offSchedule: number;
+  /** Something a manager still has to decide (same rules as "Cần xử lý"). */
+  pending: boolean;
+};
+export type MonthRow = {
+  employee_id: string;
+  name: string;
+  cells: Record<string, MonthCell>;
+  total: MonthCell;
+};
+
+const emptyCell = (date: string): MonthCell => ({
+  date,
+  minutes: 0,
+  ot: 0,
+  shifts: 0,
+  late: 0,
+  lateUnexcused: 0,
+  early: 0,
+  earlyUnexcused: 0,
+  absent: 0,
+  leave: 0,
+  forgot: 0,
+  working: 0,
+  upcoming: 0,
+  offSchedule: 0,
+  pending: false,
+});
+function addRecord(c: MonthCell, r: AttendanceRecord) {
+  c.minutes += r.paid_minutes ?? 0;
+  c.ot += r.ot_minutes ?? 0;
+  if (r.late) {
+    c.late++;
+    if (r.late_status === "unexcused") c.lateUnexcused++;
+  }
+  // Early leave fields come with SQL 51 (may be missing before it).
+  const e = r as { early?: boolean; early_status?: string | null };
+  if (e.early) {
+    c.early++;
+    if (e.early_status === "unexcused") c.earlyUnexcused++;
+  }
+  if (r.forgot_out) c.forgot++;
+  else if (!r.check_out) c.working++;
+}
+
+export function monthTable(days: AttendanceDay[]): MonthRow[] {
+  const rows = new Map<string, MonthRow>();
+  const cell = (id: string, name: string, date: string) => {
+    let row = rows.get(id);
+    if (!row) {
+      row = { employee_id: id, name, cells: {}, total: emptyCell("") };
+      rows.set(id, row);
+    }
+    return (row.cells[date] ??= emptyCell(date));
+  };
+  for (const day of days) {
+    const pending = new Set(pendingOf(day).map((p) => p.name));
+    for (const s of day.shifts) {
+      const c = cell(s.employee_id, s.name, day.date);
+      c.shifts++;
+      if (pending.has(s.name)) c.pending = true;
+      const r = s.record;
+      if (r?.check_in) addRecord(c, r);
+      else if (s.leave_reason) c.leave++;
+      else if (s.ended) c.absent++;
+      else c.upcoming++;
+    }
+    for (const r of day.unscheduled) {
+      if (!r.check_in) continue;
+      const c = cell(r.employee_id, r.name ?? "", day.date);
+      c.offSchedule++;
+      if (!r.check_out) c.pending = true;
+      addRecord(c, r);
+    }
+  }
+  const keys: (keyof MonthCell)[] = [
+    "minutes",
+    "ot",
+    "shifts",
+    "late",
+    "lateUnexcused",
+    "early",
+    "earlyUnexcused",
+    "absent",
+    "leave",
+    "forgot",
+    "working",
+    "upcoming",
+    "offSchedule",
+  ];
+  for (const row of rows.values())
+    for (const c of Object.values(row.cells)) {
+      for (const k of keys) (row.total[k] as number) += c[k] as number;
+      if (c.pending) row.total.pending = true;
+    }
+  return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, "vi"));
+}
+/** "7,5" for 450 minutes: short hours for a table cell. */
+export function shortHours(minutes: number) {
+  return (Math.round((minutes / 60) * 10) / 10).toString().replace(".", ",");
+}

@@ -356,3 +356,57 @@ describe("Hủy trừ điểm without a note (Owner 2026-12-20)", () => {
     expect(CANCEL_DEFAULT_REASON.length).toBeGreaterThan(0);
   });
 });
+
+describe("month table (Owner 2026-12-22)", () => {
+  it("adds up a person's month", async () => {
+    const { monthTable, shortHours } = await import("@/lib/attendance");
+    const rec = (o: object) => ({
+      id: "r",
+      employee_id: "e1",
+      check_in: "x",
+      check_out: "y",
+      assignment_id: "a",
+      paid_minutes: 300,
+      late: false,
+      late_minutes: 0,
+      forgot_out: false,
+      corrections: [],
+      ...o,
+    });
+    const shift = (o: object) => ({
+      assignment_id: "a",
+      employee_id: "e1",
+      name: "An",
+      shift_name: "Ca Sáng",
+      start: "07:00",
+      end: "12:00",
+      started: true,
+      ended: true,
+      ...o,
+    });
+    const rows = monthTable([
+      {
+        date: "2026-12-01",
+        shifts: [
+          shift({ record: rec({ late: true, late_minutes: 20, late_status: "unexcused" }) }),
+        ],
+        unscheduled: [],
+        employees: [],
+      },
+      { date: "2026-12-02", shifts: [shift({ record: null })], unscheduled: [], employees: [] },
+      {
+        date: "2026-12-03",
+        shifts: [shift({ record: null, leave_reason: "ốm" })],
+        unscheduled: [],
+        employees: [],
+      },
+    ] as never);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.total.minutes).toBe(300);
+    expect(rows[0]!.total.lateUnexcused).toBe(1);
+    expect(rows[0]!.total.absent).toBe(1);
+    expect(rows[0]!.total.leave).toBe(1);
+    expect(rows[0]!.cells["2026-12-02"]!.pending).toBe(true);
+    expect(shortHours(450)).toBe("7,5");
+  });
+});
