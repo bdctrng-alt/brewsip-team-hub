@@ -12,10 +12,16 @@ import {
 import { percentage, type Metric } from "@/lib/performance";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-export function usePerformanceWrite<T, R>(action: (d: T) => Promise<R>, onSaved?: (r: R) => void) {
+export function usePerformanceWrite<T, R>(
+  action: (d: T) => Promise<R>,
+  onSaved?: (r: R) => void,
+  /** quiet = opening or uploading a photo: no "Đã lưu." notice. */
+  quiet = false,
+) {
   const client = useQueryClient();
   const [error, setError] = useState("");
   const m = useMutation({
+    meta: { quiet },
     mutationFn: async (d: T) => {
       try {
         return { ok: true as const, result: await action(d) };
@@ -101,7 +107,7 @@ export function MetricCards({
 }
 export function ViolationUpload({ id }: { id: string }) {
   const action = useServerFn(uploadViolationEvidence);
-  const m = usePerformanceWrite((data: FormData) => action({ data }));
+  const m = usePerformanceWrite((data: FormData) => action({ data }), undefined, true);
   return (
     <div className="space-y-2">
       <Input
@@ -134,6 +140,7 @@ export function EvidenceButton({ id }: { id: string }) {
   const m = usePerformanceWrite(
     (data: { id: string }) => action({ data }),
     (r) => setUrl(r.url),
+    true,
   );
   return (
     <div>

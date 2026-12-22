@@ -233,7 +233,7 @@ function Sheet({ d }: { d: PayMonth }) {
         <p className="text-lg font-semibold">Tổng: {vnd(sum)}</p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="stack-table w-full text-sm">
           <thead className="text-left text-muted-foreground">
             <tr>
               <th className="p-2">Nhân viên</th>
@@ -252,7 +252,7 @@ function Sheet({ d }: { d: PayMonth }) {
             {lines.map((l) => (
               <tr key={l.employee_id} className="border-t align-top">
                 <td className="p-2 font-medium">{l.full_name}</td>
-                <td className="p-2">
+                <td className="p-2" data-label="Cách tính">
                   {PAY_TYPE[l.pay_type]}
                   <div className="text-xs text-muted-foreground">
                     {l.pay_type === "none"
@@ -268,23 +268,31 @@ function Sheet({ d }: { d: PayMonth }) {
                     <div className="max-w-56 text-xs text-amber-700">{l.pay_note}</div>
                   )}
                 </td>
-                <td className="p-2 text-right">
+                <td className="p-2 text-right" data-label="Giờ làm">
                   {l.hours}
                   {l.ot_hours > 0 && (
                     <div className="text-xs text-muted-foreground">+{l.ot_hours} giờ tăng ca</div>
                   )}
                 </td>
-                <td className="p-2 text-right">{vnd(l.base_pay)}</td>
-                <td className="p-2 text-right">{vnd(l.ot_pay)}</td>
-                <td className="p-2 text-right">
-                  {vnd(l.meal_pay)}
-                  <div className="text-xs text-muted-foreground">{l.meal_count} ca</div>
+                <td className="p-2 text-right" data-label="Lương chính">
+                  {vnd(l.base_pay)}
                 </td>
-                <td className="p-2 text-right">{vnd(l.bonus)}</td>
-                <td className="p-2 text-right">{l.advance ? `−${vnd(l.advance)}` : "—"}</td>
-                <td className="p-2">
+                <td className="p-2 text-right" data-label="Tăng ca">
+                  {vnd(l.ot_pay)}
+                </td>
+                <td className="p-2 text-right" data-label="Phụ cấp ăn">
+                  {vnd(l.meal_pay)}
+                  <div className="text-xs text-muted-foreground">{l.meal_count} bữa</div>
+                </td>
+                <td className="p-2 text-right" data-label="Thưởng">
+                  {vnd(l.bonus)}
+                </td>
+                <td className="p-2 text-right" data-label="Đã ứng">
+                  {l.advance ? `−${vnd(l.advance)}` : "—"}
+                </td>
+                <td className="p-2" data-label="Cộng/trừ khác">
                   {editable ? (
-                    <div className="grid gap-1">
+                    <div className="stack-fields grid gap-1">
                       <Input
                         aria-label={`Cộng/trừ khác ${l.full_name}`}
                         className="w-32"
@@ -326,7 +334,9 @@ function Sheet({ d }: { d: PayMonth }) {
                     </>
                   )}
                 </td>
-                <td className="p-2 text-right font-semibold">{vnd(l.total)}</td>
+                <td className="p-2 text-right font-semibold" data-label="Thực nhận">
+                  {vnd(l.total)}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -420,7 +430,7 @@ function Payslip({ l }: { l: PayLine }) {
       <dd>{vnd(l.ot_pay)}</dd>
       <dt className="text-muted-foreground">Phụ cấp ăn</dt>
       <dd>
-        {vnd(l.meal_pay)} ({l.meal_count} ca)
+        {vnd(l.meal_pay)} ({l.meal_count} bữa)
       </dd>
       <dt className="text-muted-foreground">Thưởng tháng</dt>
       <dd>{vnd(l.bonus)}</dd>
@@ -583,7 +593,7 @@ function SettingsForm({
       <h2 className="mb-2 font-semibold">Cài đặt tính lương (chỉ Owner sửa)</h2>
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <Label htmlFor="pay-meal">Phụ cấp ăn mỗi ca (đ)</Label>
+          <Label htmlFor="pay-meal">Phụ cấp ăn mỗi bữa (đ)</Label>
           <Input
             id="pay-meal"
             inputMode="numeric"
@@ -618,7 +628,9 @@ function SettingsForm({
         Lưu cài đặt
       </Button>
       <p className="mt-2 text-xs text-muted-foreground">
-        Cài đặt mới áp dụng khi bấm "Tính lại và lưu nháp". Bảng lương đã chốt không đổi.
+        Bữa ăn tính theo giờ làm thật: muộn hoặc về sớm quá 10 phút là không tính tròn ca, quên Ra
+        ca thì chưa có bữa cho tới khi quản lý xác nhận giờ. Cài đặt mới áp dụng khi bấm "Tính lại
+        và lưu nháp". Bảng lương đã chốt không đổi.
       </p>
       {s.advance_percent !== undefined && (
         <>

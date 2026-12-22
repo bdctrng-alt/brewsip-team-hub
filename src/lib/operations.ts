@@ -160,6 +160,7 @@ export type ItemResponse = {
   completed: boolean;
   performed_by: string;
   performed_at: string;
+  updated_at?: string;
   note: string;
   evidence_paths: string[];
 };

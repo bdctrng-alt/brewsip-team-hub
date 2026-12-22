@@ -94,7 +94,12 @@ export async function readEmployees(input: {
     if (ids.length) query = query.or(`store_id.in.(${ids.join(",")}),user_id.eq.${access.userId}`);
     else query = query.eq("user_id", access.userId);
   }
-  if (input.q) query = query.ilike("full_name", `%${input.q.replace(/[%_]/g, "")}%`);
+  // Name, staff code or phone; characters with a meaning in the filter syntax are dropped.
+  const words = (input.q ?? "").replace(/[%_*,()"'\\:.]/g, "").trim();
+  if (words)
+    query = query.or(
+      ["full_name", "employee_code", "phone"].map((c) => `${c}.ilike."%${words}%"`).join(","),
+    );
   if (input.status) query = query.eq("status", input.status);
   if (input.type) query = query.eq("employment_type", input.type);
   const { data, count, error } = await query;
@@ -134,7 +139,9 @@ export async function writeEmployee(input: EmployeeInput) {
           : result.error.code === "23514"
             ? "Có thông tin không hợp lệ. Kiểm tra lại ngày tháng và số điện thoại."
             : result.error.code === "42501"
-              ? "Bạn không có quyền lưu hồ sơ ở cửa hàng này."
+              ? /cấp thấp hơn/.test(result.error.message ?? "")
+                ? "Chỉ sửa được hồ sơ của người có cấp thấp hơn bạn."
+                : "Bạn không có quyền lưu hồ sơ ở cửa hàng này."
               : "Không lưu được hồ sơ. Kiểm tra quyền và dữ liệu.",
     );
   return { id: result.data.id as string };

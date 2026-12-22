@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -101,6 +101,15 @@ function Employees() {
     enabled: seesScores,
     retry: false,
   });
+  // Search once typing pauses, not on every letter.
+  const [text, setText] = useState(search.q ?? "");
+  useEffect(() => {
+    if (text === (search.q ?? "")) return;
+    const t = setTimeout(() => {
+      void navigate({ search: (prev) => ({ ...prev, q: text, page: 1 }), replace: true });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [text, search.q, navigate]);
   const [adding, setAdding] = useState(false);
   const [detail, setDetail] = useState<EmployeeInput | null>(null);
   const [success, setSuccess] = useState("");
@@ -140,13 +149,10 @@ function Employees() {
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Input
           aria-label="Tìm nhân viên"
-          placeholder="Tìm theo họ tên…"
-          value={search.q ?? ""}
+          placeholder="Tìm theo tên, mã nhân viên, số điện thoại…"
+          value={text}
           onChange={(e) => {
-            void navigate({
-              search: (prev) => ({ ...prev, q: e.target.value, page: 1 }),
-              replace: true,
-            });
+            setText(e.target.value);
           }}
         />
         <select
@@ -202,7 +208,7 @@ function Employees() {
                 : "Điểm KPI tính đến hôm nay, tối đa 100. Xanh: đủ thưởng · Vàng: bị giảm thưởng · Đỏ: mất thưởng · Xám: chưa có checklist. Quản lý trở lên không chấm điểm."}
             </p>
           )}
-          <Table>
+          <Table className="stack-table">
             <TableHeader>
               <TableRow>
                 <TableHead>Mã nhân viên</TableHead>
@@ -217,10 +223,10 @@ function Employees() {
             <TableBody>
               {rows.data.employees.map((e) => (
                 <TableRow key={e.id}>
-                  <TableCell>{e.employee_code}</TableCell>
-                  <TableCell>{e.full_name}</TableCell>
+                  <TableCell data-label="Mã nhân viên">{e.employee_code}</TableCell>
+                  <TableCell className="stack-title font-medium">{e.full_name}</TableCell>
                   {seesScores && (
-                    <TableCell>
+                    <TableCell data-label={`Điểm tháng ${Number(month.slice(5))}`}>
                       {scores.isPending ? (
                         "…"
                       ) : (
@@ -228,11 +234,11 @@ function Employees() {
                       )}
                     </TableCell>
                   )}
-                  <TableCell>
+                  <TableCell data-label="Cửa hàng">
                     {access?.stores.find((s) => s.id === e.store_id)?.store_name}
                   </TableCell>
-                  <TableCell>{e.position || "—"}</TableCell>
-                  <TableCell>
+                  <TableCell data-label="Vị trí">{e.position || "—"}</TableCell>
+                  <TableCell data-label="Trạng thái">
                     {e.status === "active"
                       ? "Đang làm"
                       : e.status === "inactive"
@@ -243,6 +249,7 @@ function Employees() {
                     <Button
                       variant="outline"
                       size="sm"
+                      className="w-full sm:w-auto"
                       onClick={() =>
                         setDetail({
                           ...e,

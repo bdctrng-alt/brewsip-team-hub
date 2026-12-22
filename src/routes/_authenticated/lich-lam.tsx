@@ -467,7 +467,7 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
         </p>
       </div>
       <ScheduleGrid d={d} store={store} today={localDate()} picks={picks} onToggle={toggle} />
-      <div className="sticky bottom-2 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow">
+      <div className="sticky bottom-2 z-20 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow">
         <Button
           disabled={ms.isPending || hasClash || newer}
           onClick={() =>

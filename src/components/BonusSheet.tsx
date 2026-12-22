@@ -275,7 +275,7 @@ function StoreSheet({
         đã duyệt, thấp nhất là 0. Tiền thưởng chỉ tính khi đã nhập giờ làm.
       </p>
       <div className="overflow-x-auto rounded-xl border">
-        <Table>
+        <Table className="stack-table">
           <TableHeader>
             <TableRow>
               <TableHead>Nhân viên</TableHead>
@@ -312,22 +312,30 @@ function StoreSheet({
                     </span>
                   )}
                 </TableCell>
-                <TableCell>{kindLabel[p.kind]}</TableCell>
-                <TableCell className="text-right">{hrs(p.hours)}</TableCell>
-                <TableCell className="text-right">{p.tasks_assigned}</TableCell>
-                <TableCell className="text-right">{p.tasks_done}</TableCell>
-                <TableCell className="text-right">
+                <TableCell data-label="Loại">{kindLabel[p.kind]}</TableCell>
+                <TableCell data-label="Giờ làm" className="text-right">
+                  {hrs(p.hours)}
+                </TableCell>
+                <TableCell data-label="Checklist giao" className="text-right">
+                  {p.tasks_assigned}
+                </TableCell>
+                <TableCell data-label="Hoàn thành" className="text-right">
+                  {p.tasks_done}
+                </TableCell>
+                <TableCell data-label="Điểm checklist" className="text-right">
                   {p.checklist_score === null ? (
                     <span className="text-xs text-muted-foreground">chưa giao việc</span>
                   ) : (
                     pct(p.checklist_score)
                   )}
                 </TableCell>
-                <TableCell className="text-right">{p.violation_count}</TableCell>
-                <TableCell className="text-right">
+                <TableCell data-label="Số lần vi phạm" className="text-right">
+                  {p.violation_count}
+                </TableCell>
+                <TableCell data-label="Điểm trừ VP" className="text-right">
                   {p.violation_points > 0 ? `−${p.violation_points}` : "0"}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell data-label="Tổng điểm (KPI)" className="text-right">
                   {p.checklist_score === null ? (
                     <span className="text-xs text-muted-foreground">
                       chưa đủ dữ liệu
@@ -342,19 +350,29 @@ function StoreSheet({
                     </>
                   )}
                 </TableCell>
-                <TableCell className="text-right">{coefText(p.coef)}</TableCell>
-                <TableCell>
+                <TableCell data-label="Hệ số" className="text-right">
+                  {coefText(p.coef)}
+                </TableCell>
+                <TableCell data-label="Chuyên cần">
                   {p.attendance_ok
                     ? "Đủ"
                     : `Không đủ${p.attendance_reason ? ` · ${p.attendance_reason}` : ""}`}
                 </TableCell>
-                <TableCell className="text-right">{vnd(p.performance_bonus)}</TableCell>
-                <TableCell className="text-right">{vnd(p.revenue_bonus)}</TableCell>
-                <TableCell className="text-right">{vnd(p.shift_bonus)}</TableCell>
-                <TableCell className="text-right">
+                <TableCell data-label="Thưởng hiệu suất" className="text-right">
+                  {vnd(p.performance_bonus)}
+                </TableCell>
+                <TableCell data-label="Thưởng doanh thu tháng" className="text-right">
+                  {vnd(p.revenue_bonus)}
+                </TableCell>
+                <TableCell data-label="Thưởng doanh thu ca" className="text-right">
+                  {vnd(p.shift_bonus)}
+                </TableCell>
+                <TableCell data-label="Chuyên cần + sinh nhật" className="text-right">
                   {vnd(p.attendance_bonus + p.birthday_bonus)}
                 </TableCell>
-                <TableCell className="text-right font-semibold">{vnd(p.total)}</TableCell>
+                <TableCell data-label="Tổng thưởng" className="text-right font-semibold">
+                  {vnd(p.total)}
+                </TableCell>
               </TableRow>
             ))}
             {!shown.length && (
@@ -369,15 +387,25 @@ function StoreSheet({
             <TableFooter>
               <TableRow>
                 <TableCell colSpan={2}>Tổng cửa hàng</TableCell>
-                <TableCell className="text-right">{hrs(totals.hours)}</TableCell>
+                <TableCell data-label="Giờ làm" className="text-right">
+                  {hrs(totals.hours)}
+                </TableCell>
                 <TableCell colSpan={8} />
-                <TableCell className="text-right">{vnd(totals.perf)}</TableCell>
-                <TableCell className="text-right">{vnd(totals.rev)}</TableCell>
-                <TableCell className="text-right">{vnd(totals.shift)}</TableCell>
-                <TableCell className="text-right">
+                <TableCell data-label="Thưởng hiệu suất" className="text-right">
+                  {vnd(totals.perf)}
+                </TableCell>
+                <TableCell data-label="Thưởng doanh thu tháng" className="text-right">
+                  {vnd(totals.rev)}
+                </TableCell>
+                <TableCell data-label="Thưởng doanh thu ca" className="text-right">
+                  {vnd(totals.shift)}
+                </TableCell>
+                <TableCell data-label="Chuyên cần + sinh nhật" className="text-right">
                   {vnd(totals.att + people.reduce((t, p) => t + p.birthday_bonus, 0))}
                 </TableCell>
-                <TableCell className="text-right font-semibold">{vnd(totals.total)}</TableCell>
+                <TableCell data-label="Tổng thưởng" className="text-right font-semibold">
+                  {vnd(totals.total)}
+                </TableCell>
               </TableRow>
             </TableFooter>
           )}
@@ -559,9 +587,21 @@ function HoursDialog({
   onClose: () => void;
 }) {
   const [rows, setRows] = useState(() => people.map(hoursRow));
+  const [started] = useState(() => new Map(rows.map((r) => [r.employee_id, r.probation])));
   const [problems, setProblems] = useState<string[]>([]);
-  const save = useWrite(useServerFn(saveTimesheet), onClose);
-  const probation = useWrite(useServerFn(setProbation));
+  const saveHours = useServerFn(saveTimesheet);
+  const saveTrial = useServerFn(setProbation);
+  // "Thử việc" is saved together with the hours: nothing changes before "Lưu giờ làm".
+  const trial = rows
+    .filter((r) => !r.self && r.probation !== started.get(r.employee_id))
+    .map((r) => ({ employee: r.employee_id, on: r.probation }));
+  const save = useWrite(
+    async (d: { rows: ReturnType<typeof hoursPayload>["rows"]; trial: typeof trial }) => {
+      if (d.rows.length) await saveHours({ data: { store, month, rows: d.rows } });
+      for (const t of d.trial) await saveTrial({ data: t });
+    },
+    onClose,
+  );
   const fromAttendance = useServerFn(getAttendanceMonth);
   const [pull, setPull] = useState<{ pending: boolean; text: string; error: string }>({
     pending: true,
@@ -628,7 +668,7 @@ function HoursDialog({
           </p>
         )}
         <div className="overflow-x-auto">
-          <Table>
+          <Table className="stack-table">
             <TableHeader>
               <TableRow>
                 <TableHead>Nhân viên</TableHead>
@@ -649,20 +689,18 @@ function HoursDialog({
                       </span>
                     )}
                   </TableCell>
-                  <TableCell>
+                  <TableCell data-label="Thử việc">
                     <input
                       type="checkbox"
                       aria-label={`Thử việc ${r.full_name}`}
+                      className="size-5 accent-primary"
                       checked={r.probation}
                       disabled={r.self}
-                      onChange={(e) => {
-                        set(i, "probation", e.target.checked);
-                        probation.run({ data: { employee: r.employee_id, on: e.target.checked } });
-                      }}
+                      onChange={(e) => set(i, "probation", e.target.checked)}
                     />
                   </TableCell>
                   {HOURS_COLS.map(([k, l]) => (
-                    <TableCell key={k}>
+                    <TableCell key={k} data-label={l}>
                       <Input
                         aria-label={`${l} ${r.full_name}`}
                         inputMode="decimal"
@@ -691,7 +729,7 @@ function HoursDialog({
             ))}
           </ul>
         )}
-        <Err text={save.error || probation.error} />
+        <Err text={save.error} />
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>
             Hủy
@@ -701,9 +739,9 @@ function HoursDialog({
             onClick={() => {
               const p = hoursPayload(rows);
               const errors =
-                p.errors.length || p.rows.length ? p.errors : ["Chưa có giờ làm nào để lưu"];
+                p.errors.length || p.rows.length || trial.length ? p.errors : ["Chưa có gì để lưu"];
               setProblems(errors);
-              if (!errors.length) save.run({ data: { store, month, rows: p.rows } });
+              if (!errors.length) save.run({ rows: p.rows, trial });
             }}
           >
             Lưu giờ làm
