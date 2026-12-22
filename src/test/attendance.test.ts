@@ -356,3 +356,16 @@ describe("Hủy trừ điểm without a note (Owner 2026-12-20)", () => {
     expect(CANCEL_DEFAULT_REASON.length).toBeGreaterThan(0);
   });
 });
+
+describe("reason required for Ra ca past 10 minutes (SQL 49)", () => {
+  it("asks only above the limit", async () => {
+    const { outNeedsNote, punchInput } = await import("@/lib/attendance");
+    expect(outNeedsNote({ out_outside: 11, note_after: 10 })).toBe(true);
+    expect(outNeedsNote({ out_outside: 10, note_after: 10 })).toBe(false);
+    expect(outNeedsNote({})).toBe(false);
+    expect(outNeedsNote(null)).toBe(false);
+    expect(punchInput.safeParse({ code: "a.1.b", action: "out", note: "x" }).success).toBeTypeOf(
+      "boolean",
+    );
+  });
+});

@@ -5,7 +5,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, QrCode } from "lucide-react";
 import { getMyAttendance, punchAttendance, scanAttendance } from "@/lib/attendance.functions";
-import { hm, hoursText, type AttendanceRecord } from "@/lib/attendance";
+import { hm, hoursText, outNeedsNote, type AttendanceRecord } from "@/lib/attendance";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { addDays, dayLabel } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
 import { PageHeader } from "@/components/AppShell";
@@ -104,10 +106,12 @@ function CheckIn() {
     retry: false,
   });
   const [error, setError] = useState("");
+  const [outNote, setOutNote] = useState("");
   const m = useMutation({
     mutationFn: async (action: "in" | "out") => {
       try {
-        const r = await punchFn({ data: { code: c, action } });
+        const note = action === "out" && outNote.trim() ? outNote.trim() : undefined;
+        const r = await punchFn({ data: { code: c, action, note } });
         setDone({ action, r });
         setError("");
         // The code is single-use from here on: drop it from the address bar.
@@ -194,10 +198,29 @@ function CheckIn() {
                     Bạn đang trong ca <b>{s.open.shift_name ?? "ngoài lịch"}</b>, vào lúc{" "}
                     {hm(s.open.check_in)}.
                   </p>
+                  {outNeedsNote(s) && (
+                    <div className="mb-3 space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                      <p>
+                        Bạn làm ngoài giờ ca <b>{hoursText(s.out_outside ?? 0)}</b> (ca{" "}
+                        {s.open.start}–{s.open.end}). Quá {s.note_after ?? 10} phút thì phải ghi lý
+                        do để quản lý duyệt tăng ca.
+                      </p>
+                      <Label htmlFor="out-note">
+                        Vì sao bạn ra ca muộn (hoặc vào ca sớm)? (bắt buộc)
+                      </Label>
+                      <Textarea
+                        id="out-note"
+                        maxLength={500}
+                        placeholder="Ví dụ: khách đông, ở lại dọn quầy"
+                        value={outNote}
+                        onChange={(e) => setOutNote(e.target.value)}
+                      />
+                    </div>
+                  )}
                   <Button
                     size="lg"
                     className="w-full"
-                    disabled={m.isPending}
+                    disabled={m.isPending || (outNeedsNote(s) && !outNote.trim())}
                     onClick={() => m.mutate("out")}
                   >
                     Ra ca

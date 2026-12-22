@@ -52,6 +52,9 @@ export type ScanStatus = {
   store_name: string;
   /** SQL 48: when the scanned code was on the counter screen (= the time Vào ca / Ra ca will use). */
   code_at?: string;
+  /** SQL 49: minutes outside the shift if the person leaves now, and the limit before a reason is required. */
+  out_outside?: number;
+  note_after?: number;
   open: AttendanceRecord | null;
   today: { shift_name: string; start: string; end: string; done: boolean }[];
 };
@@ -94,7 +97,16 @@ export type KioskCode = {
 
 const code = z.string().regex(/^[0-9a-f-]{36}\.\d{1,12}\.[0-9a-f]{16}$/, "Mã QR không đúng");
 export const scanInput = z.object({ code });
-export const punchInput = z.object({ code, action: z.enum(["in", "out"]) });
+export const punchInput = z.object({
+  code,
+  action: z.enum(["in", "out"]),
+  /** SQL 49: reason for leaving more than 10 minutes outside the shift (required by the database then). */
+  note: z.string().trim().max(500, "Tối đa 500 ký tự").optional(),
+});
+/** SQL 49: Ra ca now would be more than `note_after` minutes outside the shift, so a reason is required. */
+export function outNeedsNote(s: { out_outside?: number; note_after?: number } | null | undefined) {
+  return !!s && (s.out_outside ?? 0) > (s.note_after ?? 10);
+}
 export const dayInput = z.object({ store: z.uuid(), date: z.iso.date() });
 export const fixInput = z
   .object({

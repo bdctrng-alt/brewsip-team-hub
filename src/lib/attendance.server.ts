@@ -52,6 +52,7 @@ export async function punch(input: z.infer<typeof punchInput>) {
   const r = await supabase.rpc("brewsip_attendance_punch", {
     _code: input.code,
     _action: input.action,
+    _note: input.note || null,
   });
   fail(r.error, "Không chấm công được.");
   const rec = r.data as AttendanceRecord;
