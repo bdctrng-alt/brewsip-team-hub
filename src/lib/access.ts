@@ -81,6 +81,14 @@ export function hasOperationalAccess(access: Access | null) {
       access.storeRoles.some((r) => access.stores.some((s) => s.id === r.store_id && s.is_active)))
   );
 }
+/** Nhân viên / Trưởng ca at every store they work at: they get the short home page and menu. */
+export function isFrontline(access: Access | null) {
+  if (!access?.active || access.owner) return false;
+  const roles = access.storeRoles.filter((r) =>
+    access.stores.some((s) => s.id === r.store_id && s.is_active),
+  );
+  return roles.length > 0 && roles.every((r) => r.role === "staff" || r.role === "shift_leader");
+}
 export const POSITIONS = [
   "Barista",
   "Phục vụ",
