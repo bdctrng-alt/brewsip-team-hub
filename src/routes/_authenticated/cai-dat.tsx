@@ -1,4 +1,4 @@
-import { ACTIONS, TABLES } from "@/lib/activity-labels";
+import { ACTIONS, TABLES, auditField, auditValue } from "@/lib/activity-labels";
 import { displayLogin } from "@/lib/phone-login";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
@@ -7,7 +7,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
-import { getAdmin, getAdminAudit } from "@/lib/admin.functions";
+import { getAdmin, getAdminAudit, getAuditChanges } from "@/lib/admin.functions";
 import {
   ACCOUNT_STATE_LABEL,
   ROLE_LABEL,
@@ -403,6 +403,37 @@ const AUDIT_TABLES = [
   "account_invitations",
   "training_material_stores",
 ];
+/** "Xem chi tiết": the fields one entry changed, before and after. Loaded only when opened. */
+function AuditChanges({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const load = useServerFn(getAuditChanges);
+  const q = useQuery({
+    queryKey: ["v1-admin-audit", "changes", id],
+    queryFn: () => load({ data: { id } }),
+    enabled: open,
+    retry: false,
+  });
+  if (!open)
+    return (
+      <button type="button" className="block text-xs underline" onClick={() => setOpen(true)}>
+        Xem chi tiết
+      </button>
+    );
+  return (
+    <div className="mt-1 text-xs">
+      {q.isLoading && "Đang tải…"}
+      {q.error && <span role="alert">{q.error.message}</span>}
+      {q.data?.length === 0 && "Không có trường nào đổi."}
+      <ul className="space-y-0.5">
+        {q.data?.map((c) => (
+          <li key={c.field}>
+            <b>{auditField(c.field)}:</b> {auditValue(c.old)} → {auditValue(c.new)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 function AuditTab({
   q,
   table,
@@ -462,7 +493,10 @@ function AuditTab({
               </TableCell>
               <TableCell>{r.actor_name ?? "Hệ thống"}</TableCell>
               <TableCell>{ACTIONS[r.action] ?? r.action}</TableCell>
-              <TableCell>{TABLES[r.table_name] ?? r.table_name}</TableCell>
+              <TableCell>
+                {TABLES[r.table_name] ?? r.table_name}
+                <AuditChanges id={r.id} />
+              </TableCell>
               <TableCell>{r.reason ?? "—"}</TableCell>
             </TableRow>
           ))}

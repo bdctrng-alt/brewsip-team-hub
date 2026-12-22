@@ -131,6 +131,7 @@ export function outIsEarly(s: { out_early?: number; note_after?: number } | null
   return !!s && (s.out_early ?? 0) > (s.note_after ?? 10);
 }
 export const dayInput = z.object({ store: z.uuid(), date: z.iso.date() });
+export const rangeInput = z.object({ store: z.uuid(), from: z.iso.date(), to: z.iso.date() });
 export const fixInput = z
   .object({
     record: z.uuid().nullable(),

@@ -9,7 +9,8 @@ import type {
   requestsInput,
 } from "./requests";
 
-export const REQUESTS_LOCKED = "Chưa dùng được: cơ sở dữ liệu chưa có SQL 41.";
+export const REQUESTS_LOCKED =
+  "Chưa dùng được: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.";
 
 function fail(error: { message?: string } | null, message: string) {
   if (!error) return;

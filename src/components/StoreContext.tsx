@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import type { Access } from "@/lib/access";
+import { confirmLeave } from "@/lib/unsaved";
 
 import { useAuth } from "./AuthProvider";
 
@@ -29,6 +30,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const store = resolveStore(access, chosen);
   const setStore = useCallback(
     (s: string) => {
+      if (!confirmLeave()) return;
       setPicked({ user: userId, store: s });
       if (!userId) return;
       try {

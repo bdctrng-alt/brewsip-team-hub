@@ -41,6 +41,7 @@ import { dots, vnd } from "@/lib/revenue";
 import { getAttendanceMonth } from "@/lib/attendance.functions";
 import { HOURS_COLS, hoursPayload, hoursRow, withQr, type HoursField } from "@/lib/hours-form";
 import { ConfirmButton } from "./ConfirmButton";
+import { MonthNotOver } from "./MonthNotOver";
 
 const select = "h-9 rounded-md border bg-background px-3 text-sm";
 const hrs = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n);
@@ -231,6 +232,7 @@ function StoreSheet({
                 disabled={save.pending}
                 onConfirm={() => save.run({ data: { store: s.store_id, month, submit: true } })}
               >
+                <MonthNotOver month={month} />
                 <p>
                   {people.filter((p) => p.has_hours).length} người đã có giờ làm, tổng thưởng{" "}
                   {vnd(totals.total)}.
@@ -269,8 +271,8 @@ function StoreSheet({
         </div>
       )}
       <p className="text-sm text-muted-foreground">
-        Tổng điểm (KPI) = Điểm checklist (100 nếu chưa được giao việc) − Điểm trừ vi phạm đã duyệt,
-        thấp nhất là 0. Tiền thưởng chỉ tính khi đã nhập giờ làm.
+        Tổng điểm (KPI) = Điểm checklist (tạm tính 100 nếu chưa được giao việc) − Điểm trừ vi phạm
+        đã duyệt, thấp nhất là 0. Tiền thưởng chỉ tính khi đã nhập giờ làm.
       </p>
       <div className="overflow-x-auto rounded-xl border">
         <Table>
@@ -315,9 +317,10 @@ function StoreSheet({
                 <TableCell className="text-right">{p.tasks_assigned}</TableCell>
                 <TableCell className="text-right">{p.tasks_done}</TableCell>
                 <TableCell className="text-right">
-                  {pct(p.checklist_score ?? 100)}
-                  {p.checklist_score === null && (
-                    <span className="block text-xs text-muted-foreground">chưa giao việc</span>
+                  {p.checklist_score === null ? (
+                    <span className="text-xs text-muted-foreground">chưa giao việc</span>
+                  ) : (
+                    pct(p.checklist_score)
                   )}
                 </TableCell>
                 <TableCell className="text-right">{p.violation_count}</TableCell>
@@ -325,10 +328,19 @@ function StoreSheet({
                   {p.violation_points > 0 ? `−${p.violation_points}` : "0"}
                 </TableCell>
                 <TableCell className="text-right">
-                  <b>{pct(p.kpi_score)}</b>
-                  <span className="block text-xs text-muted-foreground">
-                    {pct(p.checklist_score ?? 100)} − {p.violation_points}
-                  </span>
+                  {p.checklist_score === null ? (
+                    <span className="text-xs text-muted-foreground">
+                      chưa đủ dữ liệu
+                      <span className="block">hệ số tạm tính theo vi phạm</span>
+                    </span>
+                  ) : (
+                    <>
+                      <b>{pct(p.kpi_score)}</b>
+                      <span className="block text-xs text-muted-foreground">
+                        {pct(p.checklist_score)} − {p.violation_points}
+                      </span>
+                    </>
+                  )}
                 </TableCell>
                 <TableCell className="text-right">{coefText(p.coef)}</TableCell>
                 <TableCell>
@@ -440,7 +452,7 @@ function PersonDetail({
           <li>
             Điểm checklist ={" "}
             {p.checklist_score === null
-              ? "chưa có việc được giao (tính là 100)"
+              ? "chưa có việc được giao, chưa đủ dữ liệu (hệ số thưởng tạm tính như 100)"
               : `${p.weight_done} / ${p.weight_assigned} điểm việc × 100 = ${pct(p.checklist_score)}`}
           </li>
           <li>Tổng điểm vi phạm (đã duyệt) = {p.violation_points}</li>

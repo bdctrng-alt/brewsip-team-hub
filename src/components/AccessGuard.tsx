@@ -19,9 +19,10 @@ export function AccessGuard({ children }: { children: ReactNode }) {
           <ShieldCheck className="size-7 text-primary" />
           <AccountMenu />
         </div>
-        <h1 className="text-xl font-semibold">V1 chưa mở vận hành</h1>
+        <h1 className="text-xl font-semibold">Chưa vào được ứng dụng</h1>
         <p role="alert" className="my-4 text-sm text-muted-foreground">
-          {accessError || "Tài khoản chưa được cấp quyền vận hành."}
+          {accessError ||
+            "Tài khoản chưa được cấp vai trò ở cửa hàng nào. Nhờ Owner cấp quyền trong Cài đặt."}
         </p>
         <Button onClick={refreshAccess}>Kiểm tra lại</Button>
       </section>

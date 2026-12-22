@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { v1Caller } from "./v1.server";
+import { contractOf } from "./contract.server";
 import type {
   AdvanceMine,
   Advance,
@@ -20,11 +21,12 @@ import type {
   paySettingsInput,
 } from "./payroll";
 
-export const PAYROLL_LOCKED = "Bảng lương đang khóa: cơ sở dữ liệu chưa có SQL 19.";
+export const PAYROLL_LOCKED =
+  "Bảng lương đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.";
 
 async function caller() {
   const ctx = await v1Caller();
-  const c = await ctx.supabase.rpc("brewsip_payroll_contract");
+  const c = await contractOf(ctx, "brewsip_payroll_contract");
   if (c.error || (c.data as number) < 19) throw new Error(PAYROLL_LOCKED);
   return ctx;
 }
@@ -96,15 +98,14 @@ export async function myPayslips() {
 export async function myPayMonth(input: z.infer<typeof myPayInput>) {
   const { supabase } = await caller();
   const r = await supabase.rpc("brewsip_my_pay_month", { _month: input.month });
-  // Before SQL 33 the function does not exist: show nothing rather than an error.
-  if (r.error) return [] as MyStorePay[];
+  fail(r.error, "Không tải được lương của bạn.");
   return (r.data ?? []) as MyStorePay[];
 }
 
-const ADVANCE_LOCKED = "Ứng lương đang khóa: cơ sở dữ liệu chưa có SQL 20.";
+const ADVANCE_LOCKED = "Ứng lương đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.";
 async function advanceCaller() {
   const ctx = await v1Caller();
-  const c = await ctx.supabase.rpc("brewsip_payroll_contract");
+  const c = await contractOf(ctx, "brewsip_payroll_contract");
   if (c.error || (c.data as number) < 20) throw new Error(ADVANCE_LOCKED);
   return ctx;
 }

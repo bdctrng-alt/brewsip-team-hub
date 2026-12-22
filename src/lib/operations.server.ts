@@ -1,4 +1,5 @@
 import { v1Caller } from "./v1.server";
+import { contractOf } from "./contract.server";
 import { can } from "./access";
 import {
   completionReady,
@@ -14,7 +15,7 @@ import {
 } from "./operations";
 async function caller() {
   const ctx = await v1Caller();
-  const probe = await ctx.supabase.rpc("brewsip_operations_contract");
+  const probe = await contractOf(ctx, "brewsip_operations_contract");
   if (probe.error || probe.data !== 2)
     throw new Error(
       "Đào tạo và Checklist đang khóa: cơ sở dữ liệu chưa có bộ SQL và Storage đã nghiệm thu.",

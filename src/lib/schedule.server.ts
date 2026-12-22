@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { v1Caller } from "./v1.server";
+import { contractOf } from "./contract.server";
 import type {
   MyShift,
   ScheduleWeek,
@@ -13,11 +14,12 @@ import type {
   weekInput,
 } from "./schedule";
 
-export const SCHEDULE_LOCKED = "Lịch làm đang khóa: cơ sở dữ liệu chưa có SQL 16.";
+export const SCHEDULE_LOCKED =
+  "Lịch làm đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.";
 
 async function caller() {
   const ctx = await v1Caller();
-  const c = await ctx.supabase.rpc("brewsip_schedule_contract");
+  const c = await contractOf(ctx, "brewsip_schedule_contract");
   if (c.error || (c.data as number) < 16) throw new Error(SCHEDULE_LOCKED);
   return ctx;
 }
@@ -46,10 +48,11 @@ export async function saveRegistration(input: z.infer<typeof registrationInput>)
 }
 export async function saveSchedule(input: z.infer<typeof scheduleInput>) {
   const { supabase } = await caller();
-  const r = await supabase.rpc("brewsip_schedule_save", {
+  const r = await supabase.rpc("brewsip_schedule_save_checked", {
     _store: input.store,
     _week: input.week,
     _items: input.items,
+    _expected: input.expected,
   });
   fail(r.error, "Không lưu được lịch.");
   return { ok: true };

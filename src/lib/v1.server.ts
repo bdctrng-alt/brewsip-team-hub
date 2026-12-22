@@ -1,7 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
+import { contractOf } from "./contract.server";
 import {
   tokenIssuedByStaging,
+  tokenSubject,
   can,
   hasOperationalAccess,
   resolveTarget,
@@ -38,14 +40,13 @@ export async function v1Caller() {
       fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(8000) }),
     },
   });
-  const { data, error } = await supabase.auth.getUser(token);
-  if (error || !data.user) throw new Error("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
-  const id = data.user.id;
-  // Probe the canonical schema contract before allowing any business reads/writes.
-  const contract = await supabase.rpc("brewsip_v1_contract");
-  if (contract.error || contract.data !== 1)
-    throw new Error("Cơ sở dữ liệu chưa có schema V1 đã nghiệm thu.");
-  const [profile, roles, memberships, stores] = await Promise.all([
+  // The token names the person; everything is asked at once and nothing is returned until the auth
+  // server has confirmed that same person. The database also checks the token on every query.
+  const id = tokenSubject(token);
+  if (!id) throw new Error("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
+  const [user, contract, profile, roles, memberships, stores] = await Promise.all([
+    supabase.auth.getUser(token),
+    contractOf({ supabase, target: target.name }, "brewsip_v1_contract"),
     supabase.from("profiles").select("is_active").eq("id", id).maybeSingle(),
     supabase.from("user_roles").select("role").eq("user_id", id),
     supabase
@@ -54,6 +55,10 @@ export async function v1Caller() {
       .eq("user_id", id),
     supabase.from("stores").select("id,store_name,is_active").eq("is_active", true),
   ]);
+  if (user.error || user.data.user?.id !== id)
+    throw new Error("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
+  if (contract.error || contract.data !== 1)
+    throw new Error("Ứng dụng đang được cập nhật. Thử lại sau ít phút hoặc báo Owner.");
   if ([profile, roles, memberships, stores].some((r) => r.error))
     throw new Error("Không tải được quyền truy cập. Truy cập đã bị chặn.");
   const access: Access = {

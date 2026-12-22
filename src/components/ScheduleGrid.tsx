@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowDown, ArrowUp, ListOrdered, Plus, Star } from "lucide-react";
-import { getAttendanceDay } from "@/lib/attendance.functions";
+import { useAttendanceDays } from "@/components/useAttendanceDays";
 import { saveRowOrder } from "@/lib/schedule.functions";
 import type { DayShift } from "@/lib/attendance";
 import {
@@ -76,22 +76,14 @@ export function ScheduleGrid({
   onToggle: (p: Pick) => void;
 }) {
   const days = weekDays(d.week_start);
-  const fetchDay = useServerFn(getAttendanceDay);
-  // Real check-in/out only exists up to today; future days need no request.
-  const att = useQueries({
-    queries: days.map((day) => ({
-      queryKey: ["v1-attendance-day", store, day],
-      queryFn: () => fetchDay({ data: { store, date: day } }),
-      enabled: day <= today,
-      retry: false,
-      staleTime: 60_000,
-    })),
-  });
+  // Real check-in/out only exists up to today; a future week needs no request.
+  const last = days[days.length - 1]!;
+  const att = useAttendanceDays(store, days[0]!, last < today ? last : today);
   const byAssignment = useMemo(() => {
     const m = new Map<string, DayShift>();
-    for (const q of att) for (const s of q.data?.shifts ?? []) m.set(s.assignment_id, s);
+    for (const day of att.data ?? []) for (const s of day.shifts) m.set(s.assignment_id, s);
     return m;
-  }, [att]);
+  }, [att.data]);
   const saved = useMemo(() => new Map(d.assignments.map((a) => [pickKey(a), a])), [d]);
   const typeById = useMemo(() => new Map(d.shift_types.map((t) => [t.id, t])), [d]);
   const types = useMemo(() => {
@@ -165,6 +157,11 @@ export function ScheduleGrid({
           >
             <ListOrdered className="size-4" /> Sắp xếp thứ tự nhân viên
           </button>
+        )}
+        {att.error && (
+          <span role="alert" className="text-sm text-red-700">
+            Chưa tải được giờ vào/ra thật, màu của ca có thể chưa đúng. Tải lại trang để thử lại.
+          </span>
         )}
         {orderErr && <span className="text-sm text-red-700">{orderErr}</span>}
       </div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   approveHours,
@@ -34,6 +34,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AttendanceMonth } from "@/components/AttendanceMonth";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { useAttendanceDays } from "@/components/useAttendanceDays";
 
 function useAct<T>(action: (d: T) => Promise<unknown>, keys: string[], onDone?: () => void) {
   const client = useQueryClient();
@@ -193,26 +195,23 @@ function PendingList({
   current: string;
   onPick: (d: string) => void;
 }) {
-  const fetchDay = useServerFn(getAttendanceDay);
-  const days = Array.from({ length: PENDING_DAYS }, (_, i) => addDays(today, -i));
-  const qs = useQueries({
-    queries: days.map((date) => ({
-      queryKey: ["v1-attendance-day", store, date],
-      queryFn: () => fetchDay({ data: { store, date } }),
-      retry: false,
-      staleTime: 60_000,
-    })),
-  });
-  const loading = qs.some((q) => q.isLoading);
-  const items = qs.flatMap((q) => (q.data ? pendingOf(q.data) : []));
+  const q = useAttendanceDays(store, addDays(today, 1 - PENDING_DAYS), today);
+  const loading = q.isLoading;
+  // Newest day first.
+  const items = [...(q.data ?? [])].reverse().flatMap(pendingOf);
   return (
     <section className="rounded-xl border bg-card p-3 text-sm">
       <h3 className="font-semibold">
         Cần xử lý trong {PENDING_DAYS} ngày qua
-        {!loading && ` (${items.length})`}
+        {q.data && ` (${items.length})`}
       </h3>
       {loading && <p className="text-muted-foreground">Đang kiểm tra…</p>}
-      {!loading && items.length === 0 && (
+      {q.error && (
+        <p role="alert" className="text-red-700">
+          Chưa tải được danh sách này. Tải lại trang để thử lại.
+        </p>
+      )}
+      {q.data && items.length === 0 && (
         <p className="text-green-700">Không còn việc nào cần xử lý.</p>
       )}
       {items.length > 0 && (
@@ -428,7 +427,7 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
       )}
       {(early ? r.early_status : r.late_status) === undefined ? (
         <p className="text-xs text-muted-foreground">
-          Cần cập nhật cơ sở dữ liệu (SQL {early ? 51 : 37}).
+          Chưa dùng được. Tải lại trang, nếu vẫn vậy thì báo Owner.
         </p>
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -450,14 +449,20 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
             </Button>
           )}
           {st !== "unexcused" && (
-            <Button
+            <ConfirmButton
               size="sm"
               variant="destructive"
+              label={`${no} (trừ điểm)`}
+              title={`${no} và trừ điểm?`}
               disabled={m.isPending}
-              onClick={() => set("unexcused")}
+              onConfirm={() => set("unexcused")}
             >
-              {no} (trừ điểm)
-            </Button>
+              <p>
+                App tạo ngay một vi phạm đã duyệt cho lần{" "}
+                {early ? `về sớm ${r.early_minutes} phút` : `đi muộn ${r.late_minutes} phút`} này.
+              </p>
+              <p>Bấm nhầm thì chọn “{yes}” hoặc “Bỏ chọn” để hủy vi phạm.</p>
+            </ConfirmButton>
           )}
           {st && (
             <Button size="sm" variant="ghost" disabled={m.isPending} onClick={() => set("clear")}>
@@ -608,7 +613,7 @@ function FixForm({
   defaults?: { in: string; out: string };
   onDone: () => void;
 }) {
-  const [emp, setEmp] = useState(employees?.[0]?.id ?? "");
+  const [emp, setEmp] = useState("");
   const [tin, setIn] = useState(vnTime(record?.check_in ?? null) || defaults?.in || "");
   const [tout, setOut] = useState(
     vnTime(record?.check_out ?? null) || (record ? "" : defaults?.out || ""),
@@ -646,8 +651,10 @@ function FixForm({
             id="fix-emp"
             className="mt-1 h-9 w-full rounded-md border bg-background px-2"
             value={emp}
+            required
             onChange={(e) => setEmp(e.target.value)}
           >
+            <option value="">Chọn nhân viên</option>
             {employees.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -689,7 +696,7 @@ function FixForm({
         />
       </div>
       <div className="flex gap-2 sm:col-span-2">
-        <Button size="sm" disabled={m.isPending || !tin || !reason.trim()}>
+        <Button size="sm" disabled={m.isPending || !tin || !reason.trim() || (!!employees && !emp)}>
           Lưu
         </Button>
         <Button size="sm" type="button" variant="ghost" onClick={onDone}>
@@ -961,14 +968,17 @@ export function KioskSettings({
               </Button>
             )}
             {!k.revoked_at && (
-              <Button
+              <ConfirmButton
                 size="sm"
                 variant="outline"
+                label="Thu hồi"
+                title={`Thu hồi máy quầy “${k.name}”?`}
                 disabled={mr.isPending}
-                onClick={() => mr.mutate(k.id)}
+                onConfirm={() => mr.mutate(k.id)}
               >
-                Thu hồi
-              </Button>
+                <p>Máy này ngừng hiện mã QR ngay, nhân viên không quét được nữa.</p>
+                <p>Không khôi phục được link cũ, muốn dùng lại phải tạo link mới.</p>
+              </ConfirmButton>
             )}
           </li>
         ))}

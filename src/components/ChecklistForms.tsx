@@ -399,7 +399,9 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
     queryKey: ["v1-shift", access?.userId, id],
     queryFn: () => fetch({ data: { id } }),
     retry: false,
-    refetchInterval: 15000,
+    // Colleagues tick the same list: a fresh copy each minute and when coming back to the tab.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
   const complete = useServerFn(completeShift);
   const mutation = useOperationalWrite((data: { id: string }) => complete({ data }));

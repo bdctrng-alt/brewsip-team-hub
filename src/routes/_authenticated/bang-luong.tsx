@@ -35,6 +35,8 @@ import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { LoadError } from "@/components/LoadError";
+import { MonthNotOver } from "@/components/MonthNotOver";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -262,6 +264,9 @@ function Sheet({ d }: { d: PayMonth }) {
                           .filter(Boolean)
                           .join(" + ")}
                   </div>
+                  {l.pay_note && (
+                    <div className="max-w-56 text-xs text-amber-700">{l.pay_note}</div>
+                  )}
                 </td>
                 <td className="p-2 text-right">
                   {l.hours}
@@ -340,6 +345,7 @@ function Sheet({ d }: { d: PayMonth }) {
               disabled={save.isPending}
               onConfirm={() => run(true)}
             >
+              <MonthNotOver month={d.month} />
               <SheetSummary lines={lines} sum={sum} bonusApproved={d.bonus_status === "approved"} />
             </ConfirmButton>
           </>
@@ -406,7 +412,10 @@ function Payslip({ l }: { l: PayLine }) {
         {l.hours} giờ{l.ot_hours ? ` + ${l.ot_hours} giờ tăng ca` : ""}
       </dd>
       <dt className="text-muted-foreground">Lương chính</dt>
-      <dd>{vnd(l.base_pay)}</dd>
+      <dd>
+        {vnd(l.base_pay)}
+        {l.pay_note && <span className="block text-xs text-muted-foreground">{l.pay_note}</span>}
+      </dd>
       <dt className="text-muted-foreground">Tăng ca</dt>
       <dd>{vnd(l.ot_pay)}</dd>
       <dt className="text-muted-foreground">Phụ cấp ăn</dt>
@@ -440,6 +449,7 @@ function MyPay({ month }: { month: string }) {
     retry: false,
   });
   const rows = q.data ?? [];
+  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
   if (!rows.length) return null;
   const many = rows.length > 1;
   const upTo = (rows[0]?.up_to ?? "").split("-").reverse().join("/");
@@ -488,6 +498,11 @@ function MyPay({ month }: { month: string }) {
               </dd>
             </>
           )}
+          {r.pay_note && (
+            <div className="col-span-2 text-xs text-muted-foreground sm:col-span-4">
+              {r.pay_note}
+            </div>
+          )}
           {many && (
             <>
               <dt className="font-semibold">Cộng</dt>
@@ -517,6 +532,7 @@ function MyPayslips() {
   });
   // People without pay (e.g. a Partner's own record) get no empty payslip.
   const slips = (q.data ?? []).filter((l) => l.total !== 0 || l.hours > 0);
+  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
   if (!slips.length) return null;
   return (
     <section className="mb-6 rounded-xl border bg-card p-4">

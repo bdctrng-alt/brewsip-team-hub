@@ -10,26 +10,32 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "./ui/alert-dialog";
-import { Button } from "./ui/button";
+import { Button, type ButtonProps } from "./ui/button";
 
-/** A button that asks once more before a step that locks numbers (gửi duyệt, chốt). */
+/** A button that asks once more before a step that locks numbers, costs points or is hard to undo. */
 export function ConfirmButton({
   label,
   title,
   children,
   disabled,
+  size,
+  variant,
   onConfirm,
 }: {
   label: string;
   title: string;
   children: ReactNode;
   disabled?: boolean;
+  size?: ButtonProps["size"];
+  variant?: ButtonProps["variant"];
   onConfirm: () => void;
 }) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button disabled={disabled}>{label}</Button>
+        <Button type="button" size={size} variant={variant} disabled={disabled}>
+          {label}
+        </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>

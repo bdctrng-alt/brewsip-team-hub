@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { v1Caller } from "./v1.server";
+import { contractOf } from "./contract.server";
 import { otReasonText } from "./attendance";
 import { PRODUCTION_PUBLISHABLE_KEY, PRODUCTION_URL, STAGING_URL, isStagingTarget } from "./access";
 import type {
@@ -13,6 +14,7 @@ import type {
   KioskCode,
   ScanStatus,
   dayInput,
+  rangeInput,
   fixInput,
   kioskCreateInput,
   kioskTokenInput,
@@ -29,11 +31,12 @@ import type {
   scanInput,
 } from "./attendance";
 
-export const ATTENDANCE_LOCKED = "Chấm công đang khóa: cơ sở dữ liệu chưa có SQL 17.";
+export const ATTENDANCE_LOCKED =
+  "Chấm công đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.";
 
 async function caller() {
   const ctx = await v1Caller();
-  const c = await ctx.supabase.rpc("brewsip_schedule_contract");
+  const c = await contractOf(ctx, "brewsip_schedule_contract");
   if (c.error || (c.data as number) < 17) throw new Error(ATTENDANCE_LOCKED);
   return ctx;
 }
@@ -81,6 +84,16 @@ export async function readDay(input: z.infer<typeof dayInput>) {
   });
   fail(r.error, "Không tải được chấm công.");
   return r.data as AttendanceDay;
+}
+export async function readRange(input: z.infer<typeof rangeInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_attendance_range", {
+    _store: input.store,
+    _from: input.from,
+    _to: input.to,
+  });
+  fail(r.error, "Không tải được chấm công.");
+  return (r.data ?? []) as AttendanceDay[];
 }
 export async function fix(input: z.infer<typeof fixInput>) {
   const { supabase } = await caller();
@@ -190,7 +203,7 @@ export async function markLate(input: z.infer<typeof lateInput>) {
     _status: input.status,
     _reason: input.reason,
   });
-  fail(r.error, "Không lưu được (cần SQL 37).");
+  fail(r.error, "Không lưu được.");
   return { ok: true };
 }
 export async function markEarly(input: z.infer<typeof earlyInput>) {
@@ -200,7 +213,7 @@ export async function markEarly(input: z.infer<typeof earlyInput>) {
     _status: input.status,
     _reason: input.reason,
   });
-  fail(r.error, "Không lưu được (cần SQL 51).");
+  fail(r.error, "Không lưu được.");
   return { ok: true };
 }
 export async function markLeave(input: z.infer<typeof leaveInput>) {
@@ -218,7 +231,7 @@ export async function monthSummary(input: z.infer<typeof monthSummaryInput>) {
     _store: input.store,
     _month: input.month,
   });
-  fail(r.error, "Không lấy được số liệu chấm công (cần SQL 18).");
+  fail(r.error, "Không lấy được số liệu chấm công.");
   return (r.data ?? []) as TimesheetRow[];
 }
 export async function onShift(input: z.infer<typeof onShiftInput>) {

@@ -1,4 +1,5 @@
 import { v1Caller } from "./v1.server";
+import { contractOf } from "./contract.server";
 import { can } from "./access";
 import {
   canManageRule,
@@ -22,10 +23,10 @@ import {
 import type { z } from "zod";
 async function caller() {
   const ctx = await v1Caller();
-  const p = await ctx.supabase.rpc("brewsip_performance_contract");
+  const p = await contractOf(ctx, "brewsip_performance_contract");
   if (p.error || p.data !== 3)
     throw new Error(
-      "Vi phạm và KPI đang khóa: cơ sở dữ liệu chưa có SQL và Storage đã nghiệm thu.",
+      "Vi phạm và KPI đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.",
     );
   return ctx;
 }

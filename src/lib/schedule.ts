@@ -76,6 +76,8 @@ export const scheduleInput = z.object({
   store: z.uuid(),
   week: monday,
   items: z.array(cell.extend({ employee_id: z.uuid() })).max(1000),
+  /** updated_at of the week this edit started from; a newer version is never overwritten (SQL 55). */
+  expected: z.string().max(64).nullable(),
 });
 export const publishInput = z.object({ store: z.uuid(), week: monday, publish: z.boolean() });
 /** Row order of people in Lịch làm, set by hand per store (SQL 27). */

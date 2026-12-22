@@ -6,6 +6,7 @@ import { getMyKpi } from "@/lib/mykpi.functions";
 import { bandsText, kpiNum, scoreTone } from "@/lib/mykpi";
 import { localDate } from "@/lib/performance";
 import { useAuth } from "@/components/AuthProvider";
+import { LoadError } from "@/components/LoadError";
 
 const TONE = {
   good: "text-green-700",
@@ -28,6 +29,7 @@ export function MyKpiCard() {
     retry: false,
   });
   const rows = q.data ?? [];
+  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
   if (!rows.length) return null;
   const [y, m] = month.split("-");
   return (
@@ -39,10 +41,16 @@ export function MyKpiCard() {
         {rows.map((k) => (
           <div key={k.store_id} className="space-y-2">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className={`text-4xl font-bold tabular-nums ${TONE[scoreTone(k)]}`}>
-                {kpiNum(k.kpi_score)}
-              </span>
-              <span className="text-muted-foreground">/ 100 điểm</span>
+              {k.checklist_score === null ? (
+                <span className="text-xl font-semibold text-muted-foreground">Chưa đủ dữ liệu</span>
+              ) : (
+                <>
+                  <span className={`text-4xl font-bold tabular-nums ${TONE[scoreTone(k)]}`}>
+                    {kpiNum(k.kpi_score)}
+                  </span>
+                  <span className="text-muted-foreground">/ 100 điểm</span>
+                </>
+              )}
               {rows.length > 1 && (
                 <span className="text-sm text-muted-foreground">· {k.store_name}</span>
               )}
@@ -51,7 +59,7 @@ export function MyKpiCard() {
               <li>
                 Checklist:{" "}
                 {k.checklist_score === null
-                  ? "chưa được giao việc (tính đủ 100)"
+                  ? "tháng này chưa được giao việc nên chưa chấm được điểm"
                   : `${kpiNum(k.checklist_score)}% (${k.tasks_done}/${k.tasks_assigned} việc)`}
               </li>
               <li>
@@ -67,7 +75,8 @@ export function MyKpiCard() {
                 )}
               </li>
               <li>
-                Hệ số thưởng hiệu suất: <b className={TONE[scoreTone(k)]}>{kpiNum(k.coef)}</b>
+                Hệ số thưởng hiệu suất{k.checklist_score === null ? " (tạm tính theo vi phạm)" : ""}
+                : <b className={TONE[scoreTone(k)]}>{kpiNum(k.coef)}</b>
                 {k.coef >= 1
                   ? " (được đủ thưởng)"
                   : k.coef > 0

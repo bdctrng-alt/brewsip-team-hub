@@ -58,6 +58,10 @@ export const getAdminAudit = createServerFn({ method: "GET" })
     }),
   )
   .handler(async ({ data }) => (await import("./admin.server")).readAudit(data));
+export const getAuditChanges = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(z.object({ id: z.uuid() }))
+  .handler(async ({ data }) => (await import("./admin.server")).readAuditChanges(data.id));
 export const getStoreScope = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(z.object({ store_id: z.uuid() }))

@@ -41,6 +41,7 @@ vi.mock("@/lib/attendance.functions", () =>
     "fixAttendance",
     "getAttendanceDay",
     "getAttendanceMonth",
+    "getAttendanceRange",
     "listKiosks",
     "markEarly",
     "markLate",
@@ -193,7 +194,9 @@ describe("Duyệt giờ", () => {
     h.reply = (n, d) =>
       n === "getAttendanceDay"
         ? { date: (d as { date: string }).date, shifts, unscheduled, employees: [] }
-        : {};
+        : n === "getAttendanceRange"
+          ? []
+          : {};
     wrap(<AttendanceTab store="s1" />);
   };
   it("lists an off-schedule punch until a manager approves minutes", async () => {

@@ -107,6 +107,7 @@ function LinkForm({
   const [base, setBase] = useState(link?.base_salary ? dots(String(link.base_salary)) : "");
   const [hourly, setHourly] = useState(link?.hourly_rate ? dots(String(link.hourly_rate)) : "");
   const [active, setActive] = useState(link?.is_active ?? true);
+  const [date, setDate] = useState("");
   const [note, setNote] = useState(link?.note ?? "");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -123,6 +124,7 @@ function LinkForm({
             hourly_rate: num(hourly),
             is_active: active,
             note,
+            effective_date: date,
           },
         });
         return "";
@@ -229,7 +231,16 @@ function LinkForm({
             onChange={(e) => setHourly(dots(e.target.value))}
           />
         </div>
-        <div className="sm:col-span-2">
+        <div>
+          <Label htmlFor={id("date")}>Lương áp dụng từ ngày (trống = hôm nay)</Label>
+          <Input
+            id={id("date")}
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </div>
+        <div>
           <Label htmlFor={id("note")}>Ghi chú</Label>
           <Input
             id={id("note")}
@@ -240,7 +251,8 @@ function LinkForm({
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        Lương này do bảng lương của cửa hàng đó trả, không cộng vào lương ở cửa hàng chính.
+        Lương này do bảng lương của cửa hàng đó trả, không cộng vào lương ở cửa hàng chính. Mức
+        lương mới chỉ tính từ ngày áp dụng, các ngày trước giữ mức cũ.
       </p>
       {link && (
         <label className="flex items-center gap-2 text-sm">

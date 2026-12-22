@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { attachSession } from "./v1.functions";
 import {
   dayInput,
+  rangeInput,
   fixInput,
   kioskCreateInput,
   kioskTokenInput,
@@ -32,6 +33,10 @@ export const getAttendanceDay = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(dayInput)
   .handler(async ({ data }) => (await load()).readDay(data));
+export const getAttendanceRange = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(rangeInput)
+  .handler(async ({ data }) => (await load()).readRange(data));
 export const approveHours = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(approveHoursInput)
