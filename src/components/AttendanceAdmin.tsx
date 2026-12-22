@@ -31,6 +31,7 @@ import { PersonName } from "@/components/PersonName";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AttendanceMonth } from "@/components/AttendanceMonth";
 
 function useAct<T>(action: (d: T) => Promise<unknown>, keys: string[], onDone?: () => void) {
   const client = useQueryClient();
@@ -75,72 +76,98 @@ export function AttendanceTab({ store }: { store: string }) {
     retry: false,
   });
   const [adding, setAdding] = useState(false);
+  const [view, setView] = useState<"day" | "month">("day");
+  const pick = (d: string) => {
+    setDate(d);
+    setView("day");
+  };
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-2">
-        <Button variant="outline" size="sm" onClick={() => setDate(addDays(date, -1))}>
-          Hôm trước
-        </Button>
-        <div>
-          <Label htmlFor="att-date">Ngày</Label>
-          <Input
-            id="att-date"
-            type="date"
-            value={date}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-          />
-        </div>
-        <Button variant="outline" size="sm" onClick={() => setDate(addDays(date, 1))}>
-          Hôm sau
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant={view === "month" ? "default" : "outline"}
+          onClick={() => setView("month")}
+        >
+          Bảng cả tháng
         </Button>
         <Button
-          variant={date === today ? "default" : "outline"}
           size="sm"
-          onClick={() => setDate(today)}
+          variant={view === "day" ? "default" : "outline"}
+          onClick={() => setView("day")}
         >
-          Hôm nay
+          Xem từng ngày
         </Button>
       </div>
-      <p className="text-sm text-muted-foreground">
-        {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); bấm Có
-        phép / Không phép, Không phép sẽ tự tạo vi phạm và trừ điểm. Giờ công chỉ tính trong giờ ca;
-        làm ngoài giờ ca không quá 10 phút được tự duyệt tăng ca, quá 10 phút thì quản lý duyệt. Làm
-        liền nhiều ca thì chỉ cần Vào ca đầu và Ra ca cuối, app tự nối ca (ghi "nối ca"). Sửa chấm
-        công phải ghi lý do, mọi lần sửa đều được lưu lại.
-      </p>
-      <PendingList store={store} today={today} current={date} onPick={setDate} />
-      {q.isLoading && <p className="text-sm">Đang tải…</p>}
-      {q.error && <p role="alert">{q.error.message}</p>}
-      {q.data && (
+      {view === "month" && <AttendanceMonth store={store} today={today} onPick={pick} />}
+      {view === "day" && (
         <>
-          {q.data.shifts.length === 0 && (
-            <p className="text-sm">Ngày này không có ai trong lịch.</p>
-          )}
-          <ul className="space-y-2">
-            {q.data.shifts.map((s) => (
-              <ShiftRow key={s.assignment_id} s={s} store={store} date={date} />
-            ))}
-          </ul>
-          <h3 className="pt-2 font-semibold">Chấm công ngoài lịch</h3>
-          {q.data.unscheduled.length === 0 && (
-            <p className="text-sm text-muted-foreground">Không có.</p>
-          )}
-          <ul className="space-y-2">
-            {q.data.unscheduled.map((r) => (
-              <UnscheduledRow key={r.id} r={r} store={store} date={date} />
-            ))}
-          </ul>
-          {adding ? (
-            <FixForm
-              store={store}
-              date={date}
-              employees={q.data.employees}
-              onDone={() => setAdding(false)}
-            />
-          ) : (
-            <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-              Thêm chấm công ngoài lịch
+          <div className="flex flex-wrap items-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => setDate(addDays(date, -1))}>
+              Hôm trước
             </Button>
+            <div>
+              <Label htmlFor="att-date">Ngày</Label>
+              <Input
+                id="att-date"
+                type="date"
+                value={date}
+                onChange={(e) => e.target.value && setDate(e.target.value)}
+              />
+            </div>
+            <Button variant="outline" size="sm" onClick={() => setDate(addDays(date, 1))}>
+              Hôm sau
+            </Button>
+            <Button
+              variant={date === today ? "default" : "outline"}
+              size="sm"
+              onClick={() => setDate(today)}
+            >
+              Hôm nay
+            </Button>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); bấm
+            Có phép / Không phép, Không phép sẽ tự tạo vi phạm và trừ điểm. Giờ công chỉ tính trong
+            giờ ca; làm ngoài giờ ca không quá 10 phút được tự duyệt tăng ca, quá 10 phút thì quản
+            lý duyệt. Làm liền nhiều ca thì chỉ cần Vào ca đầu và Ra ca cuối, app tự nối ca (ghi
+            "nối ca"). Sửa chấm công phải ghi lý do, mọi lần sửa đều được lưu lại.
+          </p>
+          <PendingList store={store} today={today} current={date} onPick={setDate} />
+          {q.isLoading && <p className="text-sm">Đang tải…</p>}
+          {q.error && <p role="alert">{q.error.message}</p>}
+          {q.data && (
+            <>
+              {q.data.shifts.length === 0 && (
+                <p className="text-sm">Ngày này không có ai trong lịch.</p>
+              )}
+              <ul className="space-y-2">
+                {q.data.shifts.map((s) => (
+                  <ShiftRow key={s.assignment_id} s={s} store={store} date={date} />
+                ))}
+              </ul>
+              <h3 className="pt-2 font-semibold">Chấm công ngoài lịch</h3>
+              {q.data.unscheduled.length === 0 && (
+                <p className="text-sm text-muted-foreground">Không có.</p>
+              )}
+              <ul className="space-y-2">
+                {q.data.unscheduled.map((r) => (
+                  <UnscheduledRow key={r.id} r={r} store={store} date={date} />
+                ))}
+              </ul>
+              {adding ? (
+                <FixForm
+                  store={store}
+                  date={date}
+                  employees={q.data.employees}
+                  onDone={() => setAdding(false)}
+                />
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+                  Thêm chấm công ngoài lịch
+                </Button>
+              )}
+            </>
           )}
         </>
       )}
