@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  approveHours,
   createKiosk,
   fixAttendance,
   getAttendanceDay,
@@ -22,16 +23,19 @@ import {
   pendingOf,
   vnIso,
   vnTime,
+  workedMinutes,
   type AttendanceRecord,
   type DayShift,
 } from "@/lib/attendance";
-import { addDays, dayLabel, shortDate } from "@/lib/schedule";
+import { addDays, dayLabel } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
 import { PersonName } from "@/components/PersonName";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AttendanceMonth } from "@/components/AttendanceMonth";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { useAttendanceDays } from "@/components/useAttendanceDays";
 
 function useAct<T>(action: (d: T) => Promise<unknown>, keys: string[], onDone?: () => void) {
   const client = useQueryClient();
@@ -61,7 +65,7 @@ function statusOf(s: DayShift) {
   if (!r?.check_in)
     return s.ended ? "Vắng (không vào ca)" : s.started ? "Chưa vào ca" : "Chưa tới giờ";
   if (r.check_out) return `Đã ra ca · ${hoursText(r.paid_minutes)}`;
-  if (r.forgot_out) return `Quên Ra ca · tạm tính đến ${r.end} (${hoursText(r.paid_minutes)})`;
+  if (r.forgot_out) return "Quên Ra ca · chưa tính giờ, chờ quản lý xác nhận giờ ra";
   return "Đang làm";
 }
 
@@ -129,9 +133,11 @@ export function AttendanceTab({ store }: { store: string }) {
           <p className="text-sm text-muted-foreground">
             {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); bấm
             Có phép / Không phép, Không phép sẽ tự tạo vi phạm và trừ điểm. Giờ công chỉ tính trong
-            giờ ca; làm ngoài giờ ca không quá 10 phút được tự duyệt tăng ca, quá 10 phút thì quản
-            lý duyệt. Làm liền nhiều ca thì chỉ cần Vào ca đầu và Ra ca cuối, app tự nối ca (ghi
-            "nối ca"). Sửa chấm công phải ghi lý do, mọi lần sửa đều được lưu lại.
+            giờ ca; quên Ra ca hoặc chấm công ngoài lịch thì chưa tính giờ cho tới khi quản lý duyệt
+            (không ai tự duyệt cho mình, trừ Owner); làm ngoài giờ ca không quá 10 phút được tự
+            duyệt tăng ca, quá 10 phút thì quản lý duyệt. Làm liền nhiều ca thì chỉ cần Vào ca đầu
+            và Ra ca cuối, app tự nối ca (ghi "nối ca"). Sửa chấm công phải ghi lý do, mọi lần sửa
+            đều được lưu lại.
           </p>
           <PendingList store={store} today={today} current={date} onPick={setDate} />
           {q.isLoading && <p className="text-sm">Đang tải…</p>}
@@ -189,30 +195,23 @@ function PendingList({
   current: string;
   onPick: (d: string) => void;
 }) {
-  const fetchDay = useServerFn(getAttendanceDay);
-  const days = Array.from({ length: PENDING_DAYS }, (_, i) => addDays(today, -i));
-  const qs = useQueries({
-    queries: days.map((date) => ({
-      queryKey: ["v1-attendance-day", store, date],
-      queryFn: () => fetchDay({ data: { store, date } }),
-      retry: false,
-      staleTime: 60_000,
-    })),
-  });
-  const loading = qs.some((q) => q.isLoading);
-  const items = qs.flatMap((q) => (q.data ? pendingOf(q.data) : []));
-  const offSchedule = qs.flatMap((q) =>
-    q.data ? q.data.unscheduled.filter((r) => r.check_out).map(() => q.data.date) : [],
-  );
-  const offDays = [...new Set(offSchedule)];
+  const q = useAttendanceDays(store, addDays(today, 1 - PENDING_DAYS), today);
+  const loading = q.isLoading;
+  // Newest day first.
+  const items = [...(q.data ?? [])].reverse().flatMap(pendingOf);
   return (
     <section className="rounded-xl border bg-card p-3 text-sm">
       <h3 className="font-semibold">
         Cần xử lý trong {PENDING_DAYS} ngày qua
-        {!loading && ` (${items.length})`}
+        {q.data && ` (${items.length})`}
       </h3>
       {loading && <p className="text-muted-foreground">Đang kiểm tra…</p>}
-      {!loading && items.length === 0 && (
+      {q.error && (
+        <p role="alert" className="text-red-700">
+          Chưa tải được danh sách này. Tải lại trang để thử lại.
+        </p>
+      )}
+      {q.data && items.length === 0 && (
         <p className="text-green-700">Không còn việc nào cần xử lý.</p>
       )}
       {items.length > 0 && (
@@ -232,20 +231,6 @@ function PendingList({
             </li>
           ))}
         </ul>
-      )}
-      {offDays.length > 0 && (
-        <p className="mt-2 text-muted-foreground">
-          Có {offSchedule.length} lượt chấm công ngoài lịch (vẫn được tính giờ), ngày:{" "}
-          {offDays.map((d, i) => (
-            <span key={d}>
-              {i > 0 && ", "}
-              <button type="button" className="underline" onClick={() => onPick(d)}>
-                {shortDate(d)}
-              </button>
-            </span>
-          ))}
-          . Nếu đó là ca thật, xếp ca trùng giờ ở Xếp lịch là tự gắn vào ca.
-        </p>
       )}
       <p className="mt-1 text-xs text-muted-foreground">
         Bấm vào một dòng để mở đúng ngày đó bên dưới.
@@ -333,6 +318,7 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
           <b>Lý do làm ngoài giờ (nhân viên ghi):</b> {r.ot_note}
         </div>
       )}
+      {r?.forgot_out && !r.self && <ConfirmOut r={r} store={store} />}
       {r?.late && <LateMark r={r} />}
       {r?.early && <LateMark r={r} kind="early" />}
       {r && <History r={r} />}
@@ -349,6 +335,46 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
         />
       )}
     </li>
+  );
+}
+
+/** SQL 54: no Ra ca = no paid time until a manager confirms when the person left. */
+function ConfirmOut({ r, store }: { r: AttendanceRecord; store: string }) {
+  const action = useServerFn(fixAttendance);
+  const m = useAct(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    ["v1-attendance-day", "v1-my-attendance", "v1-inbox"],
+  );
+  return (
+    <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
+      <p>
+        <b>Quên Ra ca.</b> Nếu người này về sớm hoặc về muộn hơn, bấm Sửa để nhập đúng giờ ra.
+      </p>
+      <Button
+        className="mt-2"
+        size="sm"
+        disabled={m.isPending || !r.check_in || !r.end}
+        onClick={() =>
+          m.mutate({
+            record: r.id,
+            assignment: null,
+            store,
+            employee: null,
+            date: null,
+            check_in: r.check_in!,
+            check_out: vnIso(r.date, r.end!),
+            reason: "Quên Ra ca, quản lý xác nhận làm đến hết ca",
+          })
+        }
+      >
+        Xác nhận làm đến hết ca ({r.end})
+      </Button>
+      {m.error && (
+        <p role="alert" className="mt-1 text-red-700">
+          {m.error}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -401,7 +427,7 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
       )}
       {(early ? r.early_status : r.late_status) === undefined ? (
         <p className="text-xs text-muted-foreground">
-          Cần cập nhật cơ sở dữ liệu (SQL {early ? 51 : 37}).
+          Chưa dùng được. Tải lại trang, nếu vẫn vậy thì báo Owner.
         </p>
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -423,14 +449,20 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
             </Button>
           )}
           {st !== "unexcused" && (
-            <Button
+            <ConfirmButton
               size="sm"
               variant="destructive"
+              label={`${no} (trừ điểm)`}
+              title={`${no} và trừ điểm?`}
               disabled={m.isPending}
-              onClick={() => set("unexcused")}
+              onConfirm={() => set("unexcused")}
             >
-              {no} (trừ điểm)
-            </Button>
+              <p>
+                App tạo ngay một vi phạm đã duyệt cho lần{" "}
+                {early ? `về sớm ${r.early_minutes} phút` : `đi muộn ${r.late_minutes} phút`} này.
+              </p>
+              <p>Bấm nhầm thì chọn “{yes}” hoặc “Bỏ chọn” để hủy vi phạm.</p>
+            </ConfirmButton>
           )}
           {st && (
             <Button size="sm" variant="ghost" disabled={m.isPending} onClick={() => set("clear")}>
@@ -454,16 +486,113 @@ function UnscheduledRow({ r, store, date }: { r: AttendanceRecord; store: string
     <li className="rounded-xl border border-amber-400 bg-card p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <b>{r.name}</b> · Vào {hm(r.check_in)} · Ra {hm(r.check_out)} ·{" "}
-          {hoursText(r.paid_minutes)}
+          <b>{r.name}</b> · Vào {hm(r.check_in)} · Ra {hm(r.check_out)} · có mặt{" "}
+          {hoursText(workedMinutes(r))} · tính công {hoursText(r.paid_minutes)}
         </div>
-        <Button size="sm" variant="outline" onClick={() => setEdit((v) => !v)}>
-          Sửa
-        </Button>
+        {!r.self && (
+          <Button size="sm" variant="outline" onClick={() => setEdit((v) => !v)}>
+            Sửa
+          </Button>
+        )}
       </div>
+      {r.check_out && r.pay_status && <ApproveHours key={r.pay_status} r={r} />}
       <History r={r} />
       {edit && <FixForm store={store} date={date} record={r} onDone={() => setEdit(false)} />}
     </li>
+  );
+}
+
+/** SQL 54: an off-schedule punch is paid only for the minutes a manager approves. */
+function ApproveHours({ r }: { r: AttendanceRecord }) {
+  const worked = workedMinutes(r);
+  const [hours, setHours] = useState(String(Math.floor(worked / 60)));
+  const [mins, setMins] = useState(String(worked % 60));
+  const [open, setOpen] = useState(r.pay_status === "pending");
+  const [note, setNote] = useState("");
+  const action = useServerFn(approveHours);
+  const m = useAct(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    ["v1-attendance-day", "v1-my-attendance", "v1-inbox"],
+    () => setOpen(false),
+  );
+  const valid = /^\d+$/.test(hours) && /^\d{1,2}$/.test(mins);
+  const total = valid ? Number(hours) * 60 + Number(mins) : -1;
+  if (r.self)
+    return (
+      <p className="mt-2 text-amber-700">
+        {r.pay_status === "pending"
+          ? "Đây là giờ của bạn: quản lý khác, Partner hoặc Owner duyệt mới được tính."
+          : null}
+      </p>
+    );
+  if (!open)
+    return (
+      <p className="mt-2">
+        {r.pay_status === "refused" ? "Không tính giờ" : `Đã duyệt ${hoursText(r.paid_minutes)}`}
+        {r.pay_by_name ? ` · ${r.pay_by_name}` : ""}
+        {r.pay_note ? ` · “${r.pay_note}”` : ""}{" "}
+        <button type="button" className="underline" onClick={() => setOpen(true)}>
+          Đổi
+        </button>
+      </p>
+    );
+  return (
+    <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
+      <p>
+        <b>Chờ duyệt giờ.</b> Chưa tính tiền cho tới khi bạn duyệt. Nếu đây là ca thật, xếp ca trùng
+        giờ ở Xếp lịch là tự gắn vào ca.
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Input
+          aria-label={`Số giờ duyệt ${r.name ?? ""}`}
+          className="w-16"
+          inputMode="numeric"
+          value={hours}
+          onChange={(e) => setHours(e.target.value)}
+        />
+        giờ
+        <Input
+          aria-label={`Số phút duyệt ${r.name ?? ""}`}
+          className="w-16"
+          inputMode="numeric"
+          value={mins}
+          onChange={(e) => setMins(e.target.value)}
+        />
+        phút
+        <Input
+          className="max-w-xs"
+          placeholder="Ghi chú (không bắt buộc)"
+          maxLength={400}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        <Button
+          size="sm"
+          disabled={m.isPending || total <= 0 || total > worked}
+          onClick={() => m.mutate({ record: r.id, minutes: total, note })}
+        >
+          Duyệt giờ
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={m.isPending}
+          onClick={() => m.mutate({ record: r.id, minutes: 0, note })}
+        >
+          Không tính giờ
+        </Button>
+      </div>
+      {total > worked && (
+        <p className="mt-1 text-red-700">
+          Không duyệt quá thời gian đã chấm ({hoursText(worked)}).
+        </p>
+      )}
+      {m.error && (
+        <p role="alert" className="mt-1 text-red-700">
+          {m.error}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -484,7 +613,7 @@ function FixForm({
   defaults?: { in: string; out: string };
   onDone: () => void;
 }) {
-  const [emp, setEmp] = useState(employees?.[0]?.id ?? "");
+  const [emp, setEmp] = useState("");
   const [tin, setIn] = useState(vnTime(record?.check_in ?? null) || defaults?.in || "");
   const [tout, setOut] = useState(
     vnTime(record?.check_out ?? null) || (record ? "" : defaults?.out || ""),
@@ -522,8 +651,10 @@ function FixForm({
             id="fix-emp"
             className="mt-1 h-9 w-full rounded-md border bg-background px-2"
             value={emp}
+            required
             onChange={(e) => setEmp(e.target.value)}
           >
+            <option value="">Chọn nhân viên</option>
             {employees.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -565,7 +696,7 @@ function FixForm({
         />
       </div>
       <div className="flex gap-2 sm:col-span-2">
-        <Button size="sm" disabled={m.isPending || !tin || !reason.trim()}>
+        <Button size="sm" disabled={m.isPending || !tin || !reason.trim() || (!!employees && !emp)}>
           Lưu
         </Button>
         <Button size="sm" type="button" variant="ghost" onClick={onDone}>
@@ -837,14 +968,17 @@ export function KioskSettings({
               </Button>
             )}
             {!k.revoked_at && (
-              <Button
+              <ConfirmButton
                 size="sm"
                 variant="outline"
+                label="Thu hồi"
+                title={`Thu hồi máy quầy “${k.name}”?`}
                 disabled={mr.isPending}
-                onClick={() => mr.mutate(k.id)}
+                onConfirm={() => mr.mutate(k.id)}
               >
-                Thu hồi
-              </Button>
+                <p>Máy này ngừng hiện mã QR ngay, nhân viên không quét được nữa.</p>
+                <p>Không khôi phục được link cũ, muốn dùng lại phải tạo link mới.</p>
+              </ConfirmButton>
             )}
           </li>
         ))}

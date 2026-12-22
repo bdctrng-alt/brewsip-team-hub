@@ -314,6 +314,7 @@ function ResponseEditor({
   const [completed, setCompleted] = useState(response?.completed ?? false);
   const [note, setNote] = useState(response?.note ?? "");
   const [paths, setPaths] = useState(response?.evidence_paths ?? []);
+  const [noteOpen, setNoteOpen] = useState(!!response?.note);
   const save = useServerFn(saveResponse);
   const mutation = useOperationalWrite(
     (data: {
@@ -324,18 +325,58 @@ function ResponseEditor({
       evidence_paths: string[];
     }) => save({ data }),
   );
+  // One tap saves; the box goes back when the save is refused.
+  const store = (change: { completed?: boolean; evidence_paths?: string[] }) =>
+    mutation.mutate(
+      {
+        run_id: run.id,
+        item_id: item.id,
+        completed: change.completed ?? completed,
+        note,
+        evidence_paths: change.evidence_paths ?? paths,
+      },
+      {
+        onSuccess: (r) => {
+          if (!r.ok) setCompleted(response?.completed ?? false);
+        },
+      },
+    );
+  const needsPhoto = item.evidence_required && !paths.length;
   return (
     <article className="space-y-3 rounded-lg border p-4">
-      <h3 className="font-medium">
-        {item.time ? `${item.time} · ` : ""}
-        {item.label}
-      </h3>
+      {writable ? (
+        <label className="flex min-h-11 cursor-pointer items-center gap-3">
+          <input
+            type="checkbox"
+            aria-label={`Đã làm xong: ${item.label}`}
+            className="size-6 shrink-0 accent-primary"
+            checked={completed}
+            disabled={mutation.isPending || (needsPhoto && !completed)}
+            onChange={(e) => {
+              setCompleted(e.target.checked);
+              store({ completed: e.target.checked });
+            }}
+          />
+          <span className="font-medium">
+            {item.time ? `${item.time} · ` : ""}
+            {item.label}
+          </span>
+        </label>
+      ) : (
+        <h3 className="font-medium">
+          {item.time ? `${item.time} · ` : ""}
+          {item.label}
+        </h3>
+      )}
       <p className="text-xs text-muted-foreground">
         {item.required ? "Bắt buộc" : "Không bắt buộc"}
         {` · ${item.weight ?? 2} điểm`}
         {item.evidence_required ? " · Cần chụp ảnh" : ""}
         {weekdayText(item.weekdays) ? ` · Chỉ làm ${weekdayText(item.weekdays)}` : ""}
       </p>
+      {writable && needsPhoto && !completed && (
+        <p className="text-sm text-amber-800">Tải ảnh lên trước, rồi mới đánh dấu xong được.</p>
+      )}
       {response && (
         <p className="text-xs">
           {response.completed ? "Đã xong" : "Chưa xong"} · Người làm:{" "}
@@ -343,52 +384,61 @@ function ResponseEditor({
           {new Date(response.performed_at).toLocaleString("vi-VN")}
         </p>
       )}
-      {writable ? (
-        <>
-          <label className="flex gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={completed}
-              onChange={(e) => setCompleted(e.target.checked)}
-            />
-            Đã làm xong
-          </label>
-          <label className="block space-y-1 text-sm">
-            <span>Ghi chú cho {item.label}</span>
-            <textarea
-              className="min-h-20 w-full rounded-md border bg-background p-2"
-              maxLength={2000}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </label>
-          <FileUpload kind="runs" id={run.id} onUploaded={(p) => setPaths((old) => [...old, p])} />
-        </>
-      ) : (
+      {!writable && (
         <p className="whitespace-pre-wrap text-sm">{response?.note || "Không có ghi chú."}</p>
+      )}
+      {writable && item.evidence_required && (
+        <FileUpload
+          kind="runs"
+          id={run.id}
+          onUploaded={(p) => {
+            const next = [...paths, p];
+            setPaths(next);
+            store({ evidence_paths: next });
+          }}
+        />
       )}
       {paths.map((p) => (
         <PrivateFile key={p} path={p} />
       ))}
       <OperationError error={mutation.error} />
-      {writable && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={mutation.isPending || (completed && item.evidence_required && !paths.length)}
-          onClick={() =>
-            mutation.mutate({
-              run_id: run.id,
-              item_id: item.id,
-              completed,
-              note,
-              evidence_paths: paths,
-            })
-          }
-        >
-          Lưu
-        </Button>
-      )}
+      {writable &&
+        (noteOpen ? (
+          <div className="space-y-2">
+            <label className="block space-y-1 text-sm">
+              <span>Ghi chú cho {item.label}</span>
+              <textarea
+                className="min-h-20 w-full rounded-md border bg-background p-2"
+                maxLength={2000}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </label>
+            {!item.evidence_required && (
+              <FileUpload
+                kind="runs"
+                id={run.id}
+                onUploaded={(p) => {
+                  const next = [...paths, p];
+                  setPaths(next);
+                  store({ evidence_paths: next });
+                }}
+              />
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={mutation.isPending || note === (response?.note ?? "")}
+              onClick={() => store({})}
+            >
+              Lưu ghi chú
+            </Button>
+          </div>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={() => setNoteOpen(true)}>
+            Thêm ghi chú hoặc ảnh
+          </Button>
+        ))}
     </article>
   );
 }
@@ -399,7 +449,9 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
     queryKey: ["v1-shift", access?.userId, id],
     queryFn: () => fetch({ data: { id } }),
     retry: false,
-    refetchInterval: 15000,
+    // Colleagues tick the same list: a fresh copy each minute and when coming back to the tab.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
   const complete = useServerFn(completeShift);
   const mutation = useOperationalWrite((data: { id: string }) => complete({ data }));
@@ -424,7 +476,7 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
             : "Đang tải…"}
         </DialogDescription>
         <p className="text-xs text-muted-foreground">
-          Tự cập nhật mỗi 15 giây. Muốn xem ngay thì bấm Tải lại.
+          Bấm vào ô là lưu ngay. Danh sách tự cập nhật mỗi phút.
         </p>
         <Button
           variant="outline"
@@ -449,7 +501,7 @@ export function ShiftDetails({ id, onClose }: { id: string; onClose: () => void 
                 const response = query.data.responses.find((r) => r.item_id === item.id);
                 return (
                   <ResponseEditor
-                    key={`${item.id}:${response?.performed_at ?? "new"}`}
+                    key={`${item.id}:${response?.updated_at ?? response?.performed_at ?? "new"}`}
                     run={run}
                     item={item}
                     response={response}

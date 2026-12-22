@@ -21,6 +21,8 @@ export type PayLine = {
   adjust: number;
   adjust_reason: string | null;
   total: number;
+  /** Why the pay is split: joined, left, moved store or changed pay mid-month (SQL 55). */
+  pay_note?: string | null;
   month?: string;
   store_name?: string;
 };
@@ -67,6 +69,7 @@ export type MyStorePay = {
   ot_pay: number;
   earned: number;
   advance: number;
+  pay_note?: string | null;
 };
 
 export const PAY_STATUS: Record<PaySheet["status"], string> = {

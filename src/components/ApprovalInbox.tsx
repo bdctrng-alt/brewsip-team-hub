@@ -6,6 +6,7 @@ import { getInbox } from "@/lib/inbox.functions";
 import { INBOX, inboxRows, type InboxItem } from "@/lib/inbox";
 import { useAuth } from "@/components/AuthProvider";
 import { useStore } from "@/components/StoreContext";
+import { LoadError } from "@/components/LoadError";
 
 /**
  * Owner 2026-12-20: everything waiting for a Quản lý-or-higher decision, on Tổng quan.
@@ -26,6 +27,7 @@ export function ApprovalInbox() {
     refetchOnWindowFocus: true,
   });
   const rows = inboxRows(q.data ?? []);
+  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
   if (!rows.length) return null;
   const total = rows.reduce((n, r) => n + r.count, 0);
   const open = (r: InboxItem) => {

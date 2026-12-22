@@ -1,7 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
+import { contractOf } from "./contract.server";
 import {
   tokenIssuedByStaging,
+  tokenSubject,
   can,
   hasOperationalAccess,
   resolveTarget,
@@ -38,14 +40,13 @@ export async function v1Caller() {
       fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(8000) }),
     },
   });
-  const { data, error } = await supabase.auth.getUser(token);
-  if (error || !data.user) throw new Error("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
-  const id = data.user.id;
-  // Probe the canonical schema contract before allowing any business reads/writes.
-  const contract = await supabase.rpc("brewsip_v1_contract");
-  if (contract.error || contract.data !== 1)
-    throw new Error("Cơ sở dữ liệu chưa có schema V1 đã nghiệm thu.");
-  const [profile, roles, memberships, stores] = await Promise.all([
+  // The token names the person; everything is asked at once and nothing is returned until the auth
+  // server has confirmed that same person. The database also checks the token on every query.
+  const id = tokenSubject(token);
+  if (!id) throw new Error("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
+  const [user, contract, profile, roles, memberships, stores] = await Promise.all([
+    supabase.auth.getUser(token),
+    contractOf({ supabase, target: target.name }, "brewsip_v1_contract"),
     supabase.from("profiles").select("is_active").eq("id", id).maybeSingle(),
     supabase.from("user_roles").select("role").eq("user_id", id),
     supabase
@@ -54,6 +55,10 @@ export async function v1Caller() {
       .eq("user_id", id),
     supabase.from("stores").select("id,store_name,is_active").eq("is_active", true),
   ]);
+  if (user.error || user.data.user?.id !== id)
+    throw new Error("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
+  if (contract.error || contract.data !== 1)
+    throw new Error("Ứng dụng đang được cập nhật. Thử lại sau ít phút hoặc báo Owner.");
   if ([profile, roles, memberships, stores].some((r) => r.error))
     throw new Error("Không tải được quyền truy cập. Truy cập đã bị chặn.");
   const access: Access = {
@@ -89,7 +94,12 @@ export async function readEmployees(input: {
     if (ids.length) query = query.or(`store_id.in.(${ids.join(",")}),user_id.eq.${access.userId}`);
     else query = query.eq("user_id", access.userId);
   }
-  if (input.q) query = query.ilike("full_name", `%${input.q.replace(/[%_]/g, "")}%`);
+  // Name, staff code or phone; characters with a meaning in the filter syntax are dropped.
+  const words = (input.q ?? "").replace(/[%_*,()"'\\:.]/g, "").trim();
+  if (words)
+    query = query.or(
+      ["full_name", "employee_code", "phone"].map((c) => `${c}.ilike."%${words}%"`).join(","),
+    );
   if (input.status) query = query.eq("status", input.status);
   if (input.type) query = query.eq("employment_type", input.type);
   const { data, count, error } = await query;
@@ -129,7 +139,9 @@ export async function writeEmployee(input: EmployeeInput) {
           : result.error.code === "23514"
             ? "Có thông tin không hợp lệ. Kiểm tra lại ngày tháng và số điện thoại."
             : result.error.code === "42501"
-              ? "Bạn không có quyền lưu hồ sơ ở cửa hàng này."
+              ? /cấp thấp hơn/.test(result.error.message ?? "")
+                ? "Chỉ sửa được hồ sơ của người có cấp thấp hơn bạn."
+                : "Bạn không có quyền lưu hồ sơ ở cửa hàng này."
               : "Không lưu được hồ sơ. Kiểm tra quyền và dữ liệu.",
     );
   return { id: result.data.id as string };

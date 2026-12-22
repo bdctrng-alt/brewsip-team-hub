@@ -438,8 +438,8 @@ function Raises() {
     queryFn: () => fetchCandidates({ data: storeArg }),
     enabled: allowed && !!store,
     retry: false,
-    // L3: the proposer's and the approver's screens stay in sync without a reload.
-    refetchInterval: 15_000,
+    // L3: the proposer's and the approver's screens stay in sync when they come back to the tab.
+    refetchOnWindowFocus: true,
   });
   const proposals = useQuery({
     queryKey: ["v1-raises", "proposals", access?.userId, store, s],
@@ -449,7 +449,7 @@ function Raises() {
       }),
     enabled: allowed && !!store,
     retry: false,
-    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   });
   // Heavier than the lists (scores of 7 months), so it is not polled.
   const suggestions = useQuery({

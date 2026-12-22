@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -60,6 +60,12 @@ function Violations() {
     }
   }, [search.id]);
   const [history, setHistory] = useState("");
+  // On a phone the panel sits below the whole list: bring it into view when something opens in it.
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if ((form || detail || history) && !window.matchMedia?.("(min-width: 1280px)").matches)
+      panel.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [form, detail, history]);
   const fetch = useServerFn(listViolations);
   const query = useQuery({
     queryKey: ["v1-violations", access?.userId, store, search],
@@ -208,8 +214,9 @@ function Violations() {
                     </span>
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {employees.find((e) => e.id === r.employee_id)?.full_name ?? r.employee_id} ·{" "}
-                    {formatDay(r.incident_date)} · trừ {r.rule_snapshot?.point_deduction} điểm
+                    {employees.find((e) => e.id === r.employee_id)?.full_name ??
+                      "Nhân viên không còn ở cửa hàng này"}{" "}
+                    · {formatDay(r.incident_date)} · trừ {r.rule_snapshot?.point_deduction} điểm
                   </p>
                   <p className="my-2 line-clamp-2 text-sm">{r.description}</p>
                   <Button
@@ -254,7 +261,7 @@ function Violations() {
             </div>
           )}
         </div>
-        <div className="space-y-4">
+        <div ref={panel} className="order-first scroll-mt-20 space-y-4 xl:order-none">
           {history && <RuleHistory key={history} id={history} />}
           {form && (
             <Button variant="ghost" onClick={() => setForm(null)}>

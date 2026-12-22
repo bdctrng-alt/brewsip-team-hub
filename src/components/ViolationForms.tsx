@@ -290,9 +290,10 @@ export function ViolationDetail({
   const r = query.data?.record;
   const v = query.data?.violator;
   const own = ownProp || (!!r && ownIds.includes(r.employee_id));
-  // Nobody but the Owner approves a report they wrote themselves.
+  // Nobody but the Owner approves a report they wrote themselves or one about themselves.
   const approver =
     !!r &&
+    (!own || !!access?.owner) &&
     can(access, "violations.approve", r.store_id) &&
     (r.reported_by !== access?.userId || !!access?.owner);
   // SQL 42: an approved record the violator has explained can be cancelled ("Hủy trừ điểm").

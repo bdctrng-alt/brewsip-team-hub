@@ -1,10 +1,15 @@
-import { QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
+import { notifySaved } from "./lib/saved-toast";
 
 export const getRouter = () => {
   // One client per request: a module-level QueryClient leaks cached data between SSR requests.
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({
+    mutationCache: new MutationCache({
+      onSuccess: (data, _vars, _ctx, mutation) => notifySaved(data, !!mutation.meta?.["quiet"]),
+    }),
+  });
 
   const router = createRouter({
     routeTree,

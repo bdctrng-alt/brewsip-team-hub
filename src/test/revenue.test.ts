@@ -71,7 +71,7 @@ describe("revenue tiers", () => {
 describe("revenue server", () => {
   it("stays locked until SQL 14 is applied", async () => {
     contract = 6;
-    await expect(readMonth({ month: "2026-12" })).rejects.toThrow(/SQL 14/);
+    await expect(readMonth({ month: "2026-12" })).rejects.toThrow(/đang được cập nhật/);
   });
   it("passes the month and store to the database", async () => {
     await readMonth({ month: "2026-12", store });

@@ -322,6 +322,10 @@ function SalaryForm({
           />
         </div>
       </div>
+      <p className="text-xs text-muted-foreground">
+        Bảng lương tính mức mới từ ngày áp dụng, các ngày trước đó giữ mức cũ. Người mới thì nhập
+        đúng ngày bắt đầu làm.
+      </p>
       {error && <p role="alert">{error}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={m.isPending || (!hourly.trim() && !base.trim())}>

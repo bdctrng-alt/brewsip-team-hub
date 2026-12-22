@@ -1,5 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { createFileRoute, useBlocker } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { confirmLeave, setUnsaved } from "@/lib/unsaved";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -78,7 +79,11 @@ function useWrite<T>(action: (d: T) => Promise<unknown>, onSaved?: () => void) {
     onMutate: () => setSaved(false),
     onSuccess: async (err) => {
       setError(err);
-      if (err) return;
+      if (err) {
+        // A refused save usually means someone else changed the week: fetch it so the page can offer it.
+        void client.invalidateQueries({ queryKey: ["v1-schedule"] });
+        return;
+      }
       setSaved(true);
       await Promise.all(
         ["v1-schedule", "v1-my-shifts"].map((k) => client.invalidateQueries({ queryKey: [k] })),
@@ -182,7 +187,7 @@ function SchedulePage() {
               </TabsContent>
               {d.can_manage && (
                 <TabsContent value="xep-lich">
-                  <ScheduleTab key={`${store}-${week}-${d.updated_at}`} d={d} store={store} />
+                  <ScheduleTab key={`${store}-${week}`} d={d} store={store} />
                 </TabsContent>
               )}
               <TabsContent value="lich">
@@ -359,15 +364,38 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
 
 // ───────── Xếp lịch (Quản lý trở lên) ─────────
 
+/** Asks before leaving the week, the tab or the page while there are unsaved ticks. */
+function useUnsavedWarning(dirty: boolean) {
+  useEffect(() => {
+    setUnsaved(dirty);
+    return () => setUnsaved(false);
+  }, [dirty]);
+  useBlocker({
+    shouldBlockFn: () => dirty && !confirmLeave(),
+    enableBeforeUnload: () => dirty,
+    disabled: !dirty,
+  });
+}
+
 function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
   const [picks, setPicks] = useState(() => new Set(d.assignments.map(pickKey)));
   const [dirty, setDirty] = useState(false);
+  // The saved week these ticks started from. A newer one replaces them only when nothing is unsaved.
+  const [base, setBase] = useState(d);
+  const reload = () => {
+    setBase(d);
+    setPicks(new Set(d.assignments.map(pickKey)));
+    setDirty(false);
+  };
+  if (base !== d && !dirty) reload();
+  useUnsavedWarning(dirty);
   const save = useServerFn(saveSchedule);
   const pub = useServerFn(publishSchedule);
   const ms = useWrite(
     (data: Parameters<typeof save>[0]["data"]) => save({ data }),
     () => setDirty(false),
   );
+  const newer = dirty && !ms.isPending && base.updated_at !== d.updated_at;
   const mp = useWrite((data: Parameters<typeof pub>[0]["data"]) => pub({ data }));
   const types = useMemo(() => {
     const used = new Set(d.assignments.map((a) => a.shift_type_id));
@@ -439,10 +467,12 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
         </p>
       </div>
       <ScheduleGrid d={d} store={store} today={localDate()} picks={picks} onToggle={toggle} />
-      <div className="sticky bottom-2 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow">
+      <div className="sticky bottom-2 z-20 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow">
         <Button
-          disabled={ms.isPending || hasClash}
-          onClick={() => ms.mutate({ store, week: d.week_start, items: items() })}
+          disabled={ms.isPending || hasClash || newer}
+          onClick={() =>
+            ms.mutate({ store, week: d.week_start, items: items(), expected: base.updated_at })
+          }
         >
           Lưu lịch ({total} lượt)
         </Button>
@@ -464,10 +494,20 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
             Chuyển về nháp
           </Button>
         )}
-        {dirty && <span className="text-sm text-amber-700">Có thay đổi chưa lưu</span>}
+        {dirty && !newer && <span className="text-sm text-amber-700">Có thay đổi chưa lưu</span>}
+        {newer && (
+          <span role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700">
+            Tuần này vừa có người khác sửa. Phần bạn đang xếp chưa lưu.
+            <Button size="sm" variant="outline" onClick={reload}>
+              Bỏ phần chưa lưu, tải lịch mới
+            </Button>
+          </span>
+        )}
         {hasClash && <span className="text-sm text-red-700">Có người bị xếp 2 ca trùng giờ</span>}
         {ms.saved && !dirty && !ms.error && <span className="text-sm text-green-700">Đã lưu.</span>}
-        {(ms.error || mp.error) && <p role="alert">{ms.error || mp.error}</p>}
+        {((dirty && !newer && ms.error) || mp.error) && (
+          <p role="alert">{(dirty && !newer && ms.error) || mp.error}</p>
+        )}
       </div>
       {name.size === 0 && <p className="text-sm">Cửa hàng chưa có nhân viên đang làm.</p>}
     </div>

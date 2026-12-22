@@ -69,3 +69,52 @@ export function describeActivity(action: string, table: string) {
     return a;
   return `${a} ${t}`;
 }
+
+/** Field names in "Lịch sử thay đổi" → "Xem chi tiết". */
+const FIELDS: Record<string, string> = {
+  full_name: "Họ tên",
+  employee_code: "Mã nhân viên",
+  phone: "Số điện thoại",
+  position: "Vị trí",
+  employment_type: "Loại hợp đồng",
+  start_date: "Ngày vào làm",
+  end_date: "Ngày nghỉ việc",
+  date_of_birth: "Ngày sinh",
+  status: "Trạng thái",
+  is_active: "Đang hoạt động",
+  is_probation: "Thử việc",
+  store_id: "Mã cửa hàng",
+  store_name: "Tên cửa hàng",
+  address: "Địa chỉ",
+  user_id: "Mã tài khoản",
+  role: "Vai trò",
+  can_view_compensation: "Được xem lương",
+  can_approve: "Được duyệt thay Owner",
+  base_salary: "Lương tháng",
+  hourly_rate: "Lương theo giờ",
+  email: "Email",
+  note: "Ghi chú",
+  reason: "Lý do",
+  effective_date: "Áp dụng từ ngày",
+};
+const VALUES: Record<string, string> = {
+  true: "có",
+  false: "không",
+  active: "Đang làm",
+  inactive: "Tạm ngừng",
+  resigned: "Đã nghỉ việc",
+  part_time: "Part-time",
+  full_time: "Full-time",
+  owner: "Owner",
+  operating_partner: "Operating Partner",
+  partner: "Partner",
+  manager: "Quản lý",
+  shift_leader: "Trưởng ca",
+  staff: "Nhân viên",
+};
+export const auditField = (f: string) => FIELDS[f] ?? f;
+export function auditValue(v: string | null) {
+  if (v === null || v === "") return "(trống)";
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  return VALUES[v] ?? (day ? `${day[3]}/${day[2]}/${day[1]}` : v);
+}

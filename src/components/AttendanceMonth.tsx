@@ -1,7 +1,5 @@
 import { useState } from "react";
-import { useQueries } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-import { getAttendanceDay } from "@/lib/attendance.functions";
+import { useAttendanceDays } from "@/components/useAttendanceDays";
 import { monthTable, shortHours, type MonthCell } from "@/lib/attendance";
 import { addDays } from "@/lib/schedule";
 import { Button } from "@/components/ui/button";
@@ -73,18 +71,10 @@ export function AttendanceMonth({
 }) {
   const [month, setMonth] = useState(today.slice(0, 7));
   const days = monthDays(month);
-  const fetchDay = useServerFn(getAttendanceDay);
-  const qs = useQueries({
-    queries: days.map((date) => ({
-      queryKey: ["v1-attendance-day", store, date],
-      queryFn: () => fetchDay({ data: { store, date } }),
-      retry: false,
-      staleTime: 60_000,
-    })),
-  });
-  const loading = qs.some((q) => q.isLoading);
-  const error = qs.find((q) => q.error)?.error;
-  const rows = monthTable(qs.flatMap((q) => (q.data ? [q.data] : [])));
+  const q = useAttendanceDays(store, days[0]!, days[days.length - 1]!);
+  const loading = q.isLoading;
+  const error = q.error;
+  const rows = monthTable(q.data ?? []);
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
@@ -119,7 +109,7 @@ export function AttendanceMonth({
       </p>
       {loading && <p className="text-sm">Đang tải cả tháng…</p>}
       {error && <p role="alert">{error.message}</p>}
-      {!loading && rows.length === 0 && (
+      {!loading && !error && rows.length === 0 && (
         <p className="text-sm">Tháng này chưa có lịch hay chấm công.</p>
       )}
       {rows.length > 0 && (

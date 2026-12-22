@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { v1Caller } from "./v1.server";
+import { contractOf } from "./contract.server";
 import { isStagingTarget, PRODUCTION_REF, PRODUCTION_URL, STAGING_URL } from "./access";
 import {
   ADMIN_CONTRACT,
@@ -21,7 +22,7 @@ import {
  */
 export async function adminCaller() {
   const ctx = await v1Caller();
-  const contract = await ctx.supabase.rpc("brewsip_admin_contract");
+  const contract = await contractOf(ctx, "brewsip_admin_contract");
   if (contract.error || contract.data !== ADMIN_CONTRACT)
     throw new Error("Cơ sở dữ liệu chưa có schema Trung tâm quản trị đã nghiệm thu.");
   if (!ctx.access.active || !ctx.access.owner)
@@ -271,6 +272,13 @@ export async function readAudit(input: {
   if (r.error) fail("Không tải được nhật ký quản trị.", r.error);
   const rows = (r.data ?? []) as AuditRow[];
   return { rows: rows.slice(0, 50), more: rows.length > 50 };
+}
+/** What one log entry changed: field, before, after (Owner only, SQL 55). */
+export async function readAuditChanges(id: string) {
+  const { supabase } = await adminCaller();
+  const r = await supabase.rpc("brewsip_admin_audit_changes", { _id: id });
+  if (r.error) fail("Không tải được chi tiết thay đổi.", r.error);
+  return (r.data ?? []) as { field: string; old: string | null; new: string | null }[];
 }
 export async function readStoreScope(input: { store_id: string }) {
   const { supabase } = await adminCaller();

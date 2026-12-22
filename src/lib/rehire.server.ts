@@ -1,12 +1,15 @@
 import type { z } from "zod";
 import { v1Caller } from "./v1.server";
+import { contractOf } from "./contract.server";
 import type { rehireInput, StatusEvents } from "./rehire";
 
 async function caller() {
   const ctx = await v1Caller();
-  const c = await ctx.supabase.rpc("brewsip_rehire_contract");
+  const c = await contractOf(ctx, "brewsip_rehire_contract");
   if (c.error || c.data !== 25)
-    throw new Error("Chức năng cho quay lại làm chưa bật: cơ sở dữ liệu chưa có SQL 25.");
+    throw new Error(
+      "Chức năng cho quay lại làm chưa bật: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.",
+    );
   return ctx;
 }
 function fail(error: { message?: string } | null, message: string) {

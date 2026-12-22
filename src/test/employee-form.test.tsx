@@ -104,6 +104,9 @@ describe("Employee create form", () => {
     save.mockResolvedValue({ id: "saved" });
     const onSaved = open(existing);
     fireEvent.change(screen.getByLabelText("Trạng thái"), { target: { value: "resigned" } });
+    // Asks once more first: saving locks the person's login.
+    fireEvent.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
+    expect(save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]?.[0].data.status).toBe("resigned");

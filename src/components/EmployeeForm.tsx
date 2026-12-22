@@ -17,6 +17,7 @@ import { saveEmployee } from "@/lib/v1.functions";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { ConfirmButton } from "./ConfirmButton";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
 
 export type SavedEmployee = { full_name: string; created: boolean; employee: EmployeeInput };
@@ -117,8 +118,8 @@ export function EmployeeFields({
       onSaved({ full_name: form.full_name.trim(), created: !employee, employee: form });
     },
   });
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  function submit(event?: FormEvent) {
+    event?.preventDefault();
     const parsed = employeeInput.safeParse(form);
     if (!parsed.success) {
       setValidation(validationMessage(form));
@@ -282,9 +283,21 @@ export function EmployeeFields({
         </p>
       )}
       <div className="flex gap-2">
-        <Button type="submit" className="flex-1" disabled={mutation.isPending}>
-          {mutation.isPending ? "Đang lưu…" : "Lưu hồ sơ"}
-        </Button>
+        {form.status === "resigned" && employee && employee.status !== "resigned" ? (
+          <ConfirmButton
+            label="Lưu hồ sơ"
+            title={`Cho ${form.full_name.trim() || "người này"} nghỉ việc?`}
+            disabled={mutation.isPending}
+            onConfirm={() => submit()}
+          >
+            <p>Tài khoản đăng nhập của người này bị khóa ngay sau khi lưu.</p>
+            <p>Muốn cho quay lại làm, chỉ Owner hoặc Partner mở lại được.</p>
+          </ConfirmButton>
+        ) : (
+          <Button type="submit" className="flex-1" disabled={mutation.isPending}>
+            {mutation.isPending ? "Đang lưu…" : "Lưu hồ sơ"}
+          </Button>
+        )}
         {onCancel && (
           <Button type="button" variant="outline" disabled={mutation.isPending} onClick={onCancel}>
             Hủy

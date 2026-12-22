@@ -153,6 +153,17 @@ export function tokenIssuer(token: string) {
     return null;
   }
 }
+/** The person a token says it belongs to; only trusted once the Auth server has confirmed it. */
+export function tokenSubject(token: string): string | null {
+  const part = token.split(".")[1];
+  if (!part) return null;
+  try {
+    const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as { sub?: unknown };
+    return typeof json.sub === "string" && /^[0-9a-f-]{36}$/i.test(json.sub) ? json.sub : null;
+  } catch {
+    return null;
+  }
+}
 /** The access token must be issued by the Staging Auth server, never Production. */
 export function tokenIssuedByStaging(token: string) {
   return tokenIssuer(token) === `${STAGING_URL}/auth/v1`;

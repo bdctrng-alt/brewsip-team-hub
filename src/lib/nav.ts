@@ -79,12 +79,12 @@ export const ROLES = [
   {
     key: "operating_partner",
     label: "Operating Partner",
-    desc: "Tuyển dụng, điều hành và giám sát cửa hàng được giao; duyệt khi được Owner ủy quyền",
+    desc: "Tuyển dụng, điều hành và giám sát cửa hàng được giao; xem và lập bảng lương; duyệt khi được Owner ủy quyền",
   },
   {
     key: "partner",
     label: "Đối tác giám sát",
-    desc: "Theo dõi báo cáo và kết quả kinh doanh; đề xuất KPI và tăng lương",
+    desc: "Theo dõi báo cáo và kết quả kinh doanh; đề xuất KPI; sửa lương, duyệt tăng lương và bảng lương",
   },
   {
     key: "manager",

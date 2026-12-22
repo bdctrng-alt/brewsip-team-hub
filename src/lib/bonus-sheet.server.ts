@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { v1Caller } from "./v1.server";
+import { contractOf } from "./contract.server";
 import { staffScores } from "./mykpi";
 import type {
   BonusSettings,
@@ -17,9 +18,11 @@ import type {
 
 async function caller() {
   const ctx = await v1Caller();
-  const c = await ctx.supabase.rpc("brewsip_bonus_contract");
+  const c = await contractOf(ctx, "brewsip_bonus_contract");
   if (c.error || c.data !== 15)
-    throw new Error("Bảng thưởng tháng đang khóa: cơ sở dữ liệu chưa có SQL 15.");
+    throw new Error(
+      "Bảng thưởng tháng đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.",
+    );
   return ctx;
 }
 function fail(error: { message?: string } | null, message: string) {

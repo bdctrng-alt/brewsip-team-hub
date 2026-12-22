@@ -7,10 +7,13 @@ import { useState } from "react";
 export function useOperationalWrite<T, R>(
   action: (data: T) => Promise<R>,
   onSaved?: (result: R) => void,
+  /** quiet = opening or uploading a file: no "Đã lưu." notice. */
+  quiet = false,
 ) {
   const client = useQueryClient();
   const [error, setError] = useState("");
   const mutation = useMutation({
+    meta: { quiet },
     mutationFn: async (data: T) => {
       try {
         return { ok: true as const, result: await action(data) };
@@ -50,6 +53,7 @@ export function FileUpload({
   const mutation = useOperationalWrite(
     (data: FormData) => upload({ data }),
     (r) => onUploaded(r.path),
+    true,
   );
   return (
     <div className="space-y-2">
@@ -74,7 +78,11 @@ export function FileUpload({
           e.target.value = "";
         }}
       />
-      <p className="text-xs text-muted-foreground">Tệp tối đa 50 MB. Tải xong nhớ bấm Lưu.</p>
+      <p className="text-xs text-muted-foreground">
+        {kind === "runs"
+          ? "Ảnh tự lưu sau khi tải xong."
+          : "Tệp tối đa 50 MB. Tải xong nhớ bấm Lưu."}
+      </p>
       {mutation.isPending && <p role="status">Đang tải tệp…</p>}
       {mutation.error && <p role="alert">{mutation.error}</p>}
     </div>
@@ -86,6 +94,7 @@ export function PrivateFile({ path }: { path: string }) {
   const mutation = useOperationalWrite(
     (data: { path: string }) => read({ data }),
     (r) => setUrl(r.url),
+    true,
   );
   return (
     <div className="space-y-2">

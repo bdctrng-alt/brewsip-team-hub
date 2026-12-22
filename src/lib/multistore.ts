@@ -24,4 +24,6 @@ export const storeLinkInput = z.object({
   hourly_rate: z.number().int().min(0).max(10_000_000),
   is_active: z.boolean(),
   note: z.string().max(500),
+  /** Day the new pay starts; empty = today (SQL 55). */
+  effective_date: z.union([z.literal(""), z.iso.date()]).default(""),
 });

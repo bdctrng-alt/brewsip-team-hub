@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowDown, ArrowUp, ListOrdered, Plus, Star } from "lucide-react";
-import { getAttendanceDay } from "@/lib/attendance.functions";
+import { useAttendanceDays } from "@/components/useAttendanceDays";
 import { saveRowOrder } from "@/lib/schedule.functions";
 import type { DayShift } from "@/lib/attendance";
 import {
@@ -62,6 +62,34 @@ const hm = (iso: string | null | undefined) =>
       }).format(new Date(iso))
     : "--:--";
 
+/** Phones show one day at a time ("" = the whole week, scrolling sideways); wider screens always the week. */
+function usePhoneDay(days: string[], today: string) {
+  const first = days.includes(today) ? today : days[0]!;
+  const [picked, setPicked] = useState<string | null>(null);
+  const day = picked === "" || (picked && days.includes(picked)) ? picked : first;
+  const chip = (value: string, text: string) => (
+    <button
+      key={value || "week"}
+      type="button"
+      aria-pressed={day === value}
+      className={`min-h-10 shrink-0 rounded-lg border px-3 text-sm ${day === value ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}
+      onClick={() => setPicked(value)}
+    >
+      {text}
+    </button>
+  );
+  return {
+    day,
+    hide: (d: string) => (day && d !== day ? "hidden sm:table-cell" : ""),
+    tabs: (
+      <div className="flex gap-1.5 overflow-x-auto pb-1 sm:hidden" aria-label="Chọn ngày">
+        {days.map((d) => chip(d, gridDayLabel(d)))}
+        {chip("", "Cả tuần")}
+      </div>
+    ),
+  };
+}
+
 export function ScheduleGrid({
   d,
   store,
@@ -76,22 +104,15 @@ export function ScheduleGrid({
   onToggle: (p: Pick) => void;
 }) {
   const days = weekDays(d.week_start);
-  const fetchDay = useServerFn(getAttendanceDay);
-  // Real check-in/out only exists up to today; future days need no request.
-  const att = useQueries({
-    queries: days.map((day) => ({
-      queryKey: ["v1-attendance-day", store, day],
-      queryFn: () => fetchDay({ data: { store, date: day } }),
-      enabled: day <= today,
-      retry: false,
-      staleTime: 60_000,
-    })),
-  });
+  const phone = usePhoneDay(days, today);
+  // Real check-in/out only exists up to today; a future week needs no request.
+  const last = days[days.length - 1]!;
+  const att = useAttendanceDays(store, days[0]!, last < today ? last : today);
   const byAssignment = useMemo(() => {
     const m = new Map<string, DayShift>();
-    for (const q of att) for (const s of q.data?.shifts ?? []) m.set(s.assignment_id, s);
+    for (const day of att.data ?? []) for (const s of day.shifts) m.set(s.assignment_id, s);
     return m;
-  }, [att]);
+  }, [att.data]);
   const saved = useMemo(() => new Map(d.assignments.map((a) => [pickKey(a), a])), [d]);
   const typeById = useMemo(() => new Map(d.shift_types.map((t) => [t.id, t])), [d]);
   const types = useMemo(() => {
@@ -166,6 +187,11 @@ export function ScheduleGrid({
             <ListOrdered className="size-4" /> Sắp xếp thứ tự nhân viên
           </button>
         )}
+        {att.error && (
+          <span role="alert" className="text-sm text-red-700">
+            Chưa tải được giờ vào/ra thật, màu của ca có thể chưa đúng. Tải lại trang để thử lại.
+          </span>
+        )}
         {orderErr && <span className="text-sm text-red-700">{orderErr}</span>}
       </div>
       <div className="flex flex-wrap gap-2 text-xs">
@@ -181,8 +207,11 @@ export function ScheduleGrid({
           “ngoài giờ ĐK” = xếp vào giờ người đó không đăng ký
         </span>
       </div>
+      {phone.tabs}
       <div className="overflow-x-auto rounded-xl border bg-card">
-        <table className="w-full min-w-[980px] table-fixed border-collapse text-sm">
+        <table
+          className={`w-full table-fixed sm:min-w-[980px] ${phone.day ? "" : "min-w-[980px]"} border-collapse text-sm`}
+        >
           <thead>
             <tr className="border-b">
               <th className="sticky left-0 z-10 w-44 bg-card px-3 py-3 text-left font-semibold uppercase text-muted-foreground">
@@ -194,7 +223,7 @@ export function ScheduleGrid({
                 return (
                   <th
                     key={day}
-                    className={`px-2 py-3 text-center font-semibold ${isToday ? "text-green-700" : sun ? "text-red-600" : "text-muted-foreground"}`}
+                    className={`${phone.hide(day)} px-2 py-3 text-center font-semibold ${isToday ? "text-green-700" : sun ? "text-red-600" : "text-muted-foreground"}`}
                   >
                     {gridDayLabel(day)}
                     {isToday && (
@@ -258,7 +287,7 @@ export function ScheduleGrid({
                   return (
                     <td
                       key={day}
-                      className={`p-1 align-top ${day === today ? "bg-green-50/40" : ""}`}
+                      className={`${phone.hide(day)} p-1 align-top ${day === today ? "bg-green-50/40" : ""}`}
                     >
                       <CellPicker
                         label={`Chọn ca cho ${e.name} ngày ${gridDayLabel(day)}`}
@@ -446,6 +475,7 @@ function dayPart(start: string): keyof typeof PART_CLASS {
 
 export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
   const days = weekDays(d.week_start);
+  const phone = usePhoneDay(days, today);
   const withShift = new Set(d.assignments.map((a) => a.employee_id));
   // Same order as Xếp lịch (set by the manager); your own row is highlighted.
   const people = d.employees.filter((e) => withShift.has(e.id));
@@ -468,8 +498,11 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
           “xếp thêm” = ca ngoài giờ người đó đã đăng ký
         </span>
       </div>
+      {phone.tabs}
       <div className="overflow-x-auto rounded-xl border bg-card">
-        <table className="w-full min-w-[900px] table-fixed border-collapse text-sm">
+        <table
+          className={`w-full table-fixed sm:min-w-[900px] ${phone.day ? "" : "min-w-[900px]"} border-collapse text-sm`}
+        >
           <thead>
             <tr className="border-b">
               <th className="sticky left-0 z-10 w-44 bg-card px-3 py-3 text-left font-semibold uppercase text-muted-foreground">
@@ -481,7 +514,7 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
                 return (
                   <th
                     key={day}
-                    className={`px-2 py-3 text-center font-semibold ${isToday ? "text-green-700" : sun ? "text-red-600" : "text-muted-foreground"}`}
+                    className={`${phone.hide(day)} px-2 py-3 text-center font-semibold ${isToday ? "text-green-700" : sun ? "text-red-600" : "text-muted-foreground"}`}
                   >
                     {gridDayLabel(day)}
                     {isToday && (
@@ -499,7 +532,10 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
             {people.map((e) => {
               const me = e.id === d.my_employee_id;
               return (
-                <tr key={e.id} className={`border-b last:border-0 ${me ? "bg-primary/5" : ""}`}>
+                <tr
+                  key={e.id}
+                  className={`border-b last:border-0 ${me ? "bg-primary/5" : ""} ${phone.day && !cell(e.id, phone.day).length ? "hidden sm:table-row" : ""}`}
+                >
                   <th
                     scope="row"
                     className={`sticky left-0 z-10 px-2 py-1 text-left font-medium ${me ? "bg-primary/10" : "bg-card"}`}
@@ -525,7 +561,7 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
                   {days.map((day) => (
                     <td
                       key={day}
-                      className={`p-1 align-top ${day === today ? "bg-green-50/40" : ""}`}
+                      className={`${phone.hide(day)} p-1 align-top ${day === today ? "bg-green-50/40" : ""}`}
                     >
                       <div className="flex min-h-9 flex-col gap-1">
                         {cell(e.id, day).map((a) => (

@@ -1,4 +1,5 @@
 import { v1Caller } from "./v1.server";
+import { contractOf } from "./contract.server";
 import type { z } from "zod";
 import type { addInput, RaiseSettings, RaiseSuggestions } from "./raise-suggest";
 import {
@@ -14,9 +15,11 @@ import {
 
 async function caller() {
   const ctx = await v1Caller();
-  const c = await ctx.supabase.rpc("brewsip_raise_contract");
+  const c = await contractOf(ctx, "brewsip_raise_contract");
   if (c.error || c.data !== 6)
-    throw new Error("Xét tăng lương đang khóa: cơ sở dữ liệu chưa có SQL 14 đã nghiệm thu.");
+    throw new Error(
+      "Xét tăng lương đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.",
+    );
   return ctx;
 }
 function fail(error: { message?: string } | null, message: string) {

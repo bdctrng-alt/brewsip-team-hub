@@ -34,6 +34,9 @@ import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { LoadError } from "@/components/LoadError";
+import { MonthNotOver } from "@/components/MonthNotOver";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -134,6 +137,33 @@ function Payroll() {
   );
 }
 
+/** What the person is about to send or lock, with the usual reasons a total is wrong. */
+function SheetSummary({
+  lines,
+  sum,
+  bonusApproved,
+}: {
+  lines: PayMonth["lines"];
+  sum: number;
+  bonusApproved: boolean;
+}) {
+  const names = (l: PayMonth["lines"]) => l.map((x) => x.full_name).join(", ");
+  const noPay = lines.filter((l) => l.pay_type === "none");
+  const noHours = lines.filter((l) => l.pay_type === "hourly" && !l.hours);
+  return (
+    <>
+      <p>
+        {lines.length} người, tổng {vnd(sum)}.
+      </p>
+      {noPay.length > 0 && <p className="text-amber-700">Chưa nhập lương: {names(noPay)}.</p>}
+      {noHours.length > 0 && <p className="text-amber-700">0 giờ làm: {names(noHours)}.</p>}
+      {!bonusApproved && (
+        <p className="text-amber-700">Bảng thưởng chưa duyệt nên chưa cộng thưởng.</p>
+      )}
+    </>
+  );
+}
+
 function Sheet({ d }: { d: PayMonth }) {
   const sheet = d.sheet;
   const locked = sheet?.status === "submitted" || sheet?.status === "approved";
@@ -203,7 +233,7 @@ function Sheet({ d }: { d: PayMonth }) {
         <p className="text-lg font-semibold">Tổng: {vnd(sum)}</p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="stack-table w-full text-sm">
           <thead className="text-left text-muted-foreground">
             <tr>
               <th className="p-2">Nhân viên</th>
@@ -222,7 +252,7 @@ function Sheet({ d }: { d: PayMonth }) {
             {lines.map((l) => (
               <tr key={l.employee_id} className="border-t align-top">
                 <td className="p-2 font-medium">{l.full_name}</td>
-                <td className="p-2">
+                <td className="p-2" data-label="Cách tính">
                   {PAY_TYPE[l.pay_type]}
                   <div className="text-xs text-muted-foreground">
                     {l.pay_type === "none"
@@ -234,24 +264,35 @@ function Sheet({ d }: { d: PayMonth }) {
                           .filter(Boolean)
                           .join(" + ")}
                   </div>
+                  {l.pay_note && (
+                    <div className="max-w-56 text-xs text-amber-700">{l.pay_note}</div>
+                  )}
                 </td>
-                <td className="p-2 text-right">
+                <td className="p-2 text-right" data-label="Giờ làm">
                   {l.hours}
                   {l.ot_hours > 0 && (
                     <div className="text-xs text-muted-foreground">+{l.ot_hours} giờ tăng ca</div>
                   )}
                 </td>
-                <td className="p-2 text-right">{vnd(l.base_pay)}</td>
-                <td className="p-2 text-right">{vnd(l.ot_pay)}</td>
-                <td className="p-2 text-right">
-                  {vnd(l.meal_pay)}
-                  <div className="text-xs text-muted-foreground">{l.meal_count} ca</div>
+                <td className="p-2 text-right" data-label="Lương chính">
+                  {vnd(l.base_pay)}
                 </td>
-                <td className="p-2 text-right">{vnd(l.bonus)}</td>
-                <td className="p-2 text-right">{l.advance ? `−${vnd(l.advance)}` : "—"}</td>
-                <td className="p-2">
+                <td className="p-2 text-right" data-label="Tăng ca">
+                  {vnd(l.ot_pay)}
+                </td>
+                <td className="p-2 text-right" data-label="Phụ cấp ăn">
+                  {vnd(l.meal_pay)}
+                  <div className="text-xs text-muted-foreground">{l.meal_count} bữa</div>
+                </td>
+                <td className="p-2 text-right" data-label="Thưởng">
+                  {vnd(l.bonus)}
+                </td>
+                <td className="p-2 text-right" data-label="Đã ứng">
+                  {l.advance ? `−${vnd(l.advance)}` : "—"}
+                </td>
+                <td className="p-2" data-label="Cộng/trừ khác">
                   {editable ? (
-                    <div className="grid gap-1">
+                    <div className="stack-fields grid gap-1">
                       <Input
                         aria-label={`Cộng/trừ khác ${l.full_name}`}
                         className="w-32"
@@ -293,7 +334,9 @@ function Sheet({ d }: { d: PayMonth }) {
                     </>
                   )}
                 </td>
-                <td className="p-2 text-right font-semibold">{vnd(l.total)}</td>
+                <td className="p-2 text-right font-semibold" data-label="Thực nhận">
+                  {vnd(l.total)}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -306,9 +349,15 @@ function Sheet({ d }: { d: PayMonth }) {
             <Button variant="outline" disabled={save.isPending} onClick={() => run(false)}>
               Tính lại và lưu nháp
             </Button>
-            <Button disabled={save.isPending} onClick={() => run(true)}>
-              Gửi duyệt
-            </Button>
+            <ConfirmButton
+              label="Gửi duyệt"
+              title={`Gửi duyệt bảng lương tháng ${d.month.split("-").reverse().join("/")}?`}
+              disabled={save.isPending}
+              onConfirm={() => run(true)}
+            >
+              <MonthNotOver month={d.month} />
+              <SheetSummary lines={lines} sum={sum} bonusApproved={d.bonus_status === "approved"} />
+            </ConfirmButton>
           </>
         )}
         {d.can_approve && sheet?.status === "submitted" && (
@@ -325,12 +374,19 @@ function Sheet({ d }: { d: PayMonth }) {
               >
                 Yêu cầu sửa lại
               </Button>
-              <Button
+              <ConfirmButton
+                label="Duyệt và chốt"
+                title={`Chốt bảng lương tháng ${d.month.split("-").reverse().join("/")}?`}
                 disabled={decide.isPending}
-                onClick={() => decide.mutate({ data: { id: sheet.id, action: "approve", note } })}
+                onConfirm={() => decide.mutate({ data: { id: sheet.id, action: "approve", note } })}
               >
-                Duyệt và chốt
-              </Button>
+                <SheetSummary
+                  lines={lines}
+                  sum={sum}
+                  bonusApproved={d.bonus_status === "approved"}
+                />
+                <p>Chốt xong, nhân viên thấy phiếu lương của mình.</p>
+              </ConfirmButton>
             </div>
           </div>
         )}
@@ -366,12 +422,15 @@ function Payslip({ l }: { l: PayLine }) {
         {l.hours} giờ{l.ot_hours ? ` + ${l.ot_hours} giờ tăng ca` : ""}
       </dd>
       <dt className="text-muted-foreground">Lương chính</dt>
-      <dd>{vnd(l.base_pay)}</dd>
+      <dd>
+        {vnd(l.base_pay)}
+        {l.pay_note && <span className="block text-xs text-muted-foreground">{l.pay_note}</span>}
+      </dd>
       <dt className="text-muted-foreground">Tăng ca</dt>
       <dd>{vnd(l.ot_pay)}</dd>
       <dt className="text-muted-foreground">Phụ cấp ăn</dt>
       <dd>
-        {vnd(l.meal_pay)} ({l.meal_count} ca)
+        {vnd(l.meal_pay)} ({l.meal_count} bữa)
       </dd>
       <dt className="text-muted-foreground">Thưởng tháng</dt>
       <dd>{vnd(l.bonus)}</dd>
@@ -400,6 +459,7 @@ function MyPay({ month }: { month: string }) {
     retry: false,
   });
   const rows = q.data ?? [];
+  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
   if (!rows.length) return null;
   const many = rows.length > 1;
   const upTo = (rows[0]?.up_to ?? "").split("-").reverse().join("/");
@@ -448,6 +508,11 @@ function MyPay({ month }: { month: string }) {
               </dd>
             </>
           )}
+          {r.pay_note && (
+            <div className="col-span-2 text-xs text-muted-foreground sm:col-span-4">
+              {r.pay_note}
+            </div>
+          )}
           {many && (
             <>
               <dt className="font-semibold">Cộng</dt>
@@ -477,6 +542,7 @@ function MyPayslips() {
   });
   // People without pay (e.g. a Partner's own record) get no empty payslip.
   const slips = (q.data ?? []).filter((l) => l.total !== 0 || l.hours > 0);
+  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
   if (!slips.length) return null;
   return (
     <section className="mb-6 rounded-xl border bg-card p-4">
@@ -527,7 +593,7 @@ function SettingsForm({
       <h2 className="mb-2 font-semibold">Cài đặt tính lương (chỉ Owner sửa)</h2>
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <Label htmlFor="pay-meal">Phụ cấp ăn mỗi ca (đ)</Label>
+          <Label htmlFor="pay-meal">Phụ cấp ăn mỗi bữa (đ)</Label>
           <Input
             id="pay-meal"
             inputMode="numeric"
@@ -562,7 +628,9 @@ function SettingsForm({
         Lưu cài đặt
       </Button>
       <p className="mt-2 text-xs text-muted-foreground">
-        Cài đặt mới áp dụng khi bấm "Tính lại và lưu nháp". Bảng lương đã chốt không đổi.
+        Bữa ăn tính theo giờ làm thật: muộn hoặc về sớm quá 10 phút là không tính tròn ca, quên Ra
+        ca thì chưa có bữa cho tới khi quản lý xác nhận giờ. Cài đặt mới áp dụng khi bấm "Tính lại
+        và lưu nháp". Bảng lương đã chốt không đổi.
       </p>
       {s.advance_percent !== undefined && (
         <>
