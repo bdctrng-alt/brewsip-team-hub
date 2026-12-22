@@ -6,6 +6,9 @@ import { z } from "zod";
 import { EmployeeDetails } from "@/components/EmployeeDetails";
 import { listEmployees } from "@/lib/v1.functions";
 import { can, type EmployeeInput } from "@/lib/access";
+import { getStaffScores } from "@/lib/bonus-sheet.functions";
+import { kpiNum, scoreKey, scoreTone, type StaffScore } from "@/lib/mykpi";
+import { localDate } from "@/lib/performance";
 import { useAuth } from "@/components/AuthProvider";
 import { useStore } from "@/components/StoreContext";
 import { EmployeeForm } from "@/components/EmployeeForm";
@@ -41,6 +44,28 @@ export const Route = createFileRoute("/_authenticated/nhan-su")({
   component: Employees,
 });
 
+const SCORE_TONE = {
+  good: "bg-green-100 text-green-800",
+  warn: "bg-amber-100 text-amber-800",
+  bad: "bg-red-100 text-red-800",
+} as const;
+/** Same colours as the staff member's own card: full bonus / reduced / none. */
+function ScoreBadge({ s }: { s: StaffScore | undefined }) {
+  if (!s) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="whitespace-nowrap">
+      <span
+        className={`rounded-full px-2.5 py-0.5 font-semibold tabular-nums ${s.has_checklist ? SCORE_TONE[scoreTone(s)] : "bg-muted"}`}
+      >
+        {kpiNum(s.score)}
+      </span>
+      {!s.has_checklist && (
+        <span className="block pt-1 text-xs text-muted-foreground">chưa có checklist</span>
+      )}
+    </span>
+  );
+}
+
 function Employees() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -61,6 +86,19 @@ function Employees() {
     queryKey: ["v1-employees", access?.userId, data],
     queryFn: () => fetchList({ data }),
     enabled: !!access,
+    retry: false,
+  });
+  // Same people who see the whole Bảng thưởng tháng: Quản lý and above of the store.
+  const seesScores =
+    !!access?.active &&
+    (access.owner || access.stores.some((s) => can(access, "employees.read", s.id)));
+  const month = localDate().slice(0, 7);
+  const fetchScores = useServerFn(getStaffScores);
+  const scoreArg = { month, ...(store && store !== "all" ? { store } : {}) };
+  const scores = useQuery({
+    queryKey: ["v1-staff-scores", access?.userId, scoreArg],
+    queryFn: () => fetchScores({ data: scoreArg }),
+    enabled: seesScores,
     retry: false,
   });
   const [adding, setAdding] = useState(false);
@@ -157,11 +195,19 @@ function Employees() {
         </p>
       ) : (
         <div className="rounded-xl border bg-card">
+          {seesScores && (
+            <p className="border-b p-3 text-sm text-muted-foreground">
+              {scores.error
+                ? "Chưa tải được điểm tháng này."
+                : "Điểm KPI tính đến hôm nay, tối đa 100. Xanh: đủ thưởng · Vàng: bị giảm thưởng · Đỏ: mất thưởng · Xám: chưa có checklist. Quản lý trở lên không chấm điểm."}
+            </p>
+          )}
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Mã nhân viên</TableHead>
                 <TableHead>Họ tên</TableHead>
+                {seesScores && <TableHead>Điểm tháng {Number(month.slice(5))}</TableHead>}
                 <TableHead>Cửa hàng</TableHead>
                 <TableHead>Vị trí</TableHead>
                 <TableHead>Trạng thái</TableHead>
@@ -173,6 +219,15 @@ function Employees() {
                 <TableRow key={e.id}>
                   <TableCell>{e.employee_code}</TableCell>
                   <TableCell>{e.full_name}</TableCell>
+                  {seesScores && (
+                    <TableCell>
+                      {scores.isPending ? (
+                        "…"
+                      ) : (
+                        <ScoreBadge s={scores.data?.[scoreKey(e.store_id, e.id)]} />
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell>
                     {access?.stores.find((s) => s.id === e.store_id)?.store_name}
                   </TableCell>

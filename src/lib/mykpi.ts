@@ -1,3 +1,6 @@
+import { kpiCoef } from "./bonus";
+import type { StoreBonus } from "./bonus-sheet";
+
 /** SQL 46: the signed-in person's own KPI points this month, per store (no money). */
 export type MyKpi = {
   store_id: string;
@@ -16,6 +19,28 @@ export type MyKpi = {
   ineligible_reason: string | null;
 };
 const num = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
+/** One person's score in the staff list (Nhân sự): points only, no money. */
+export type StaffScore = { score: number; coef: number; has_checklist: boolean };
+export const scoreKey = (store: string, employee: string) => `${store}:${employee}`;
+/**
+ * Scores by store + person from Bảng thưởng tháng. Only stores the caller fully sees have people here.
+ * The coefficient comes from the score itself: the sheet's own one stays 0 until hours are entered.
+ */
+export function staffScores(stores: StoreBonus[]) {
+  const out: Record<string, StaffScore> = {};
+  for (const s of stores) {
+    if (s.view !== "full") continue;
+    const people = s.live?.people ?? s.sheet?.lines ?? [];
+    const bands = (s.live?.settings ?? s.sheet?.settings)?.coef_bands;
+    for (const p of people)
+      out[scoreKey(s.store_id, p.employee_id)] = {
+        score: Number(p.kpi_score),
+        coef: kpiCoef(Number(p.kpi_score), bands),
+        has_checklist: p.checklist_score !== null,
+      };
+  }
+  return out;
+}
 /** "≥95 điểm: hệ số 1 · 90–94: 0,95 · … · dưới 60: 0" */
 export function bandsText(bands: { min: number; coef: number }[]) {
   const b = [...bands].sort((x, y) => y.min - x.min);

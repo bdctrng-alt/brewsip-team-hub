@@ -18,6 +18,10 @@ export const getBonusMonth = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(z.object({ month: monthSchema, store: z.uuid().optional() }))
   .handler(async ({ data }) => (await load()).readMonth(data));
+export const getStaffScores = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(z.object({ month: monthSchema, store: z.uuid().optional() }))
+  .handler(async ({ data }) => (await load()).readScores(data));
 export const saveTimesheet = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(timesheetInput)
