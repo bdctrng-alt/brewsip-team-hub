@@ -51,6 +51,10 @@ function RecordLine({ r, noNote }: { r: AttendanceRecord; noNote?: boolean }) {
             ? "quên bấm"
             : "—"}{" "}
         · Tính công {hoursText(r.paid_minutes)}
+        {r.pay_status === "pending" && (
+          <span className="text-amber-700"> · chờ quản lý xác nhận giờ</span>
+        )}
+        {r.pay_status === "refused" && <span className="text-amber-700"> · không tính giờ</span>}
         {r.late && (
           <span className="text-amber-700">
             {" "}

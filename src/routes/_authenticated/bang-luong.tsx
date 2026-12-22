@@ -34,6 +34,7 @@ import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -130,6 +131,33 @@ function Payroll() {
       {d && (d.can_prepare || d.can_approve) && <Sheet key={`${store}-${month}`} d={d} />}
       <MyPayslips />
       <Settings />
+    </>
+  );
+}
+
+/** What the person is about to send or lock, with the usual reasons a total is wrong. */
+function SheetSummary({
+  lines,
+  sum,
+  bonusApproved,
+}: {
+  lines: PayMonth["lines"];
+  sum: number;
+  bonusApproved: boolean;
+}) {
+  const names = (l: PayMonth["lines"]) => l.map((x) => x.full_name).join(", ");
+  const noPay = lines.filter((l) => l.pay_type === "none");
+  const noHours = lines.filter((l) => l.pay_type === "hourly" && !l.hours);
+  return (
+    <>
+      <p>
+        {lines.length} người, tổng {vnd(sum)}.
+      </p>
+      {noPay.length > 0 && <p className="text-amber-700">Chưa nhập lương: {names(noPay)}.</p>}
+      {noHours.length > 0 && <p className="text-amber-700">0 giờ làm: {names(noHours)}.</p>}
+      {!bonusApproved && (
+        <p className="text-amber-700">Bảng thưởng chưa duyệt nên chưa cộng thưởng.</p>
+      )}
     </>
   );
 }
@@ -306,9 +334,14 @@ function Sheet({ d }: { d: PayMonth }) {
             <Button variant="outline" disabled={save.isPending} onClick={() => run(false)}>
               Tính lại và lưu nháp
             </Button>
-            <Button disabled={save.isPending} onClick={() => run(true)}>
-              Gửi duyệt
-            </Button>
+            <ConfirmButton
+              label="Gửi duyệt"
+              title={`Gửi duyệt bảng lương tháng ${d.month.split("-").reverse().join("/")}?`}
+              disabled={save.isPending}
+              onConfirm={() => run(true)}
+            >
+              <SheetSummary lines={lines} sum={sum} bonusApproved={d.bonus_status === "approved"} />
+            </ConfirmButton>
           </>
         )}
         {d.can_approve && sheet?.status === "submitted" && (
@@ -325,12 +358,19 @@ function Sheet({ d }: { d: PayMonth }) {
               >
                 Yêu cầu sửa lại
               </Button>
-              <Button
+              <ConfirmButton
+                label="Duyệt và chốt"
+                title={`Chốt bảng lương tháng ${d.month.split("-").reverse().join("/")}?`}
                 disabled={decide.isPending}
-                onClick={() => decide.mutate({ data: { id: sheet.id, action: "approve", note } })}
+                onConfirm={() => decide.mutate({ data: { id: sheet.id, action: "approve", note } })}
               >
-                Duyệt và chốt
-              </Button>
+                <SheetSummary
+                  lines={lines}
+                  sum={sum}
+                  bonusApproved={d.bonus_status === "approved"}
+                />
+                <p>Chốt xong, nhân viên thấy phiếu lương của mình.</p>
+              </ConfirmButton>
             </div>
           </div>
         )}

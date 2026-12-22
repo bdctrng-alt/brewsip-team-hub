@@ -12,6 +12,7 @@ import {
   lateInput,
   earlyInput,
   otInput,
+  approveHoursInput,
   otNoteInput,
   punchInput,
   scanInput,
@@ -31,6 +32,10 @@ export const getAttendanceDay = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(dayInput)
   .handler(async ({ data }) => (await load()).readDay(data));
+export const approveHours = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(approveHoursInput)
+  .handler(async ({ data }) => (await load()).approveHours(data));
 export const fixAttendance = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(fixInput)

@@ -54,6 +54,12 @@ export type AttendanceRecord = {
   ot_note?: string | null;
   ot_note_at?: string | null;
   forgot_out: boolean;
+  /** SQL 54: off-schedule minutes count only once a manager approves them; a missing Ra ca pays 0. */
+  pay_status?: "pending" | "approved" | "refused" | null;
+  pay_note?: string | null;
+  pay_by_name?: string | null;
+  /** SQL 54: the viewer's own record (not the Owner's): someone else has to decide. */
+  self?: boolean;
   corrections: Correction[];
   name?: string;
 };
@@ -195,6 +201,9 @@ export type TimesheetRow = {
   unexcused_absences: number;
   approved_leave_days: number;
   forgot_out: number;
+  /** SQL 54: check-ins still waiting for a manager (hours not final); `self` = the viewer's own row. */
+  pending?: number;
+  self?: boolean;
   records: number;
   shifts: number;
 };
@@ -214,6 +223,12 @@ export function otReasonText(minutes: number, reason: string) {
 export function isDefaultOtReason(reason: string | null | undefined) {
   return reason === OT_APPROVED || reason === OT_REFUSED;
 }
+/** SQL 54: minutes a manager accepts on an off-schedule record (0 = not paid). */
+export const approveHoursInput = z.object({
+  record: z.uuid(),
+  minutes: z.number().int().min(0, "Số phút không hợp lệ").max(100000),
+  note: z.string().trim().max(400, "Tối đa 400 ký tự"),
+});
 export const otNoteInput = z.object({
   record: z.uuid(),
   note: z.string().trim().min(1, "Cần ghi lý do").max(500, "Tối đa 500 ký tự"),
@@ -247,6 +262,11 @@ export function kioskDeviceKey(storage: Pick<Storage, "getItem" | "setItem">, ra
   return key;
 }
 
+/** Whole minutes between Vào ca and Ra ca (0 while still working). */
+export function workedMinutes(r: AttendanceRecord) {
+  if (!r.check_in || !r.check_out) return 0;
+  return Math.floor((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
+}
 export type PendingItem = { date: string; name: string; what: string };
 
 /** Minutes worked outside the shift times that a manager has not decided on yet (0 = nothing). */
@@ -293,7 +313,7 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
       add(
         `${s.shift_name}: về sớm ${r.early_minutes} phút, chưa chọn cho phép / không cho phép${r.early_note ? " (nhân viên đã ghi lý do)" : ""}`,
       );
-    if (r.forgot_out) add(`${s.shift_name}: quên Ra ca, cần sửa giờ ra`);
+    if (r.forgot_out) add(`${s.shift_name}: quên Ra ca, chưa tính giờ, cần xác nhận giờ ra`);
     const extra = unapprovedExtra(r);
     if (extra)
       add(
@@ -306,6 +326,12 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
         date: day.date,
         name: r.name ?? "",
         what: "Ngoài lịch: chưa Ra ca, cần sửa giờ ra",
+      });
+    else if (r.pay_status === "pending")
+      out.push({
+        date: day.date,
+        name: r.name ?? "",
+        what: `Ngoài lịch: ${hoursText(workedMinutes(r))}, chờ duyệt giờ`,
       });
   }
   return out;
@@ -397,7 +423,7 @@ export function monthTable(days: AttendanceDay[]): MonthRow[] {
       if (!r.check_in) continue;
       const c = cell(r.employee_id, r.name ?? "", day.date);
       c.offSchedule++;
-      if (!r.check_out) c.pending = true;
+      if (!r.check_out || r.pay_status === "pending") c.pending = true;
       addRecord(c, r);
     }
   }

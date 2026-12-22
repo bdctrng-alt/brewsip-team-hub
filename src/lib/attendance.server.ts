@@ -22,6 +22,7 @@ import type {
   OnShift,
   onShiftInput,
   otInput,
+  approveHoursInput,
   otNoteInput,
   TimesheetRow,
   punchInput,
@@ -161,6 +162,16 @@ export async function approveOt(input: z.infer<typeof otInput>) {
     _reason: otReasonText(input.minutes, input.reason),
   });
   fail(r.error, "Không lưu được tăng ca.");
+  return { ok: true };
+}
+export async function approveHours(input: z.infer<typeof approveHoursInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_attendance_approve", {
+    _record: input.record,
+    _minutes: input.minutes,
+    _note: input.note,
+  });
+  fail(r.error, "Không duyệt được giờ.");
   return { ok: true };
 }
 export async function saveOtNote(input: z.infer<typeof otNoteInput>) {

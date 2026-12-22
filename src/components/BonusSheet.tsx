@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
@@ -39,6 +39,8 @@ import {
 } from "@/lib/bonus-sheet";
 import { dots, vnd } from "@/lib/revenue";
 import { getAttendanceMonth } from "@/lib/attendance.functions";
+import { HOURS_COLS, hoursPayload, hoursRow, withQr, type HoursField } from "@/lib/hours-form";
+import { ConfirmButton } from "./ConfirmButton";
 
 const select = "h-9 rounded-md border bg-background px-3 text-sm";
 const hrs = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n);
@@ -223,12 +225,18 @@ function StoreSheet({
               >
                 Lưu nháp
               </Button>
-              <Button
+              <ConfirmButton
+                label="Gửi duyệt"
+                title={`Gửi duyệt bảng thưởng ${s.store_name}, tháng ${month.split("-").reverse().join("/")}?`}
                 disabled={save.pending}
-                onClick={() => save.run({ data: { store: s.store_id, month, submit: true } })}
+                onConfirm={() => save.run({ data: { store: s.store_id, month, submit: true } })}
               >
-                Gửi duyệt
-              </Button>
+                <p>
+                  {people.filter((p) => p.has_hours).length} người đã có giờ làm, tổng thưởng{" "}
+                  {vnd(totals.total)}.
+                </p>
+                <p>Gửi xong thì không sửa được giờ làm nữa, trừ khi bị trả lại.</p>
+              </ConfirmButton>
             </>
           )}
           {saved?.status === "submitted" && s.can_approve && (
@@ -538,95 +546,60 @@ function HoursDialog({
   people: BonusPerson[];
   onClose: () => void;
 }) {
-  const [rows, setRows] = useState(() =>
-    people.map((p) => ({
-      employee_id: p.employee_id,
-      full_name: p.full_name,
-      probation: p.kind === "probation",
-      hours: String(p.hours || ""),
-      ot_hours: String(p.ot_hours || ""),
-      late_count: String(p.late_count || ""),
-      late_minutes: String(p.late_minutes || ""),
-      unexcused_absences: String(p.absences || ""),
-      abandoned_shifts: String(p.abandoned || ""),
-      approved_leave_days: String(p.leave_days || ""),
-    })),
-  );
+  const [rows, setRows] = useState(() => people.map(hoursRow));
+  const [problems, setProblems] = useState<string[]>([]);
   const save = useWrite(useServerFn(saveTimesheet), onClose);
   const probation = useWrite(useServerFn(setProbation));
   const fromAttendance = useServerFn(getAttendanceMonth);
   const [pull, setPull] = useState<{ pending: boolean; text: string; error: string }>({
-    pending: false,
+    pending: true,
     text: "",
     error: "",
   });
-  // Fills hours, OT, late and absences from QR check-in; the manager reviews and saves as before.
-  const pullFromAttendance = async () => {
+  // On opening: fills people with nothing saved yet. The button also replaces saved or typed numbers.
+  const pullFromAttendance = async (overwrite: boolean) => {
     setPull({ pending: true, text: "", error: "" });
     try {
       const data = await fromAttendance({ data: { store, month } });
-      const byId = new Map(data.map((d) => [d.employee_id, d]));
-      const num = (n: number) => (n ? String(n) : "");
-      setRows((rs) =>
-        rs.map((r) => {
-          const d = byId.get(r.employee_id);
-          // Nobody's typed numbers are wiped: only people with shifts or check-ins this month.
-          if (!d || (!d.records && !d.shifts)) return r;
-          return {
-            ...r,
-            hours: num(d.hours),
-            ot_hours: num(d.ot_hours),
-            late_count: num(d.late_count),
-            late_minutes: num(d.late_minutes),
-            unexcused_absences: num(d.unexcused_absences),
-            approved_leave_days: num(d.approved_leave_days),
-          };
-        }),
-      );
-      const forgot = data.reduce((a, d) => a + d.forgot_out, 0);
+      setRows((rs) => withQr(rs, data, overwrite));
       setPull({
         pending: false,
         error: "",
-        text:
-          `Đã lấy số liệu chấm công của ${data.filter((d) => d.records || d.shifts).length} người. Kiểm tra rồi bấm Lưu giờ làm.` +
-          (forgot
-            ? ` Còn ${forgot} ca quên Ra ca (đang tạm tính đến hết ca): nên sửa ở Lịch làm → Chấm công trước.`
-            : ""),
+        text: `Đã lấy số liệu chấm công QR của ${data.filter((d) => d.records || d.shifts).length} người. Kiểm tra rồi bấm Lưu giờ làm.`,
       });
     } catch (e) {
       setPull({
         pending: false,
         text: "",
-        error: e instanceof Error ? e.message : "Không lấy được.",
+        error: e instanceof Error ? e.message : "Không lấy được chấm công QR.",
       });
     }
   };
-  const set = (i: number, k: string, v: string) =>
+  const first = useRef(false);
+  useEffect(() => {
+    if (first.current) return;
+    first.current = true;
+    void pullFromAttendance(false);
+  });
+  const set = (i: number, k: HoursField | "probation", v: string | boolean) =>
     setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
-  const cols: [string, string][] = [
-    ["hours", "Giờ làm"],
-    ["ot_hours", "Giờ OT duyệt"],
-    ["late_count", "Số lần muộn"],
-    ["late_minutes", "Số phút muộn"],
-    ["unexcused_absences", "Nghỉ không phép"],
-    ["abandoned_shifts", "Bỏ ca"],
-    ["approved_leave_days", "Nghỉ phép duyệt (ngày)"],
-  ];
+  const waiting = rows.filter((r) => r.pending > 0);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
         <DialogTitle>Nhập giờ làm tháng {month}</DialogTitle>
         <DialogDescription>
-          Nhập tổng giờ làm thực tế và chuyên cần của từng người trong tháng. Nghỉ phép và đổi ca đã
-          duyệt không tính là vi phạm.
+          Giờ đã lưu ở đây được dùng để tính thưởng và lương thay cho giờ QR, kể cả khi sau đó có
+          thêm ca mới. Nên lưu khi tháng đã kết thúc. Người để trống hết các ô thì không lưu, lương
+          vẫn theo giờ QR.
         </DialogDescription>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             disabled={pull.pending}
-            onClick={() => void pullFromAttendance()}
+            onClick={() => void pullFromAttendance(true)}
           >
-            {pull.pending ? "Đang lấy…" : "Lấy từ chấm công QR"}
+            {pull.pending ? "Đang lấy…" : "Lấy lại từ chấm công QR"}
           </Button>
           {pull.text && <span className="text-sm text-green-800">{pull.text}</span>}
           {pull.error && (
@@ -635,13 +608,20 @@ function HoursDialog({
             </span>
           )}
         </div>
+        {waiting.length > 0 && (
+          <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm">
+            Còn lượt chấm công chờ duyệt nên chưa tự điền:{" "}
+            {waiting.map((r) => `${r.full_name} (${r.pending})`).join(", ")}. Duyệt ở Lịch làm →
+            Chấm công rồi mở lại.
+          </p>
+        )}
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Nhân viên</TableHead>
                 <TableHead>Thử việc</TableHead>
-                {cols.map(([k, l]) => (
+                {HOURS_COLS.map(([k, l]) => (
                   <TableHead key={k}>{l}</TableHead>
                 ))}
               </TableRow>
@@ -649,27 +629,42 @@ function HoursDialog({
             <TableBody>
               {rows.map((r, i) => (
                 <TableRow key={r.employee_id}>
-                  <TableCell className="font-medium">{r.full_name}</TableCell>
+                  <TableCell className="font-medium">
+                    {r.full_name}
+                    {r.self && (
+                      <span className="block text-xs text-muted-foreground">
+                        Giờ của bạn: người khác nhập
+                      </span>
+                    )}
+                  </TableCell>
                   <TableCell>
                     <input
                       type="checkbox"
                       aria-label={`Thử việc ${r.full_name}`}
                       checked={r.probation}
+                      disabled={r.self}
                       onChange={(e) => {
-                        set(i, "probation", e.target.checked as unknown as string);
+                        set(i, "probation", e.target.checked);
                         probation.run({ data: { employee: r.employee_id, on: e.target.checked } });
                       }}
                     />
                   </TableCell>
-                  {cols.map(([k, l]) => (
+                  {HOURS_COLS.map(([k, l]) => (
                     <TableCell key={k}>
                       <Input
                         aria-label={`${l} ${r.full_name}`}
                         inputMode="decimal"
                         className="w-20"
-                        value={(r as Record<string, unknown>)[k] as string}
+                        disabled={r.self}
+                        value={r[k]}
                         onChange={(e) => set(i, k, e.target.value)}
                       />
+                      {k === "hours" &&
+                        r.qr !== null &&
+                        r.hours.trim() !== "" &&
+                        Number(r.hours.replace(",", ".")) !== r.qr && (
+                          <span className="block text-xs text-amber-700">QR: {hrs(r.qr)}</span>
+                        )}
                     </TableCell>
                   ))}
                 </TableRow>
@@ -677,32 +672,27 @@ function HoursDialog({
             </TableBody>
           </Table>
         </div>
+        {problems.length > 0 && (
+          <ul role="alert" className="text-sm text-destructive">
+            {problems.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        )}
         <Err text={save.error || probation.error} />
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>
             Hủy
           </Button>
           <Button
-            disabled={save.pending}
-            onClick={() =>
-              save.run({
-                data: {
-                  store,
-                  month,
-                  rows: rows.map((r) => ({
-                    employee_id: r.employee_id,
-                    hours: toDecimal(r.hours),
-                    ot_hours: toDecimal(r.ot_hours),
-                    late_count: Math.round(toDecimal(r.late_count)),
-                    late_minutes: Math.round(toDecimal(r.late_minutes)),
-                    unexcused_absences: Math.round(toDecimal(r.unexcused_absences)),
-                    abandoned_shifts: Math.round(toDecimal(r.abandoned_shifts)),
-                    approved_leave_days: toDecimal(r.approved_leave_days),
-                    note: "",
-                  })),
-                },
-              })
-            }
+            disabled={save.pending || pull.pending}
+            onClick={() => {
+              const p = hoursPayload(rows);
+              const errors =
+                p.errors.length || p.rows.length ? p.errors : ["Chưa có giờ làm nào để lưu"];
+              setProblems(errors);
+              if (!errors.length) save.run({ data: { store, month, rows: p.rows } });
+            }}
           >
             Lưu giờ làm
           </Button>
