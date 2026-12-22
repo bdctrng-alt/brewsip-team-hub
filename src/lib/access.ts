@@ -50,7 +50,8 @@ const grants: Record<Permission, readonly Role[]> = {
   "checklist.close": ["operating_partner", "manager", "shift_leader"],
   "violations.report": ["operating_partner", "manager", "shift_leader"],
   "violations.approve": ["manager"],
-  "raises.propose": ["operating_partner", "partner", "manager"],
+  // Owner 2026-12-22: a Trưởng ca proposes for Nhân viên of the store (SQL 52); never decides.
+  "raises.propose": ["operating_partner", "partner", "manager", "shift_leader"],
   // Owner decision 2026-12-11: a Partner approves raises and edits salaries in assigned stores.
   "raises.decide": ["partner"],
   "access.manage": [],

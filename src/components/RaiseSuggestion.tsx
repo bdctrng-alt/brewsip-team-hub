@@ -1,0 +1,206 @@
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { dots } from "@/lib/revenue";
+import { saveRaiseSettings } from "@/lib/raise.functions";
+import {
+  LEVEL_LABEL,
+  addText,
+  num1,
+  summarize,
+  type RaiseSettings,
+  type Suggestion,
+} from "@/lib/raise-suggest";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+
+const TONE = {
+  excellent: "bg-green-100 text-green-800",
+  very_good: "bg-blue-100 text-blue-800",
+  good: "bg-amber-100 text-amber-800",
+  none: "bg-muted text-muted-foreground",
+} as const;
+const day = (d: string) => d.split("-").reverse().join("/");
+
+/** Label + numbers the label comes from. `count` = how many finished months to show. */
+export function SuggestionBox({ s, count }: { s: Suggestion; count: number }) {
+  const r = summarize(s, count);
+  const now = s.months.find((m) => !m.done);
+  return (
+    <div className="mt-2 rounded-lg border p-3 text-sm">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="text-muted-foreground">App gợi ý:</span>
+        <span className={`rounded-full px-2.5 py-0.5 font-semibold ${TONE[s.level]}`}>
+          {s.level === "none" ? "Chưa đủ để tăng" : LEVEL_LABEL[s.level]}
+        </span>
+        {addText(s) && <b>{addText(s)}</b>}
+        {s.level !== "none" && s.pay_kind === "none" && (
+          <span className="text-muted-foreground">Chưa nhập lương nên chưa có mức tăng</span>
+        )}
+      </p>
+      {s.level === "none" && s.missing.length > 0 && (
+        <ul className="mt-2 list-disc pl-5 text-muted-foreground">
+          {s.missing.map((m) => (
+            <li key={m}>{m}</li>
+          ))}
+        </ul>
+      )}
+      {r.months > 0 ? (
+        <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {(
+            [
+              [`Điểm trung bình (${r.scored} tháng)`, r.avg === null ? "Chưa có" : num1(r.avg)],
+              ["Tháng thấp nhất", r.low === null ? "Chưa có" : num1(r.low)],
+              ["Giờ làm mỗi tháng", r.hours === null ? "Chưa có" : num1(r.hours)],
+              ["Số vi phạm", String(r.violations)],
+            ] as const
+          ).map(([k, v]) => (
+            <div key={k}>
+              <dt className="text-muted-foreground">{k}</dt>
+              <dd className="font-semibold tabular-nums">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="mt-2 text-muted-foreground">
+          Chưa có tháng nào làm trọn{s.since ? ` kể từ ${day(s.since)}` : ""}.
+        </p>
+      )}
+      {now && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Tháng này (chưa hết, chưa tính):{" "}
+          {now.kpi === null ? "chưa có điểm" : `${num1(Number(now.kpi))} điểm`} ·{" "}
+          {num1(Number(now.hours))} giờ · {now.violations} vi phạm
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Owner changes every threshold (Owner 2026-12-22: "sau có sửa được không?"). */
+export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
+  const client = useQueryClient();
+  const save = useServerFn(saveRaiseSettings);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [f, setF] = useState(() => ({
+    full: String(settings.full_time_hours),
+    part: String(settings.part_time_hours),
+    levels: settings.levels.map((l) => ({
+      key: l.key,
+      months: String(l.months),
+      avg_min: String(l.avg_min),
+      month_min: String(l.month_min),
+      max_violations: l.max_violations === null ? "" : String(l.max_violations),
+      hourly_add: dots(String(l.hourly_add)),
+      base_pct: String(l.base_pct),
+    })),
+  }));
+  const dec = (v: string) => (v.trim() === "" ? NaN : Number(v.replace(",", ".")));
+  const m = useMutation({
+    mutationFn: () =>
+      save({
+        data: {
+          full_time_hours: dec(f.full),
+          part_time_hours: dec(f.part),
+          levels: f.levels.map((l) => ({
+            key: l.key,
+            months: dec(l.months),
+            avg_min: dec(l.avg_min),
+            month_min: dec(l.month_min),
+            max_violations: l.max_violations.trim() === "" ? null : dec(l.max_violations),
+            hourly_add: Number(l.hourly_add.replace(/\D/g, "")),
+            base_pct: dec(l.base_pct),
+          })),
+        },
+      }),
+    onSuccess: async () => {
+      setMsg({ ok: true, text: "Đã lưu cài đặt. Gợi ý đã tính lại." });
+      await client.invalidateQueries({ queryKey: ["v1-raises"] });
+    },
+    onError: (e) =>
+      setMsg({
+        ok: false,
+        text:
+          /[À-ỹ]/.test(e.message) && !e.message.startsWith("[")
+            ? e.message
+            : "Kiểm tra lại các ô: số tháng từ 1 đến 6, điểm từ 0 đến 100, không để trống.",
+      }),
+  });
+  type Field = Exclude<keyof (typeof f.levels)[number], "key">;
+  const fields: [Field, string][] = [
+    ["months", "Số tháng liền"],
+    ["avg_min", "Điểm trung bình từ"],
+    ["month_min", "Tháng thấp nhất từ"],
+    ["max_violations", "Vi phạm tối đa (trống = không giới hạn)"],
+    ["hourly_add", "Tăng mỗi giờ (đ)"],
+    ["base_pct", "Tăng lương tháng (%)"],
+  ];
+  return (
+    <details className="mb-6 rounded-xl border bg-card p-4">
+      <summary className="cursor-pointer font-semibold">Cài đặt xét tăng lương (Owner)</summary>
+      <form
+        className="mt-4 space-y-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setMsg(null);
+          m.mutate();
+        }}
+      >
+        {f.levels.map((l, i) => (
+          <fieldset key={l.key}>
+            <legend className="mb-2 font-medium">{LEVEL_LABEL[l.key]}</legend>
+            <div className="grid grid-cols-2 items-end gap-3 lg:grid-cols-6">
+              {fields.map(([k, label]) => (
+                <div key={k}>
+                  <Label htmlFor={`rs-${l.key}-${k}`}>{label}</Label>
+                  <Input
+                    id={`rs-${l.key}-${k}`}
+                    inputMode="decimal"
+                    value={l[k]}
+                    onChange={(e) => {
+                      const v = k === "hourly_add" ? dots(e.target.value) : e.target.value;
+                      setF({
+                        ...f,
+                        levels: f.levels.map((x, j) => (j === i ? { ...x, [k]: v } : x)),
+                      });
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+        <fieldset>
+          <legend className="mb-2 font-medium">Giờ làm trung bình mỗi tháng, ít nhất</legend>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+            <div>
+              <Label htmlFor="rs-full">Full-time</Label>
+              <Input
+                id="rs-full"
+                inputMode="decimal"
+                value={f.full}
+                onChange={(e) => setF({ ...f, full: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label htmlFor="rs-part">Part-time</Label>
+              <Input
+                id="rs-part"
+                inputMode="decimal"
+                value={f.part}
+                onChange={(e) => setF({ ...f, part: e.target.value })}
+              />
+            </div>
+          </div>
+        </fieldset>
+        {msg && (
+          <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-green-700" : ""}>
+            {msg.text}
+          </p>
+        )}
+        <Button disabled={m.isPending}>Lưu cài đặt</Button>
+      </form>
+    </details>
+  );
+}
