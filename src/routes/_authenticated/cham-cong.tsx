@@ -5,7 +5,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, QrCode } from "lucide-react";
 import { getMyAttendance, punchAttendance, scanAttendance } from "@/lib/attendance.functions";
-import { hm, hoursText, type AttendanceRecord } from "@/lib/attendance";
+import { hm, hoursText, outIsEarly, outNeedsNote, type AttendanceRecord } from "@/lib/attendance";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { addDays, dayLabel } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
 import { PageHeader } from "@/components/AppShell";
@@ -57,6 +59,15 @@ function RecordLine({ r, noNote }: { r: AttendanceRecord; noNote?: boolean }) {
             {r.late_status === "unexcused" ? " (không phép, đã trừ điểm)" : ""}
           </span>
         )}
+        {r.early && (
+          <span className="text-amber-700">
+            {" "}
+            · về sớm {r.early_minutes} phút
+            {r.early_status === "excused" ? " (được cho phép)" : ""}
+            {r.early_status === "unexcused" ? " (không được cho phép, đã trừ điểm)" : ""}
+            {!r.early_status ? " (chờ quản lý xem)" : ""}
+          </span>
+        )}
         {!!r.ot_minutes && (
           <span className="text-green-700">
             {" "}
@@ -104,10 +115,12 @@ function CheckIn() {
     retry: false,
   });
   const [error, setError] = useState("");
+  const [outNote, setOutNote] = useState("");
   const m = useMutation({
     mutationFn: async (action: "in" | "out") => {
       try {
-        const r = await punchFn({ data: { code: c, action } });
+        const note = action === "out" && outNote.trim() ? outNote.trim() : undefined;
+        const r = await punchFn({ data: { code: c, action, note } });
         setDone({ action, r });
         setError("");
         // The code is single-use from here on: drop it from the address bar.
@@ -138,6 +151,12 @@ function CheckIn() {
             {done.action === "in" && done.r.late && ` · Muộn ${done.r.late_minutes} phút.`}
             {done.action === "out" && ` · Tính công ${hoursText(done.r.paid_minutes)}.`}
           </p>
+          {done.action === "out" && done.r.early && (
+            <p className="mt-2">
+              Về sớm {done.r.early_minutes} phút. Lý do bạn đã ghi: {done.r.early_note ?? "—"} · chờ
+              quản lý xem.
+            </p>
+          )}
           {done.action === "out" && <OtNoteBox r={done.r} />}
           {done.action === "in" && (
             <p className="mt-2">
@@ -194,10 +213,44 @@ function CheckIn() {
                     Bạn đang trong ca <b>{s.open.shift_name ?? "ngoài lịch"}</b>, vào lúc{" "}
                     {hm(s.open.check_in)}.
                   </p>
+                  {outNeedsNote(s) && (
+                    <div className="mb-3 space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                      {outIsEarly(s) ? (
+                        <p>
+                          Bạn về sớm <b>{hoursText(s.out_early ?? 0)}</b> so với giờ hết ca (ca{" "}
+                          {s.open.start}–{s.open.end}). Về sớm quá {s.note_after ?? 10} phút thì
+                          phải ghi lý do. Quản lý sẽ xem và cho phép hoặc không. Lương chỉ tính đến
+                          lúc bạn Ra ca.
+                        </p>
+                      ) : (
+                        <p>
+                          Bạn làm ngoài giờ ca <b>{hoursText(s.out_outside ?? 0)}</b> (ca{" "}
+                          {s.open.start}–{s.open.end}). Quá {s.note_after ?? 10} phút thì phải ghi
+                          lý do để quản lý duyệt tăng ca.
+                        </p>
+                      )}
+                      <Label htmlFor="out-note">
+                        {outIsEarly(s)
+                          ? "Vì sao bạn về sớm? (bắt buộc)"
+                          : "Vì sao bạn ra ca muộn (hoặc vào ca sớm)? (bắt buộc)"}
+                      </Label>
+                      <Textarea
+                        id="out-note"
+                        maxLength={500}
+                        placeholder={
+                          outIsEarly(s)
+                            ? "Ví dụ: ốm, việc gia đình, quản lý cho về"
+                            : "Ví dụ: khách đông, ở lại dọn quầy"
+                        }
+                        value={outNote}
+                        onChange={(e) => setOutNote(e.target.value)}
+                      />
+                    </div>
+                  )}
                   <Button
                     size="lg"
                     className="w-full"
-                    disabled={m.isPending}
+                    disabled={m.isPending || (outNeedsNote(s) && !outNote.trim())}
                     onClick={() => m.mutate("out")}
                   >
                     Ra ca

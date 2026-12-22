@@ -356,3 +356,116 @@ describe("Hủy trừ điểm without a note (Owner 2026-12-20)", () => {
     expect(CANCEL_DEFAULT_REASON.length).toBeGreaterThan(0);
   });
 });
+
+describe("month table (Owner 2026-12-22)", () => {
+  it("adds up a person's month", async () => {
+    const { monthTable, shortHours } = await import("@/lib/attendance");
+    const rec = (o: object) => ({
+      id: "r",
+      employee_id: "e1",
+      check_in: "x",
+      check_out: "y",
+      assignment_id: "a",
+      paid_minutes: 300,
+      late: false,
+      late_minutes: 0,
+      forgot_out: false,
+      corrections: [],
+      ...o,
+    });
+    const shift = (o: object) => ({
+      assignment_id: "a",
+      employee_id: "e1",
+      name: "An",
+      shift_name: "Ca Sáng",
+      start: "07:00",
+      end: "12:00",
+      started: true,
+      ended: true,
+      ...o,
+    });
+    const rows = monthTable([
+      {
+        date: "2026-12-01",
+        shifts: [
+          shift({ record: rec({ late: true, late_minutes: 20, late_status: "unexcused" }) }),
+        ],
+        unscheduled: [],
+        employees: [],
+      },
+      { date: "2026-12-02", shifts: [shift({ record: null })], unscheduled: [], employees: [] },
+      {
+        date: "2026-12-03",
+        shifts: [shift({ record: null, leave_reason: "ốm" })],
+        unscheduled: [],
+        employees: [],
+      },
+    ] as never);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.total.minutes).toBe(300);
+    expect(rows[0]!.total.lateUnexcused).toBe(1);
+    expect(rows[0]!.total.absent).toBe(1);
+    expect(rows[0]!.total.leave).toBe(1);
+    expect(rows[0]!.cells["2026-12-02"]!.pending).toBe(true);
+    expect(shortHours(450)).toBe("7,5");
+  });
+});
+
+describe("reason required for Ra ca past 10 minutes (SQL 50)", () => {
+  it("asks only above the limit", async () => {
+    const { outNeedsNote, punchInput } = await import("@/lib/attendance");
+    expect(outNeedsNote({ out_outside: 11, note_after: 10 })).toBe(true);
+    expect(outNeedsNote({ out_outside: 10, note_after: 10 })).toBe(false);
+    expect(outNeedsNote({})).toBe(false);
+    expect(outNeedsNote(null)).toBe(false);
+    expect(punchInput.safeParse({ code: "a.1.b", action: "out", note: "x" }).success).toBeTypeOf(
+      "boolean",
+    );
+  });
+});
+
+describe("early leave (SQL 51)", () => {
+  it("asks the reason when leaving more than 10 minutes early", async () => {
+    const { outNeedsNote, outIsEarly, pendingOf } = await import("@/lib/attendance");
+    expect(outNeedsNote({ out_early: 11, note_after: 10 })).toBe(true);
+    expect(outIsEarly({ out_early: 11, note_after: 10 })).toBe(true);
+    expect(outIsEarly({ out_early: 10, note_after: 10 })).toBe(false);
+    const rec = {
+      id: "r",
+      check_in: "2026-12-22T00:00:00Z",
+      check_out: "2026-12-22T07:30:00Z",
+      assignment_id: "a",
+      paid_minutes: 450,
+      late: false,
+      late_minutes: 0,
+      forgot_out: false,
+      early: true,
+      early_minutes: 30,
+      early_status: null,
+      early_note: "ốm",
+      corrections: [],
+    };
+    const day = {
+      date: "2026-12-22",
+      shifts: [
+        {
+          name: "A",
+          shift_name: "Full sáng",
+          start: "07:00",
+          end: "15:00",
+          ended: true,
+          record: rec,
+        },
+      ],
+      unscheduled: [],
+    };
+    const items = pendingOf(day as never);
+    expect(items.some((i) => i.what.includes("về sớm 30 phút"))).toBe(true);
+    expect(
+      pendingOf({
+        ...day,
+        shifts: [{ ...day.shifts[0], record: { ...rec, early_status: "excused" } }],
+      } as never).some((i) => i.what.includes("về sớm")),
+    ).toBe(false);
+  });
+});

@@ -35,6 +35,15 @@ export type AttendanceRecord = {
   late_reason?: string | null;
   late_by_name?: string | null;
   late_violation_id?: string | null;
+  /** SQL 51: Ra ca before the shift end. Over 10 minutes needs the staff reason (early_note) and a manager's
+   *  "Cho phép" / "Không cho phép" (violation filed). */
+  early_minutes?: number;
+  early?: boolean;
+  early_note?: string | null;
+  early_status?: "excused" | "unexcused" | null;
+  early_reason?: string | null;
+  early_by_name?: string | null;
+  early_violation_id?: string | null;
   paid_minutes: number;
   /** Overtime a manager approved (SQL 18); absent on SQL 17. */
   ot_minutes?: number;
@@ -52,6 +61,11 @@ export type ScanStatus = {
   store_name: string;
   /** SQL 48: when the scanned code was on the counter screen (= the time Vào ca / Ra ca will use). */
   code_at?: string;
+  /** SQL 50: minutes outside the shift if the person leaves now, and the limit before a reason is required. */
+  out_outside?: number;
+  /** SQL 51: minutes before the shift end if the person leaves now. */
+  out_early?: number;
+  note_after?: number;
   open: AttendanceRecord | null;
   today: { shift_name: string; start: string; end: string; done: boolean }[];
 };
@@ -94,7 +108,22 @@ export type KioskCode = {
 
 const code = z.string().regex(/^[0-9a-f-]{36}\.\d{1,12}\.[0-9a-f]{16}$/, "Mã QR không đúng");
 export const scanInput = z.object({ code });
-export const punchInput = z.object({ code, action: z.enum(["in", "out"]) });
+export const punchInput = z.object({
+  code,
+  action: z.enum(["in", "out"]),
+  /** SQL 50: reason for leaving more than 10 minutes outside the shift (required by the database then). */
+  note: z.string().trim().max(500, "Tối đa 500 ký tự").optional(),
+});
+/** SQL 50: Ra ca now would be more than `note_after` minutes outside the shift, so a reason is required. */
+export function outNeedsNote(
+  s: { out_outside?: number; out_early?: number; note_after?: number } | null | undefined,
+) {
+  return !!s && Math.max(s.out_outside ?? 0, s.out_early ?? 0) > (s.note_after ?? 10);
+}
+/** SQL 51: the reason asked for is about leaving early (else about extra time outside the shift). */
+export function outIsEarly(s: { out_early?: number; note_after?: number } | null | undefined) {
+  return !!s && (s.out_early ?? 0) > (s.note_after ?? 10);
+}
 export const dayInput = z.object({ store: z.uuid(), date: z.iso.date() });
 export const fixInput = z
   .object({
@@ -194,6 +223,7 @@ export const lateInput = z.object({
   status: z.enum(["excused", "unexcused", "clear"]),
   reason: z.string().trim().max(500),
 });
+export const earlyInput = lateInput;
 export const leaveInput = z.object({
   assignment: z.uuid(),
   reason: z.string().trim().max(500).nullable(),
@@ -259,6 +289,10 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
     }
     if (r.late && !r.late_status)
       add(`${s.shift_name}: muộn ${r.late_minutes} phút, chưa chọn có phép / không phép`);
+    if (r.early && !r.early_status)
+      add(
+        `${s.shift_name}: về sớm ${r.early_minutes} phút, chưa chọn cho phép / không cho phép${r.early_note ? " (nhân viên đã ghi lý do)" : ""}`,
+      );
     if (r.forgot_out) add(`${s.shift_name}: quên Ra ca, cần sửa giờ ra`);
     const extra = unapprovedExtra(r);
     if (extra)
@@ -275,4 +309,121 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
       });
   }
   return out;
+}
+
+/** Owner 2026-12-22: one month on one table (rows = people, columns = days) instead of opening each day. */
+export type MonthCell = {
+  date: string;
+  minutes: number;
+  ot: number;
+  shifts: number;
+  late: number;
+  lateUnexcused: number;
+  early: number;
+  earlyUnexcused: number;
+  absent: number;
+  leave: number;
+  forgot: number;
+  working: number;
+  upcoming: number;
+  offSchedule: number;
+  /** Something a manager still has to decide (same rules as "Cần xử lý"). */
+  pending: boolean;
+};
+export type MonthRow = {
+  employee_id: string;
+  name: string;
+  cells: Record<string, MonthCell>;
+  total: MonthCell;
+};
+
+const emptyCell = (date: string): MonthCell => ({
+  date,
+  minutes: 0,
+  ot: 0,
+  shifts: 0,
+  late: 0,
+  lateUnexcused: 0,
+  early: 0,
+  earlyUnexcused: 0,
+  absent: 0,
+  leave: 0,
+  forgot: 0,
+  working: 0,
+  upcoming: 0,
+  offSchedule: 0,
+  pending: false,
+});
+function addRecord(c: MonthCell, r: AttendanceRecord) {
+  c.minutes += r.paid_minutes ?? 0;
+  c.ot += r.ot_minutes ?? 0;
+  if (r.late) {
+    c.late++;
+    if (r.late_status === "unexcused") c.lateUnexcused++;
+  }
+  // Early leave fields come with SQL 51 (may be missing before it).
+  const e = r as { early?: boolean; early_status?: string | null };
+  if (e.early) {
+    c.early++;
+    if (e.early_status === "unexcused") c.earlyUnexcused++;
+  }
+  if (r.forgot_out) c.forgot++;
+  else if (!r.check_out) c.working++;
+}
+
+export function monthTable(days: AttendanceDay[]): MonthRow[] {
+  const rows = new Map<string, MonthRow>();
+  const cell = (id: string, name: string, date: string) => {
+    let row = rows.get(id);
+    if (!row) {
+      row = { employee_id: id, name, cells: {}, total: emptyCell("") };
+      rows.set(id, row);
+    }
+    return (row.cells[date] ??= emptyCell(date));
+  };
+  for (const day of days) {
+    const pending = new Set(pendingOf(day).map((p) => p.name));
+    for (const s of day.shifts) {
+      const c = cell(s.employee_id, s.name, day.date);
+      c.shifts++;
+      if (pending.has(s.name)) c.pending = true;
+      const r = s.record;
+      if (r?.check_in) addRecord(c, r);
+      else if (s.leave_reason) c.leave++;
+      else if (s.ended) c.absent++;
+      else c.upcoming++;
+    }
+    for (const r of day.unscheduled) {
+      if (!r.check_in) continue;
+      const c = cell(r.employee_id, r.name ?? "", day.date);
+      c.offSchedule++;
+      if (!r.check_out) c.pending = true;
+      addRecord(c, r);
+    }
+  }
+  const keys: (keyof MonthCell)[] = [
+    "minutes",
+    "ot",
+    "shifts",
+    "late",
+    "lateUnexcused",
+    "early",
+    "earlyUnexcused",
+    "absent",
+    "leave",
+    "forgot",
+    "working",
+    "upcoming",
+    "offSchedule",
+  ];
+  for (const row of rows.values())
+    for (const c of Object.values(row.cells)) {
+      for (const k of keys) (row.total[k] as number) += c[k] as number;
+      if (c.pending) row.total.pending = true;
+    }
+  return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, "vi"));
+}
+/** "7,5" for 450 minutes: short hours for a table cell. */
+export function shortHours(minutes: number) {
+  return (Math.round((minutes / 60) * 10) / 10).toString().replace(".", ",");
 }

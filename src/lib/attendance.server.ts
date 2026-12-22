@@ -7,6 +7,7 @@ import { PRODUCTION_PUBLISHABLE_KEY, PRODUCTION_URL, STAGING_URL, isStagingTarge
 import type {
   AttendanceDay,
   lateInput,
+  earlyInput,
   AttendanceRecord,
   Kiosk,
   KioskCode,
@@ -52,6 +53,7 @@ export async function punch(input: z.infer<typeof punchInput>) {
   const r = await supabase.rpc("brewsip_attendance_punch", {
     _code: input.code,
     _action: input.action,
+    _note: input.note || null,
   });
   fail(r.error, "Không chấm công được.");
   const rec = r.data as AttendanceRecord;
@@ -178,6 +180,16 @@ export async function markLate(input: z.infer<typeof lateInput>) {
     _reason: input.reason,
   });
   fail(r.error, "Không lưu được (cần SQL 37).");
+  return { ok: true };
+}
+export async function markEarly(input: z.infer<typeof earlyInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_attendance_early", {
+    _record: input.record,
+    _status: input.status,
+    _reason: input.reason,
+  });
+  fail(r.error, "Không lưu được (cần SQL 51).");
   return { ok: true };
 }
 export async function markLeave(input: z.infer<typeof leaveInput>) {

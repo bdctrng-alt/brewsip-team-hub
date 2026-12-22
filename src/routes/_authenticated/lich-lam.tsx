@@ -97,7 +97,12 @@ function SchedulePage() {
   const today = localDate();
   const thisWeek = weekStartOf(today);
   const nextWeek = addDays(thisWeek, 7);
-  const week = /^\d{4}-\d{2}-\d{2}$/.test(s.week) ? weekStartOf(s.week) : nextWeek;
+  // Opening the menu shows this week; only the "Đăng ký ca" tab starts on next week (staff register next week only).
+  const week = /^\d{4}-\d{2}-\d{2}$/.test(s.week)
+    ? weekStartOf(s.week)
+    : s.tab === "dang-ky"
+      ? nextWeek
+      : thisWeek;
   const fetchWeek = useServerFn(getScheduleWeek);
   const q = useQuery({
     queryKey: ["v1-schedule", access?.userId, store, week],
@@ -107,7 +112,7 @@ function SchedulePage() {
   });
   const go = (w: string) => navigate({ search: (p) => ({ ...p, week: w }) });
   const d = q.data;
-  const defaultTab = d?.can_manage ? "xep-lich" : d?.my_employee_id ? "dang-ky" : "lich";
+  const defaultTab = d?.can_manage ? "xep-lich" : "lich";
   const tab = s.tab || defaultTab;
 
   return (
