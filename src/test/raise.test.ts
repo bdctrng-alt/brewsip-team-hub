@@ -39,7 +39,7 @@ beforeEach(() => {
 });
 
 describe("raise rules (client-safe)", () => {
-  it("page is for Owner, Partners, Managers and (2026-12-22) Trưởng ca, not Nhân viên", () => {
+  it("page is for Owner, Managers, Operating Partners and Partners", () => {
     expect(canUseRaises(access({ owner: true }))).toBe(true);
     expect(
       canUseRaises(
@@ -48,13 +48,13 @@ describe("raise rules (client-safe)", () => {
         }),
       ),
     ).toBe(true);
-    for (const role of ["operating_partner", "partner", "shift_leader"] as const)
+    for (const role of ["operating_partner", "partner"] as const)
       expect(
         canUseRaises(
           access({ storeRoles: [{ store_id: store, role, can_view_compensation: false }] }),
         ),
       ).toBe(true);
-    for (const role of ["staff"] as const)
+    for (const role of ["shift_leader", "staff"] as const)
       expect(
         canUseRaises(
           access({ storeRoles: [{ store_id: store, role, can_view_compensation: false }] }),

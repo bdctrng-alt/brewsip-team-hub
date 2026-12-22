@@ -1,7 +1,7 @@
--- 52 — Xét tăng lương: gợi ý tự động từ điểm KPI + Trưởng ca được đề xuất. Runs after 14, 15c, 23, 45.
+-- 52 — Xét tăng lương: gợi ý tự động từ điểm KPI. Runs after 14, 15c, 23, 45.
 -- Owner 2026-12-22: the app only SUGGESTS (Xuất sắc / Rất tốt / Tốt); a person proposes and Owner/Partner
--- still decides. The thresholds are the Owner's to change ("sau có sửa được không?"). Trưởng ca may propose
--- for Nhân viên of their own store. No existing data is changed. Contract stays 6: the published app keeps working.
+-- still decides. The thresholds are the Owner's to change ("sau có sửa được không?"). Who may
+-- propose does not change: Quản lý and above, never Trưởng ca. No existing data is changed. Contract stays 6: the published app keeps working.
 --
 -- A month counts only when it is over, starts on/after the hire date or the last raise, and has checklist work
 -- (a month without checklist work scores 100 in the bonus sheet, which must not earn a raise).
@@ -37,15 +37,12 @@ CREATE FUNCTION private.v1_last_raise(_employee uuid)
           OR (h.old_base_salary > 0 AND h.base_salary > h.old_base_salary))))
 $function$;
 
--- Người được đề xuất: như cũ (Quản lý trở lên của cửa hàng), thêm Trưởng ca → chỉ Nhân viên cùng cửa hàng.
+-- Same people as brewsip_raise_candidates: Quản lý and above of the store, never oneself (except Owner).
 CREATE FUNCTION private.v1_raise_can_propose_for(_employee uuid)
  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $function$
   SELECT private.is_owner() OR EXISTS (SELECT 1 FROM public.employees e WHERE e.id=_employee
     AND e.user_id IS DISTINCT FROM auth.uid()
-    AND (private.v1_raise_can_propose(e.store_id)
-      OR (private.v1_store_active(e.store_id)
-        AND private.v1_role_exact(e.store_id, ARRAY['shift_leader']::public.app_role[])
-        AND private.v1_employee_rank(e.id) < 20)))
+    AND private.v1_raise_can_propose(e.store_id))
 $function$;
 
 -- This month + the 6 finished months before it, newest first, for one store's people (or one person).
@@ -156,7 +153,7 @@ CREATE FUNCTION public.brewsip_raise_suggestions(_store uuid DEFAULT NULL)
     'people', coalesce((SELECT jsonb_object_agg(x.employee_id, private.v1_raise_suggest(x.employee_id, x.months))
       FROM public.stores st CROSS JOIN LATERAL private.v1_raise_months(st.id, NULL) x
       WHERE (_store IS NULL OR st.id=_store)
-        AND (private.is_owner() OR private.v1_role_exact(st.id, ARRAY['operating_partner','partner','manager','shift_leader']::public.app_role[]))
+        AND (private.is_owner() OR private.v1_role_exact(st.id, ARRAY['operating_partner','partner','manager']::public.app_role[]))
         AND private.v1_raise_can_propose_for(x.employee_id)), '{}'::jsonb)) END
 $function$;
 
@@ -180,7 +177,7 @@ BEGIN
     part_time_hours=(_s->>'part_time_hours')::numeric, updated_by=auth.uid(), updated_at=now();
 END $function$;
 
--- Propose "tăng thêm bao nhiêu" without seeing the pay (Trưởng ca, Quản lý không có "Xem lương"): the database
+-- Propose "tăng thêm bao nhiêu" without seeing the pay (Quản lý không có "Xem lương"): the database
 -- adds it to the current pay. _id set = send a returned proposal again. The proposer never sees the total.
 CREATE FUNCTION public.brewsip_propose_raise_add(_employee uuid, _id uuid, _hourly_add numeric, _base_pct numeric, _reason text)
  RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
@@ -224,7 +221,7 @@ BEGIN
   RETURN _id;
 END $function$;
 
--- Small changes to five existing functions, by exact text; stops if a body is not the expected one.
+-- Small changes to four existing functions, by exact text; stops if a body is not the expected one.
 DO $do$
 DECLARE x record; d text;
 BEGIN
@@ -232,18 +229,11 @@ BEGIN
     (1, 'private.v1_raise_facts(uuid)',
       $a$(SELECT max(coalesce(r.effective_date, r.decided_at::date)) FROM public.raise_proposals r WHERE r.employee_id=e.id AND r.status='approved')$a$,
       $b$private.v1_last_raise(e.id)$b$),
-    (2, 'public.brewsip_raise_candidates(uuid)',
-      $a$private.v1_raise_can_propose(e.store_id)
-    AND (e.user_id IS DISTINCT FROM auth.uid() OR private.is_owner())$a$,
-      $b$private.v1_raise_can_propose_for(e.id)$b$),
     (3, 'public.brewsip_propose_raise(uuid,numeric,numeric,text)', 'private.v1_raise_facts(e.id)', 'private.v1_raise_snapshot(e.id)'),
     (4, 'public.brewsip_resubmit_raise(uuid,numeric,numeric,text)', 'private.v1_raise_facts(p.employee_id)', 'private.v1_raise_snapshot(p.employee_id)'),
     (5, 'public.brewsip_raise_proposals(uuid,text,integer)', 'OR r.proposed_by=auth.uid()', $b$OR (r.proposed_by=auth.uid() AND NOT r.facts ? 'add')$b$),
     (6, 'public.brewsip_raise_proposals(uuid,text,integer)', 'r.reason, r.facts,',
-      $b$r.reason, CASE WHEN private.can_view_compensation(r.employee_id) OR (r.proposed_by=auth.uid()) THEN r.facts ELSE r.facts - 'add' END,$b$),
-    (7, 'public.brewsip_raise_proposals(uuid,text,integer)', 'OR private.v1_raise_can_propose(r.store_id))',
-      $b$OR private.v1_raise_can_propose(r.store_id)
-      OR ((r.proposed_by=auth.uid()) AND private.v1_store_active(r.store_id) AND private.v1_role_exact(r.store_id, ARRAY['shift_leader']::public.app_role[])))$b$)
+      $b$r.reason, CASE WHEN private.can_view_compensation(r.employee_id) OR (r.proposed_by=auth.uid()) THEN r.facts ELSE r.facts - 'add' END,$b$)
   ) AS t(o, fn, a, b) ORDER BY o LOOP
     d := pg_get_functiondef(x.fn::regprocedure);
     IF position(x.a IN d) = 0 THEN RAISE EXCEPTION '52: % không đúng phiên bản mong đợi (bước %)', x.fn, x.o; END IF;

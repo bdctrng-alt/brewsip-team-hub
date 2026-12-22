@@ -2,7 +2,7 @@ import { z } from "zod";
 import { can, type Access } from "./access";
 import type { Suggestion } from "./raise-suggest";
 
-// Xét tăng lương: a Trưởng ca / Manager / Partner / Operating Partner proposes; the Owner, or a Partner of the
+// Xét tăng lương: a Manager / Partner / Operating Partner proposes; the Owner, or a Partner of the
 // store (Owner decision 2026-12-11), approves. Nobody approves their own proposal except the Owner.
 // Since 2026-12-22 the app also suggests who deserves a raise (raise-suggest.ts); people still decide.
 const money = (max: number) => z.number().int().min(0).max(max).nullable();
@@ -149,7 +149,7 @@ export const ROLE_LABEL: Record<string, string> = {
   shift_leader: "Trưởng ca",
   staff: "Nhân viên",
 };
-/** Who may open the page: Owner, or a Trưởng ca and above of an active store. */
+/** Who may open the page: Owner, or a Manager / Operating Partner / Partner of an active store. */
 export function canUseRaises(access: Access | null) {
   return (
     !!access?.active &&

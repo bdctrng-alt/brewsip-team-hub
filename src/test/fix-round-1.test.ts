@@ -25,8 +25,7 @@ describe("fix round 1 (Owner spec 2026-12-11)", () => {
   it("L6: menu and direct URLs follow the role", () => {
     for (const r of ["staff", "shift_leader"] as const) {
       expect(canOpenPage(as(r), "/cai-dat")).toBe(false);
-      // Owner 2026-12-22: a Trưởng ca may propose raises, so the page opens for them.
-      expect(canOpenPage(as(r), "/xet-tang-luong")).toBe(r === "shift_leader");
+      expect(canOpenPage(as(r), "/xet-tang-luong")).toBe(false);
       expect(canOpenPage(as(r), "/kpi-thuong")).toBe(true);
     }
     for (const r of ["manager", "operating_partner", "partner"] as const) {

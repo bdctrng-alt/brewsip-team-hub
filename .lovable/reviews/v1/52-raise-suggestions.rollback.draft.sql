@@ -1,18 +1,12 @@
--- Rollback of 52: no suggestion, Trưởng ca can't propose. Proposals already sent stay (amounts are stored in full).
+-- Rollback of 52: no suggestion. Proposals already sent stay (amounts are stored in full).
 DO $do$
 DECLARE x record; d text;
 BEGIN
   FOR x IN SELECT * FROM (VALUES
     (1, 'private.v1_raise_facts(uuid)', $a$private.v1_last_raise(e.id)$a$,
       $b$(SELECT max(coalesce(r.effective_date, r.decided_at::date)) FROM public.raise_proposals r WHERE r.employee_id=e.id AND r.status='approved')$b$),
-    (2, 'public.brewsip_raise_candidates(uuid)', $a$private.v1_raise_can_propose_for(e.id)$a$,
-      $b$private.v1_raise_can_propose(e.store_id)
-    AND (e.user_id IS DISTINCT FROM auth.uid() OR private.is_owner())$b$),
     (3, 'public.brewsip_propose_raise(uuid,numeric,numeric,text)', 'private.v1_raise_snapshot(e.id)', 'private.v1_raise_facts(e.id)'),
     (4, 'public.brewsip_resubmit_raise(uuid,numeric,numeric,text)', 'private.v1_raise_snapshot(p.employee_id)', 'private.v1_raise_facts(p.employee_id)'),
-    (5, 'public.brewsip_raise_proposals(uuid,text,integer)', $a$OR private.v1_raise_can_propose(r.store_id)
-      OR ((r.proposed_by=auth.uid()) AND private.v1_store_active(r.store_id) AND private.v1_role_exact(r.store_id, ARRAY['shift_leader']::public.app_role[])))$a$,
-      'OR private.v1_raise_can_propose(r.store_id))'),
     (6, 'public.brewsip_raise_proposals(uuid,text,integer)',
       $a$r.reason, CASE WHEN private.can_view_compensation(r.employee_id) OR (r.proposed_by=auth.uid()) THEN r.facts ELSE r.facts - 'add' END,$a$, 'r.reason, r.facts,')
     -- Step 5 of 52 stays on purpose: the total stays hidden from whoever proposed "tăng thêm" without seeing the pay.
