@@ -1,22 +1,30 @@
--- 49 — Ra ca more than 10 minutes outside the shift needs the staff member's reason (Owner 2026-12-22:
--- "khi nhân viên checkout quá 10 phút bắt buộc phải ghi lí do"). The reason is typed on the Ra ca screen
--- and saved with the punch (attendance_records.ot_note, SQL 47).
--- New: private.v1_att_outside_at(record, time) = minutes outside the shift if the person left at that time;
--- private.v1_att_punch(code, action, note, require_note) = the SQL 48 punch body + the reason rule;
--- public.brewsip_attendance_punch(code, action, note) (new, used by the app) requires the reason;
--- public.brewsip_attendance_punch(code, action) keeps working without it (old app until Publish);
--- brewsip_attendance_scan returns out_outside (minutes outside the shift if Ra ca now).
-BEGIN;
-
-CREATE OR REPLACE FUNCTION private.v1_att_outside_at(o public.attendance_records, t timestamptz)
-RETURNS int LANGUAGE plpgsql STABLE SET search_path TO '' AS $$
-DECLARE r public.attendance_records := o;
-BEGIN
-  IF o.check_in_at IS NULL OR o.assignment_id IS NULL OR o.sched_start IS NULL THEN RETURN 0; END IF;
-  r.check_out_at := greatest(t, o.check_in_at);
-  RETURN greatest(0, round(extract(epoch FROM r.check_out_at - r.check_in_at) / 60)::int - private.v1_att_minutes(r));
-END $$;
-REVOKE ALL ON FUNCTION private.v1_att_outside_at(public.attendance_records, timestamptz) FROM public, anon, authenticated;
+-- Rollback of 51 (early leave): back to the SQL 50 punch, scan and v1_att_json; Hủy trừ điểm and "Việc cần bạn duyệt"
+-- lose the early-leave lines; brewsip_attendance_early and the helpers are dropped. The early_* columns and any
+-- recorded data are KEPT (Owner: never delete attendance data); the seeded "Về sớm" rules stay (deactivate in Vi phạm → Quy định).
+CREATE OR REPLACE FUNCTION private.v1_att_json(r attendance_records)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT jsonb_build_object('id', r.id, 'store_id', r.store_id, 'employee_id', r.employee_id, 'date', r.work_date, 'assignment_id', r.assignment_id,
+    'shift_name', r.shift_name, 'start', to_char(r.sched_start,'HH24:MI'), 'end', to_char(r.sched_end,'HH24:MI'),
+    'check_in', r.check_in_at, 'check_out', r.check_out_at, 'in_source', r.in_source, 'out_source', r.out_source,
+    'auto_in', r.in_source = 'qr' AND r.in_device IS NULL AND r.check_in_at IS NOT NULL,
+    'auto_out', r.out_source = 'qr' AND r.out_device IS NULL AND r.check_out_at IS NOT NULL,
+    'late_minutes', private.v1_att_late(r),
+    'late', private.v1_att_late(r) > 10,
+    'late_status', r.late_status, 'late_reason', r.late_reason, 'late_at', r.late_at,
+    'late_by_name', CASE WHEN r.late_by IS NULL THEN NULL ELSE private.v1_person_label(r.late_by) END,
+    'late_violation_id', r.late_violation_id,
+    'paid_minutes', private.v1_att_minutes(r),
+    'ot_minutes', private.v1_att_ot(r), 'ot_auto', r.ot_reason IS NULL AND private.v1_att_ot(r) > 0, 'ot_reason', r.ot_reason,
+    'ot_note', r.ot_note, 'ot_note_at', r.ot_note_at,
+    'forgot_out', r.check_out_at IS NULL AND r.sched_end IS NOT NULL AND now() > private.v1_vn_ts(r.work_date, r.sched_end),
+    'corrections', coalesce((SELECT jsonb_agg(jsonb_build_object('old_in',c.old_in,'old_out',c.old_out,'new_in',c.new_in,'new_out',c.new_out,
+        'reason',c.reason,'by',c.corrected_by,'at',c.corrected_at) ORDER BY c.corrected_at)
+        FROM public.attendance_corrections c WHERE c.record_id = r.id), '[]'::jsonb))
+$function$;
 
 CREATE OR REPLACE FUNCTION private.v1_att_punch(_code text, _action text, _note text, _require_note boolean)
  RETURNS jsonb
@@ -59,7 +67,7 @@ BEGIN
   ELSIF _action = 'out' THEN
     IF o.id IS NULL THEN RAISE EXCEPTION 'Bạn chưa bấm Vào ca, nên chưa Ra ca được. Báo Quản lý nếu quên.'; END IF;
     IF o.store_id <> k.store_id THEN RAISE EXCEPTION 'Bạn vào ca ở cửa hàng khác. Quét mã ở cửa hàng đó.'; END IF;
-    -- 49: more than 10 minutes outside the shift needs the staff member's reason.
+    -- 50: more than 10 minutes outside the shift needs the staff member's reason.
     IF _require_note AND n IS NULL AND private.v1_att_outside_at(o, t) > private.v1_ot_auto_max() THEN
       RAISE EXCEPTION 'Bạn làm ngoài giờ ca quá % phút. Ghi lý do rồi bấm Ra ca.', private.v1_ot_auto_max();
     END IF;
@@ -74,19 +82,6 @@ BEGIN
   END IF;
   RETURN private.v1_att_json(r);
 END $function$;
-REVOKE ALL ON FUNCTION private.v1_att_punch(text, text, text, boolean) FROM public, anon, authenticated;
-
--- Old app (until Publish): same as SQL 48, no reason needed.
-CREATE OR REPLACE FUNCTION public.brewsip_attendance_punch(_code text, _action text)
- RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO ''
-AS $$ SELECT private.v1_att_punch(_code, _action, NULL, false) $$;
-
--- New app: reason required when Ra ca is more than 10 minutes outside the shift.
-CREATE OR REPLACE FUNCTION public.brewsip_attendance_punch(_code text, _action text, _note text)
- RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO ''
-AS $$ SELECT private.v1_att_punch(_code, _action, _note, true) $$;
-REVOKE ALL ON FUNCTION public.brewsip_attendance_punch(text, text, text) FROM public, anon;
-GRANT EXECUTE ON FUNCTION public.brewsip_attendance_punch(text, text, text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.brewsip_attendance_scan(_code text)
  RETURNS jsonb
@@ -115,4 +110,21 @@ BEGIN
       WHERE a.employee_id=me AND a.work_date=today AND a.store_id=k.store_id), '[]'::jsonb));
 END $function$;
 
-COMMIT;
+DO $patch$
+DECLARE d text; d2 text;
+BEGIN
+  d := pg_get_functiondef('public.brewsip_violation_cancel(uuid,text,timestamptz)'::regprocedure);
+  d2 := replace(d, E' UPDATE public.attendance_records SET early_status=''excused'',\n   early_reason=left(''Chấp nhận giải trình: '' || why, 500), early_by=auth.uid(), early_at=now(), updated_at=now()\n WHERE early_violation_id=v.id AND early_status=''unexcused'';\n', '');
+  IF d2 = d THEN RAISE EXCEPTION 'rollback 51: brewsip_violation_cancel body not as expected'; END IF;
+  EXECUTE d2;
+  d := pg_get_functiondef('public.brewsip_approval_inbox()'::regprocedure);
+  d2 := replace(d, E'             OR (r.assignment_id IS NOT NULL AND coalesce((x.j->>''early'')::boolean, false) AND r.early_status IS NULL)\n', '');
+  IF d2 = d THEN RAISE EXCEPTION 'rollback 51: brewsip_approval_inbox body not as expected'; END IF;
+  EXECUTE d2;
+END
+$patch$;
+
+DROP FUNCTION IF EXISTS public.brewsip_attendance_early(uuid, text, text);
+DROP FUNCTION IF EXISTS private.v1_early_tier_match(text, integer);
+DROP FUNCTION IF EXISTS private.v1_att_early(public.attendance_records);
+DROP FUNCTION IF EXISTS private.v1_att_early_at(public.attendance_records, timestamptz);

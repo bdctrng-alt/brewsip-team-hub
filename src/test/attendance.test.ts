@@ -357,7 +357,7 @@ describe("Hủy trừ điểm without a note (Owner 2026-12-20)", () => {
   });
 });
 
-describe("reason required for Ra ca past 10 minutes (SQL 49)", () => {
+describe("reason required for Ra ca past 10 minutes (SQL 50)", () => {
   it("asks only above the limit", async () => {
     const { outNeedsNote, punchInput } = await import("@/lib/attendance");
     expect(outNeedsNote({ out_outside: 11, note_after: 10 })).toBe(true);
@@ -367,5 +367,51 @@ describe("reason required for Ra ca past 10 minutes (SQL 49)", () => {
     expect(punchInput.safeParse({ code: "a.1.b", action: "out", note: "x" }).success).toBeTypeOf(
       "boolean",
     );
+  });
+});
+
+describe("early leave (SQL 51)", () => {
+  it("asks the reason when leaving more than 10 minutes early", async () => {
+    const { outNeedsNote, outIsEarly, pendingOf } = await import("@/lib/attendance");
+    expect(outNeedsNote({ out_early: 11, note_after: 10 })).toBe(true);
+    expect(outIsEarly({ out_early: 11, note_after: 10 })).toBe(true);
+    expect(outIsEarly({ out_early: 10, note_after: 10 })).toBe(false);
+    const rec = {
+      id: "r",
+      check_in: "2026-12-22T00:00:00Z",
+      check_out: "2026-12-22T07:30:00Z",
+      assignment_id: "a",
+      paid_minutes: 450,
+      late: false,
+      late_minutes: 0,
+      forgot_out: false,
+      early: true,
+      early_minutes: 30,
+      early_status: null,
+      early_note: "ốm",
+      corrections: [],
+    };
+    const day = {
+      date: "2026-12-22",
+      shifts: [
+        {
+          name: "A",
+          shift_name: "Full sáng",
+          start: "07:00",
+          end: "15:00",
+          ended: true,
+          record: rec,
+        },
+      ],
+      unscheduled: [],
+    };
+    const items = pendingOf(day as never);
+    expect(items.some((i) => i.what.includes("về sớm 30 phút"))).toBe(true);
+    expect(
+      pendingOf({
+        ...day,
+        shifts: [{ ...day.shifts[0], record: { ...rec, early_status: "excused" } }],
+      } as never).some((i) => i.what.includes("về sớm")),
+    ).toBe(false);
   });
 });

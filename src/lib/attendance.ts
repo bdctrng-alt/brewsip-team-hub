@@ -35,6 +35,15 @@ export type AttendanceRecord = {
   late_reason?: string | null;
   late_by_name?: string | null;
   late_violation_id?: string | null;
+  /** SQL 51: Ra ca before the shift end. Over 10 minutes needs the staff reason (early_note) and a manager's
+   *  "Cho phép" / "Không cho phép" (violation filed). */
+  early_minutes?: number;
+  early?: boolean;
+  early_note?: string | null;
+  early_status?: "excused" | "unexcused" | null;
+  early_reason?: string | null;
+  early_by_name?: string | null;
+  early_violation_id?: string | null;
   paid_minutes: number;
   /** Overtime a manager approved (SQL 18); absent on SQL 17. */
   ot_minutes?: number;
@@ -52,8 +61,10 @@ export type ScanStatus = {
   store_name: string;
   /** SQL 48: when the scanned code was on the counter screen (= the time Vào ca / Ra ca will use). */
   code_at?: string;
-  /** SQL 49: minutes outside the shift if the person leaves now, and the limit before a reason is required. */
+  /** SQL 50: minutes outside the shift if the person leaves now, and the limit before a reason is required. */
   out_outside?: number;
+  /** SQL 51: minutes before the shift end if the person leaves now. */
+  out_early?: number;
   note_after?: number;
   open: AttendanceRecord | null;
   today: { shift_name: string; start: string; end: string; done: boolean }[];
@@ -100,12 +111,18 @@ export const scanInput = z.object({ code });
 export const punchInput = z.object({
   code,
   action: z.enum(["in", "out"]),
-  /** SQL 49: reason for leaving more than 10 minutes outside the shift (required by the database then). */
+  /** SQL 50: reason for leaving more than 10 minutes outside the shift (required by the database then). */
   note: z.string().trim().max(500, "Tối đa 500 ký tự").optional(),
 });
-/** SQL 49: Ra ca now would be more than `note_after` minutes outside the shift, so a reason is required. */
-export function outNeedsNote(s: { out_outside?: number; note_after?: number } | null | undefined) {
-  return !!s && (s.out_outside ?? 0) > (s.note_after ?? 10);
+/** SQL 50: Ra ca now would be more than `note_after` minutes outside the shift, so a reason is required. */
+export function outNeedsNote(
+  s: { out_outside?: number; out_early?: number; note_after?: number } | null | undefined,
+) {
+  return !!s && Math.max(s.out_outside ?? 0, s.out_early ?? 0) > (s.note_after ?? 10);
+}
+/** SQL 51: the reason asked for is about leaving early (else about extra time outside the shift). */
+export function outIsEarly(s: { out_early?: number; note_after?: number } | null | undefined) {
+  return !!s && (s.out_early ?? 0) > (s.note_after ?? 10);
 }
 export const dayInput = z.object({ store: z.uuid(), date: z.iso.date() });
 export const fixInput = z
@@ -206,6 +223,7 @@ export const lateInput = z.object({
   status: z.enum(["excused", "unexcused", "clear"]),
   reason: z.string().trim().max(500),
 });
+export const earlyInput = lateInput;
 export const leaveInput = z.object({
   assignment: z.uuid(),
   reason: z.string().trim().max(500).nullable(),
@@ -271,6 +289,10 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
     }
     if (r.late && !r.late_status)
       add(`${s.shift_name}: muộn ${r.late_minutes} phút, chưa chọn có phép / không phép`);
+    if (r.early && !r.early_status)
+      add(
+        `${s.shift_name}: về sớm ${r.early_minutes} phút, chưa chọn cho phép / không cho phép${r.early_note ? " (nhân viên đã ghi lý do)" : ""}`,
+      );
     if (r.forgot_out) add(`${s.shift_name}: quên Ra ca, cần sửa giờ ra`);
     const extra = unapprovedExtra(r);
     if (extra)
