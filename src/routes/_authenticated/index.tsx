@@ -21,6 +21,8 @@ import { MyKpiCard } from "@/components/MyKpiCard";
 import { formatVnd } from "@/lib/raise";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
+import { StaffHome } from "@/components/StaffHome";
+import { isFrontline } from "@/lib/access";
 import { describeActivity } from "@/lib/activity-labels";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -58,6 +60,11 @@ function Empty({ text }: { text: string }) {
 }
 
 function Dashboard() {
+  const { access } = useAuth();
+  return isFrontline(access) ? <StaffHome /> : <StoreDashboard />;
+}
+
+function StoreDashboard() {
   const { access } = useAuth();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
