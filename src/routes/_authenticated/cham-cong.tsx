@@ -88,7 +88,7 @@ function RecordLine({ r, noNote }: { r: AttendanceRecord; noNote?: boolean }) {
           </span>
         )}
         {!!r.ot_reason && !r.ot_minutes && (
-          <span className="text-muted-foreground"> · quản lý không tính tăng ca</span>
+          <span className="text-muted-foreground"> · quản lý không duyệt tăng ca</span>
         )}
         {r.corrections.length > 0 && (
           <span className="text-muted-foreground"> · Quản lý đã sửa</span>
