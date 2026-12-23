@@ -25,11 +25,15 @@ import type {
   onShiftInput,
   otInput,
   approveHoursInput,
+  approveHoursManyInput,
   otNoteInput,
   TimesheetRow,
   punchInput,
   scanInput,
+  openScanInput,
 } from "./attendance";
+import { fail } from "./db-error";
+import { runBulk } from "./bulk";
 
 export const ATTENDANCE_LOCKED =
   "Chấm công đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.";
@@ -39,12 +43,6 @@ async function caller() {
   const c = await contractOf(ctx, "brewsip_schedule_contract");
   if (c.error || (c.data as number) < 17) throw new Error(ATTENDANCE_LOCKED);
   return ctx;
-}
-function fail(error: { message?: string } | null, message: string) {
-  if (!error) return;
-  // Database guards raise readable Vietnamese messages; keep them, never leak SQL details.
-  const own = error.message && /[À-ỹ]/.test(error.message) ? error.message : "";
-  throw new Error(own || message);
 }
 export async function scan(input: z.infer<typeof scanInput>) {
   const { supabase } = await caller();
@@ -140,31 +138,39 @@ export async function unbindKiosk(id: string) {
   fail(r.error, "Không mở khóa được máy quầy.");
   return { ok: true };
 }
-/**
- * Counter screen: no session. The database is the one this build serves (a Staging build only
- * reaches Staging, and only when Staging is configured); the secret link decides the store.
- */
-export async function kioskCode(input: z.infer<typeof kioskTokenInput>) {
+/** No session: the database this build serves (a Staging build only reaches Staging, when configured). */
+function publicClient(staging: boolean) {
   setResponseHeader("Cache-Control", "no-store");
   let url = PRODUCTION_URL;
   let key = PRODUCTION_PUBLISHABLE_KEY;
-  if (input.staging) {
+  if (staging) {
     const sk = process.env["BREWSIP_STAGING_PUBLISHABLE_KEY"];
     if (!isStagingTarget(process.env["BREWSIP_STAGING_URL"], sk))
       throw new Error("Máy chủ chưa cấu hình Staging.");
     url = STAGING_URL;
     key = sk!;
   }
-  const supabase = createClient(url, key, {
+  return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: (i, init) => fetch(i, { ...init, signal: AbortSignal.timeout(8000) }) },
   });
+}
+/** Counter screen: the secret link decides the store. */
+export async function kioskCode(input: z.infer<typeof kioskTokenInput>) {
+  const supabase = publicClient(input.staging);
   const r = await supabase.rpc("brewsip_kiosk_code", {
     _token: input.token,
     _device: input.device,
   });
   fail(r.error, "Không tải được mã QR.");
   return r.data as KioskCode;
+}
+
+/** A code scanned by someone who still has to log in: prove now that it was opened in time (SQL 57). */
+export async function openScan(input: z.infer<typeof openScanInput>) {
+  const r = await publicClient(input.staging).rpc("brewsip_attendance_open", { _code: input.code });
+  fail(r.error, "Không đọc được mã QR.");
+  return { ticket: r.data as string };
 }
 
 export async function approveOt(input: z.infer<typeof otInput>) {
@@ -186,6 +192,18 @@ export async function approveHours(input: z.infer<typeof approveHoursInput>) {
   });
   fail(r.error, "Không duyệt được giờ.");
   return { ok: true };
+}
+/** "Duyệt nhiều một lần": the full time of each off-schedule punch, each through the same database check. */
+export async function approveHoursMany(input: z.infer<typeof approveHoursManyInput>) {
+  const { supabase } = await caller();
+  return runBulk(input.items, async ({ id, minutes }) => {
+    const r = await supabase.rpc("brewsip_attendance_approve", {
+      _record: id,
+      _minutes: minutes,
+      _note: "",
+    });
+    fail(r.error, "Không duyệt được giờ.");
+  });
 }
 export async function saveOtNote(input: z.infer<typeof otNoteInput>) {
   const { supabase } = await caller();

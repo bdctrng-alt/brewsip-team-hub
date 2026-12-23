@@ -36,6 +36,7 @@ vi.mock("@/lib/bonus-sheet.functions", () =>
 vi.mock("@/lib/attendance.functions", () =>
   h.fns([
     "approveHours",
+    "approveHoursMany",
     "approveOvertime",
     "createKiosk",
     "fixAttendance",

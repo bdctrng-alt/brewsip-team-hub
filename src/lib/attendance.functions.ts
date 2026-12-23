@@ -14,9 +14,11 @@ import {
   earlyInput,
   otInput,
   approveHoursInput,
+  approveHoursManyInput,
   otNoteInput,
   punchInput,
   scanInput,
+  openScanInput,
 } from "./attendance";
 import { z } from "zod";
 
@@ -25,6 +27,10 @@ export const scanAttendance = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(scanInput)
   .handler(async ({ data }) => (await load()).scan(data));
+/** No session on purpose: called before the login page. */
+export const openScan = createServerFn({ method: "POST" })
+  .inputValidator(openScanInput)
+  .handler(async ({ data }) => (await load()).openScan(data));
 export const punchAttendance = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(punchInput)
@@ -37,6 +43,10 @@ export const getAttendanceRange = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(rangeInput)
   .handler(async ({ data }) => (await load()).readRange(data));
+export const approveHoursMany = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(approveHoursManyInput)
+  .handler(async ({ data }) => (await load()).approveHoursMany(data));
 export const approveHours = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(approveHoursInput)

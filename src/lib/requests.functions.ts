@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { attachSession } from "./v1.functions";
 import {
   answerRequestInput,
+  approveRequestsInput,
   cancelRequestInput,
   createRequestInput,
   decideRequestInput,
@@ -29,3 +30,7 @@ export const decideShiftRequest = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(decideRequestInput)
   .handler(async ({ data }) => (await load()).decideRequest(data));
+export const approveShiftRequests = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(approveRequestsInput)
+  .handler(async ({ data }) => (await load()).approveRequests(data));

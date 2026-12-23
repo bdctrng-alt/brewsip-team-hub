@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BULK_MAX } from "./bulk";
 import { can, type Access } from "./access";
 export const ruleInput = z.object({
   id: z.uuid().optional(),
@@ -25,6 +26,14 @@ export const decisionInput = z.object({
   status: z.enum(["approved", "rejected"]),
   reason: z.string().trim().min(1).max(2000),
   expected_updated_at: z.string(),
+});
+/** Written in the history when several reports are approved together. */
+export const BULK_REASON = "Đồng ý với biên bản";
+export const approveManyInput = z.object({
+  items: z
+    .array(z.object({ id: z.uuid(), expected_updated_at: z.string() }))
+    .min(1)
+    .max(BULK_MAX),
 });
 export const explanationInput = z.object({
   id: z.uuid(),

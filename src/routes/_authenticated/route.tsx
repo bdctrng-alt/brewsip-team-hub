@@ -4,7 +4,10 @@ import {
   captureAuthLink,
   getVerifiedUser,
   hasPendingInvite,
+  IS_STAGING_BUILD,
 } from "@/lib/supabase-access";
+import { openScan } from "@/lib/attendance.functions";
+import { saveTicket } from "@/lib/attendance";
 import { mustChangePassword, safeNext } from "@/lib/phone-login";
 import { AccessGuard } from "@/components/AccessGuard";
 import { AppShell } from "@/components/AppShell";
@@ -23,6 +26,12 @@ export const Route = createFileRoute("/_authenticated")({
           hash: window.location.hash.slice(1),
           replace: true,
         });
+      // A code lasts 1 minute: prove now that it was opened in time, so a slow login does not lose it (SQL 57).
+      const scanned = (location.search as { c?: unknown }).c;
+      if (location.pathname === "/cham-cong" && typeof scanned === "string" && scanned)
+        void openScan({ data: { code: scanned, staging: IS_STAGING_BUILD } })
+          .then((r) => saveTicket(scanned, r.ticket))
+          .catch(() => {});
       // Keep where the person was going (e.g. /cham-cong?c=<QR code>) so login does not lose a scanned code.
       throw redirect({ to: "/login", search: { next: safeNext(location.href) } });
     }

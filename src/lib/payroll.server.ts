@@ -20,6 +20,7 @@ import type {
   paySaveInput,
   paySettingsInput,
 } from "./payroll";
+import { fail } from "./db-error";
 
 export const PAYROLL_LOCKED =
   "Bảng lương đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.";
@@ -29,12 +30,6 @@ async function caller() {
   const c = await contractOf(ctx, "brewsip_payroll_contract");
   if (c.error || (c.data as number) < 19) throw new Error(PAYROLL_LOCKED);
   return ctx;
-}
-function fail(error: { message?: string } | null, message: string) {
-  if (!error) return;
-  // Database guards raise readable Vietnamese messages; keep them, never leak SQL details.
-  const own = error.message && /[À-ỹ]/.test(error.message) ? error.message : "";
-  throw new Error(own || message);
 }
 export async function readMonth(input: z.infer<typeof payMonthInput>) {
   const { supabase } = await caller();

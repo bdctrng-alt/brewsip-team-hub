@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BULK_MAX } from "./bulk";
 
 // Xin nghỉ ca / nhờ làm hộ / đổi ca cho nhau (Owner 2026-12-20, SQL 41). The database checks every rule
 // (own shift, 2 hours ahead, colleague free, manager approval); these are its shapes.
@@ -77,6 +78,7 @@ export const createRequestInput = z
   .refine((v) => v.kind !== "swap" || v.cover_assignment, { message: "Chọn ca của người kia" });
 export const answerRequestInput = z.object({ id: uuid, accept: z.boolean() });
 export const cancelRequestInput = z.object({ id: uuid });
+export const approveRequestsInput = z.object({ ids: z.array(uuid).min(1).max(BULK_MAX) });
 export const decideRequestInput = z.object({
   id: uuid,
   approve: z.boolean(),

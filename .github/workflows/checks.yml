@@ -28,3 +28,12 @@ jobs:
       - run: node node_modules/eslint/bin/eslint.js .
       - run: node node_modules/vitest/vitest.mjs run
       - run: node node_modules/vite/bin/vite.js build
+
+  # Pay formula and "who may see what", on a throwaway Postgres with made-up people.
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq postgresql faketime
+      - run: bash db-tests/run.sh

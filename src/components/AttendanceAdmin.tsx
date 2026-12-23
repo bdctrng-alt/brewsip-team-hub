@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   approveHours,
+  approveHoursMany,
   createKiosk,
   fixAttendance,
   getAttendanceDay,
@@ -36,28 +37,8 @@ import { Label } from "@/components/ui/label";
 import { AttendanceMonth } from "@/components/AttendanceMonth";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { useAttendanceDays } from "@/components/useAttendanceDays";
-
-function useAct<T>(action: (d: T) => Promise<unknown>, keys: string[], onDone?: () => void) {
-  const client = useQueryClient();
-  const [error, setError] = useState("");
-  const m = useMutation({
-    mutationFn: async (d: T) => {
-      try {
-        await action(d);
-        return "";
-      } catch (e) {
-        return e instanceof Error ? e.message : "Không lưu được.";
-      }
-    },
-    onSuccess: async (err) => {
-      setError(err);
-      if (err) return;
-      await Promise.all(keys.map((k) => client.invalidateQueries({ queryKey: [k] })));
-      onDone?.();
-    },
-  });
-  return { ...m, error };
-}
+import { BulkApprove } from "@/components/BulkApprove";
+import { useSave } from "@/components/useSave";
 
 function statusOf(s: DayShift) {
   const r = s.record;
@@ -199,6 +180,14 @@ function PendingList({
   const loading = q.isLoading;
   // Newest day first.
   const items = [...(q.data ?? [])].reverse().flatMap(pendingOf);
+  const approveMany = useServerFn(approveHoursMany);
+  const hours = [...(q.data ?? [])]
+    .reverse()
+    .flatMap((d) =>
+      d.unscheduled
+        .filter((r) => r.pay_status === "pending" && r.check_out && !r.self && workedMinutes(r) > 0)
+        .map((r) => ({ r, date: d.date })),
+    );
   return (
     <section className="rounded-xl border bg-card p-3 text-sm">
       <h3 className="font-semibold">
@@ -232,6 +221,28 @@ function PendingList({
           ))}
         </ul>
       )}
+      <BulkApprove
+        what="lượt ngoài lịch"
+        items={hours.map(({ r, date }) => ({
+          id: r.id,
+          text: (
+            <>
+              {dayLabel(date)} · <b>{r.name}</b> · {hm(r.check_in)}–{hm(r.check_out)}: tính đủ{" "}
+              {hoursText(workedMinutes(r))}
+            </>
+          ),
+        }))}
+        run={(ids) =>
+          approveMany({
+            data: {
+              items: hours
+                .filter(({ r }) => ids.includes(r.id))
+                .map(({ r }) => ({ id: r.id, minutes: workedMinutes(r) })),
+            },
+          })
+        }
+        keys={["v1-attendance-day", "v1-my-attendance", "v1-inbox"]}
+      />
       <p className="mt-1 text-xs text-muted-foreground">
         Bấm vào một dòng để mở đúng ngày đó bên dưới.
       </p>
@@ -341,7 +352,7 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
 /** SQL 54: no Ra ca = no paid time until a manager confirms when the person left. */
 function ConfirmOut({ r, store }: { r: AttendanceRecord; store: string }) {
   const action = useServerFn(fixAttendance);
-  const m = useAct(
+  const m = useSave(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
     ["v1-attendance-day", "v1-my-attendance", "v1-inbox"],
   );
@@ -386,7 +397,7 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
   const [reason, setReason] = useState("");
   const early = kind === "early";
   const action = useServerFn(early ? markEarly : markLate);
-  const m = useAct(
+  const m = useSave(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
     ["v1-attendance-day", "v1-my-attendance"],
     () => setReason(""),
@@ -510,7 +521,7 @@ function ApproveHours({ r }: { r: AttendanceRecord }) {
   const [open, setOpen] = useState(r.pay_status === "pending");
   const [note, setNote] = useState("");
   const action = useServerFn(approveHours);
-  const m = useAct(
+  const m = useSave(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
     ["v1-attendance-day", "v1-my-attendance", "v1-inbox"],
     () => setOpen(false),
@@ -620,7 +631,7 @@ function FixForm({
   );
   const [reason, setReason] = useState("");
   const action = useServerFn(fixAttendance);
-  const m = useAct(
+  const m = useSave(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
     ["v1-attendance-day", "v1-my-attendance"],
     onDone,
@@ -723,7 +734,7 @@ function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
     r.ot_reason && !isDefaultOtReason(r.ot_reason) ? r.ot_reason : "",
   );
   const action = useServerFn(approveOvertime);
-  const m = useAct(
+  const m = useSave(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
     ["v1-attendance-day"],
     onDone,
@@ -786,7 +797,7 @@ function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
 function LeaveForm({ s, onDone }: { s: DayShift; onDone: () => void }) {
   const [reason, setReason] = useState("");
   const action = useServerFn(markShiftLeave);
-  const m = useAct(
+  const m = useSave(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
     ["v1-attendance-day"],
     onDone,
@@ -860,15 +871,15 @@ export function KioskSettings({
   const create = useServerFn(createKiosk);
   const revoke = useServerFn(revokeKiosk);
   const unbind = useServerFn(unbindKiosk);
-  const mc = useAct(
+  const mc = useSave(
     async (d: { store: string; name: string }) => {
       const r = await create({ data: d });
       setLink(`${window.location.origin}/kiosk/${r.token}`);
     },
     ["v1-kiosks"],
   );
-  const mr = useAct((id: string) => revoke({ data: { id } }), ["v1-kiosks"]);
-  const mu = useAct((id: string) => unbind({ data: { id } }), ["v1-kiosks"]);
+  const mr = useSave((id: string) => revoke({ data: { id } }), ["v1-kiosks"]);
+  const mu = useSave((id: string) => unbind({ data: { id } }), ["v1-kiosks"]);
   return (
     <section className="space-y-4">
       <div className="rounded-xl border bg-card p-4 text-sm">

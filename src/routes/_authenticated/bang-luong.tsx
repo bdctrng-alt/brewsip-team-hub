@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   cancelAdvance,
@@ -40,6 +40,7 @@ import { MonthNotOver } from "@/components/MonthNotOver";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useSave } from "@/components/useSave";
 
 export const Route = createFileRoute("/_authenticated/bang-luong")({
   validateSearch: z.object({ month: z.string().default("").catch("") }),
@@ -63,27 +64,8 @@ const BONUS_STATUS: Record<string, string> = {
   changes_requested: "cần sửa lại",
 };
 
-function useWrite<T>(action: (d: T) => Promise<unknown>, onDone?: () => void) {
-  const client = useQueryClient();
-  const [error, setError] = useState("");
-  const m = useMutation({
-    mutationFn: async (d: T) => {
-      try {
-        await action(d);
-        return "";
-      } catch (e) {
-        return e instanceof Error ? e.message : "Không lưu được.";
-      }
-    },
-    onSuccess: async (err) => {
-      setError(err);
-      if (err) return;
-      await client.invalidateQueries({ queryKey: ["v1-payroll"] });
-      onDone?.();
-    },
-  });
-  return { ...m, error };
-}
+const useWrite = <T,>(action: (d: T) => Promise<unknown>, onDone?: () => void) =>
+  useSave(action, ["v1-payroll"], onDone);
 
 function Err({ text }: { text: string }) {
   return text ? (

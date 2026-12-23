@@ -12,7 +12,9 @@ import {
   type Review,
   type ruleInput,
   type reportInput,
+  type approveManyInput,
   type decisionInput,
+  BULK_REASON,
   type explanationInput,
   type cancelInput,
   CANCEL_DEFAULT_REASON,
@@ -21,6 +23,8 @@ import {
   type metricFilter,
 } from "./performance";
 import type { z } from "zod";
+import { runBulk } from "./bulk";
+import { fail as failWithReason } from "./db-error";
 async function caller() {
   const ctx = await v1Caller();
   const p = await contractOf(ctx, "brewsip_performance_contract");
@@ -166,7 +170,19 @@ export async function readViolation(id: string) {
   };
 }
 export async function decide(input: z.infer<typeof decisionInput>) {
-  const { supabase, access } = await caller();
+  return decideOne(await caller(), input);
+}
+/** "Duyệt nhiều một lần": each report through the same checks as its own "Duyệt" button. */
+export async function approveMany(input: z.infer<typeof approveManyInput>) {
+  const ctx = await caller();
+  return runBulk(input.items, ({ id, expected_updated_at }) =>
+    decideOne(ctx, { id, expected_updated_at, status: "approved", reason: BULK_REASON }),
+  );
+}
+async function decideOne(
+  { supabase, access }: Awaited<ReturnType<typeof caller>>,
+  input: z.infer<typeof decisionInput>,
+) {
   const r = await supabase
     .from("violation_records")
     .select("store_id,status,reported_by")
@@ -185,7 +201,8 @@ export async function decide(input: z.infer<typeof decisionInput>) {
     .eq("updated_at", input.expected_updated_at)
     .select("id")
     .single();
-  fail(result.error, "Không xử lý được biên bản; phiên bản đã thay đổi.");
+  // Keeps the database's own reason, e.g. the bonus sheet of that month is already closed.
+  failWithReason(result.error, "Không xử lý được biên bản; phiên bản đã thay đổi.");
   return { id: input.id };
 }
 export async function explain(input: z.infer<typeof explanationInput>) {

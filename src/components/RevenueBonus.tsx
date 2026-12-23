@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
 import { Button } from "./ui/button";
@@ -26,28 +26,10 @@ import {
   type StoreMonth,
   type Tier,
 } from "@/lib/revenue";
+import { useSave } from "@/components/useSave";
 
-function useWrite<T>(action: (d: T) => Promise<unknown>, onDone?: () => void) {
-  const client = useQueryClient();
-  const [error, setError] = useState("");
-  const m = useMutation({
-    mutationFn: async (d: T) => {
-      try {
-        await action(d);
-        return "";
-      } catch (e) {
-        return e instanceof Error ? e.message : "Không lưu được dữ liệu.";
-      }
-    },
-    onSuccess: async (err) => {
-      setError(err);
-      if (err) return;
-      await client.invalidateQueries({ queryKey: ["v1-revenue"] });
-      onDone?.();
-    },
-  });
-  return { run: m.mutate, pending: m.isPending, error };
-}
+const useWrite = <T,>(action: (d: T) => Promise<unknown>, onDone?: () => void) =>
+  useSave(action, ["v1-revenue"], onDone);
 const toNumber = (v: string) => Number(v.replace(/[^\d]/g, "") || 0);
 const Err = ({ text }: { text: string }) =>
   text ? (

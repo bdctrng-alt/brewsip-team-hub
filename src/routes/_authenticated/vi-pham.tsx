@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { listViolations } from "@/lib/performance.functions";
+import { approveViolations, listViolations } from "@/lib/performance.functions";
 import { canManageRule, type Rule } from "@/lib/performance";
 import { can } from "@/lib/access";
 import { PageHeader } from "@/components/AppShell";
+import { BulkApprove } from "@/components/BulkApprove";
 import { ViolationNotice } from "@/components/ViolationNotice";
 import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
@@ -87,6 +88,14 @@ function Violations() {
   });
   const employees = query.data?.employees ?? [];
   const ownIds = employees.filter((e) => e.own).map((e) => e.id);
+  const approveMany = useServerFn(approveViolations);
+  // Same people as the "Duyệt" button inside a report: never your own report or a report about you.
+  const approvable = (query.data?.records ?? []).filter(
+    (r) =>
+      r.status === "pending" &&
+      can(access, "violations.approve", r.store_id) &&
+      (access?.owner || (r.reported_by !== access?.userId && !ownIds.includes(r.employee_id))),
+  );
   return (
     <>
       <PageHeader title="Vi phạm" desc="Ghi lỗi, nhân viên giải thích, quản lý duyệt" />
@@ -176,6 +185,37 @@ function Violations() {
       )}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
         <div className="space-y-3">
+          {search.tab !== "rules" && (
+            <BulkApprove
+              what="biên bản"
+              items={approvable.map((r) => ({
+                id: r.id,
+                text: (
+                  <>
+                    <b>{employees.find((e) => e.id === r.employee_id)?.full_name}</b> ·{" "}
+                    {formatDay(r.incident_date)} · {r.rule_snapshot?.violation_name} (trừ{" "}
+                    {r.rule_snapshot?.point_deduction} điểm)
+                    <span className="block text-muted-foreground">{r.description}</span>
+                    {r.employee_explanation && (
+                      <span className="block">
+                        Nhân viên giải thích: “{r.employee_explanation}”
+                      </span>
+                    )}
+                  </>
+                ),
+              }))}
+              run={(ids) =>
+                approveMany({
+                  data: {
+                    items: approvable
+                      .filter((r) => ids.includes(r.id))
+                      .map((r) => ({ id: r.id, expected_updated_at: r.updated_at })),
+                  },
+                })
+              }
+              keys={["v1-violations", "v1-violation", "v1-performance", "v1-inbox"]}
+            />
+          )}
           {search.tab === "rules"
             ? query.data?.rules.map((r) => (
                 <article key={r.id} className="rounded-xl border bg-card p-4">
