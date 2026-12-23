@@ -219,6 +219,17 @@ describe("vnDateTime", () => {
   });
 });
 describe("approval inbox rows (SQL 44)", () => {
+  it("puts the make-up schedule reminder next to Chấm công (SQL 60)", async () => {
+    const { INBOX, inboxRows } = await import("@/lib/inbox");
+    const row = { store_id: "s", store_name: "TP", count: 1 };
+    const rows = inboxRows([
+      { ...row, kind: "advance" },
+      { ...row, kind: "make_up", note: "Khải 20/12" },
+      { ...row, kind: "attendance" },
+    ]);
+    expect(rows.map((r) => r.kind)).toEqual(["attendance", "make_up", "advance"]);
+    expect(INBOX.make_up.href).toBe("/lich-lam?tab=cham-cong");
+  });
   it("orders by kind then store and drops unknown kinds", async () => {
     const { inboxRows } = await import("@/lib/inbox");
     const rows = inboxRows([

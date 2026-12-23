@@ -309,8 +309,11 @@ The old app keeps working with 56. The script checks that 18 functions have the 
 ## Speed with many stores, store comparison (58) — on Production 2026-12-23 (one migration v1_57_58_finish_audit; backup schema backup_pre_57_20261223)
 `58-speed-and-store-overview.draft.sql` (inverse `58-speed-and-store-overview.rollback.draft.sql`). The small time/pay helpers become plpgsql so Postgres keeps their plan, the approval list counts punches directly, and `brewsip_store_overview(_month)` (Owner only) feeds "So sánh các cửa hàng" on Tổng quan. On a made-up copy with 10 stores, 300 people and 47,580 punches: approval list from more than 60 seconds to about 1, same results. No staff data is changed. The script checks the expected versions first and 16 fingerprints (85c2e495) at the end. Backup on Staging: schema `backup_pre_58_20261223`.
 
-## Meals for approved off-schedule hours, make-up shifts (59) — on Staging 2026-12-23 — Production not yet
+## Meals for approved off-schedule hours, make-up shifts (59) — on Staging and Production 2026-12-23 (backup schema backup_pre_59_20261223)
 `59-off-schedule-meal.draft.sql` (inverse `59-off-schedule-meal.rollback.draft.sql`), Owner 2026-12-23. The meal rule moves to `private.v1_meal_blocks`: 7 hours in a row, now also from off-schedule punches for the minutes a manager approved (time covered twice counts once). `brewsip_attendance_day` returns `meals` on off-schedule punches; Chấm công lists those days under "Cần xếp lịch bù". `brewsip_schedule_save` carries one long punch on through all the back-to-back shifts added in the same save (28 attached it to one shift only, which lost the other hours). No staff data is changed by running it. The script checks the three known versions first and the fingerprint of the four functions at the end.
+
+## "Cần xếp lịch bù" on Tổng quan (60) — on Staging 2026-12-23 — Production not yet
+`60-make-up-in-inbox.draft.sql` (inverse `60-make-up-in-inbox.rollback.draft.sql`), Owner 2026-12-23. `brewsip_approval_inbox` returns one more kind, `make_up`, with who and which day in `note`; same days as the list on Chấm công, without months already closed. Read-only function, no data is changed.
 
 ## Database tests
 `bash db-tests/run.sh` (also on every pull request) starts a throwaway Postgres, loads `db-tests/schema.sql` (structure, functions and access rules as on Staging after 58; same fingerprint) and every newer draft from this folder, then checks pay, bonus, locking and who may see or change what with made-up people.

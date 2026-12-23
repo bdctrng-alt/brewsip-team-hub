@@ -31,8 +31,11 @@ export function ApprovalInbox() {
   if (!rows.length) return null;
   const total = rows.reduce((n, r) => n + r.count, 0);
   const open = (r: InboxItem) => {
-    if (r.store_id && store !== r.store_id && store !== "all") setStore(r.store_id);
-    void navigate({ href: INBOX[r.kind].href });
+    const { href } = INBOX[r.kind];
+    // Lịch làm works on one store only, so it needs the store even when "all" is picked.
+    if (r.store_id && store !== r.store_id && (store !== "all" || href.startsWith("/lich-lam")))
+      setStore(r.store_id);
+    void navigate({ href });
   };
   return (
     <section
@@ -55,7 +58,9 @@ export function ApprovalInbox() {
               </span>
               <span className="flex-1">
                 {INBOX[r.kind].label}
-                <span className="block text-xs text-muted-foreground">{r.store_name}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {[r.store_name, r.note].filter(Boolean).join(" · ")}
+                </span>
               </span>
               <ChevronRight className="size-4 text-muted-foreground" />
             </button>
