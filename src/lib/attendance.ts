@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BULK_MAX } from "./bulk";
 
 // Chấm công bằng mã QR ở quầy (Owner spec 2026-12-17, SQL 17). The database checks the code,
 // the store, the freshness (SQL 57: 1 minute to open a code) and every permission; these are its shapes.
@@ -257,6 +258,12 @@ export const approveHoursInput = z.object({
   record: z.uuid(),
   minutes: z.number().int().min(0, "Số phút không hợp lệ").max(100000),
   note: z.string().trim().max(400, "Tối đa 400 ký tự"),
+});
+export const approveHoursManyInput = z.object({
+  items: z
+    .array(z.object({ id: z.uuid(), minutes: z.number().int().min(1).max(100000) }))
+    .min(1)
+    .max(BULK_MAX),
 });
 export const otNoteInput = z.object({
   record: z.uuid(),

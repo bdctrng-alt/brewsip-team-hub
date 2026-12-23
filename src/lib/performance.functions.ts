@@ -4,6 +4,7 @@ import { attachSession } from "./v1.functions";
 import {
   ruleInput,
   reportInput,
+  approveManyInput,
   decisionInput,
   explanationInput,
   cancelInput,
@@ -35,6 +36,10 @@ export const decideViolation = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(decisionInput)
   .handler(async ({ data }) => (await import("./performance.server")).decide(data));
+export const approveViolations = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(approveManyInput)
+  .handler(async ({ data }) => (await import("./performance.server")).approveMany(data));
 export const explainViolation = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(explanationInput)

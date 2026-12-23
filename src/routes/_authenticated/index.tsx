@@ -17,6 +17,7 @@ import { addDays, dayLabel } from "@/lib/schedule";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ViolationNotice } from "@/components/ViolationNotice";
 import { ApprovalInbox } from "@/components/ApprovalInbox";
+import { StoreComparison } from "@/components/StoreComparison";
 import { MyKpiCard } from "@/components/MyKpiCard";
 import { formatVnd } from "@/lib/raise";
 import { Button } from "@/components/ui/button";
@@ -152,6 +153,7 @@ function StoreDashboard() {
         desc={storeName ? `Cửa hàng Brewsip ${storeName}` : "Toàn bộ chuỗi Brewsip Coffee"}
       />
       <ApprovalInbox />
+      <StoreComparison />
       {!!myPay.data?.length && (
         <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Lương của bạn">
           <h2 className="mb-2 font-semibold">Lương của bạn</h2>
@@ -240,7 +242,7 @@ function StoreDashboard() {
           </Button>
         </div>
       )}
-      {multiStore && (
+      {multiStore && !access?.owner && (
         <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Vi phạm theo cửa hàng">
           <h2 className="mb-3 font-semibold">Vi phạm theo cửa hàng</h2>
           {overview.data?.stores.map((v) => (

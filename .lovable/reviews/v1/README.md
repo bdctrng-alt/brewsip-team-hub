@@ -305,3 +305,9 @@ The old app keeps working with 56. The script checks that 18 functions have the 
 
 ## Counter QR code can be opened for 1 minute (57) — Production not yet
 `57-qr-one-minute.draft.sql` (inverse `57-qr-one-minute.rollback.draft.sql`), Owner 2026-12-23: 10 minutes, then "2-3 phút vẫn nhiều". Opening a code within its minute returns a signed ticket (`brewsip_attendance_open`, also before login; `brewsip_attendance_scan` → `ticket`) that Vào ca / Ra ca accepts until 10 minutes after the code was shown, at the scan time. The app keeps it in the tab's sessionStorage, never in a link. The previous app keeps working with plain codes (1 minute, login included), so Publish soon after running it.
+
+## Speed with many stores, store comparison (58) — Production not yet
+`58-speed-and-store-overview.draft.sql` (inverse `58-speed-and-store-overview.rollback.draft.sql`). The small time/pay helpers become plpgsql so Postgres keeps their plan, the approval list counts punches directly, and `brewsip_store_overview(_month)` (Owner only) feeds "So sánh các cửa hàng" on Tổng quan. On a made-up copy with 10 stores, 300 people and 47,580 punches: approval list from more than 60 seconds to about 1, same results. No staff data is changed. The script checks the expected versions first and 16 fingerprints (85c2e495) at the end. Backup on Staging: schema `backup_pre_58_20261223`.
+
+## Database tests
+`bash db-tests/run.sh` (also on every pull request) starts a throwaway Postgres, loads `db-tests/schema.sql` (structure, functions and access rules as on Staging after 58; same fingerprint) and every newer draft from this folder, then checks pay, bonus, locking and who may see or change what with made-up people.

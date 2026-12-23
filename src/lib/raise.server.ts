@@ -12,6 +12,7 @@ import {
   type RaiseProposal,
   type resubmitInput,
 } from "./raise";
+import { fail } from "./db-error";
 
 async function caller() {
   const ctx = await v1Caller();
@@ -21,12 +22,6 @@ async function caller() {
       "Xét tăng lương đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.",
     );
   return ctx;
-}
-function fail(error: { message?: string } | null, message: string) {
-  if (!error) return;
-  // Database guards raise readable Vietnamese messages; keep them, never leak SQL details.
-  const own = error.message && /[À-ỹ]/.test(error.message) ? error.message : "";
-  throw new Error(own || message);
 }
 export async function readCandidates(input: { store?: string | undefined }) {
   const { supabase } = await caller();
@@ -112,9 +107,23 @@ export async function setCompensation(input: z.infer<typeof compensationInput>) 
 /** Labels, numbers and thresholds; the database returns only people the caller may propose for. */
 export async function readSuggestions(input: { store?: string | undefined }) {
   const { supabase } = await caller();
-  const r = await supabase.rpc("brewsip_raise_suggestions", { _store: input.store ?? null });
-  fail(r.error, "Không tải được gợi ý tăng lương.");
-  return (r.data ?? null) as RaiseSuggestions | null;
+  const load = async (store: string | null) => {
+    const r = await supabase.rpc("brewsip_raise_suggestions", { _store: store });
+    fail(r.error, "Không tải được gợi ý tăng lương.");
+    return (r.data ?? null) as RaiseSuggestions | null;
+  };
+  if (input.store) return load(input.store);
+  // Seven months of scores per person: one store per request, so many stores never reach the time limit.
+  const s = await supabase.from("stores").select("id").eq("is_active", true);
+  fail(s.error, "Không tải được gợi ý tăng lương.");
+  const ids = (s.data ?? []).map((x) => x.id as string);
+  const parts: (RaiseSuggestions | null)[] = [];
+  for (let i = 0; i < ids.length; i += 4)
+    parts.push(...(await Promise.all(ids.slice(i, i + 4).map(load))));
+  return parts.reduce(
+    (all, p) => (p ? { settings: p.settings, people: { ...all?.people, ...p.people } } : all),
+    null,
+  );
 }
 export async function saveSettings(input: RaiseSettings) {
   const { supabase } = await caller();

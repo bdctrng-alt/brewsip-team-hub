@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
 import { useStore as useStoreCtx } from "./StoreContext";
@@ -42,6 +42,7 @@ import { getAttendanceMonth } from "@/lib/attendance.functions";
 import { HOURS_COLS, hoursPayload, hoursRow, withQr, type HoursField } from "@/lib/hours-form";
 import { ConfirmButton } from "./ConfirmButton";
 import { MonthNotOver } from "./MonthNotOver";
+import { useSave } from "@/components/useSave";
 
 const select = "h-9 rounded-md border bg-background px-3 text-sm";
 const hrs = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n);
@@ -52,27 +53,8 @@ const coefText = (n: number) =>
 const toNumber = (v: string) => Number(v.replace(/[^\d]/g, "") || 0);
 const toDecimal = (v: string) => Number(v.replace(",", ".")) || 0;
 
-function useWrite<T>(action: (d: T) => Promise<unknown>, onDone?: () => void) {
-  const client = useQueryClient();
-  const [error, setError] = useState("");
-  const m = useMutation({
-    mutationFn: async (d: T) => {
-      try {
-        await action(d);
-        return "";
-      } catch (e) {
-        return e instanceof Error ? e.message : "Không lưu được dữ liệu.";
-      }
-    },
-    onSuccess: async (err) => {
-      setError(err);
-      if (err) return;
-      await client.invalidateQueries({ queryKey: ["v1-bonus"] });
-      onDone?.();
-    },
-  });
-  return { run: m.mutate, pending: m.isPending, error };
-}
+const useWrite = <T,>(action: (d: T) => Promise<unknown>, onDone?: () => void) =>
+  useSave(action, ["v1-bonus"], onDone);
 const Err = ({ text }: { text: string }) =>
   text ? (
     <p role="alert" className="text-sm text-destructive">

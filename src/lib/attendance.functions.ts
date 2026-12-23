@@ -14,6 +14,7 @@ import {
   earlyInput,
   otInput,
   approveHoursInput,
+  approveHoursManyInput,
   otNoteInput,
   punchInput,
   scanInput,
@@ -42,6 +43,10 @@ export const getAttendanceRange = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(rangeInput)
   .handler(async ({ data }) => (await load()).readRange(data));
+export const approveHoursMany = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(approveHoursManyInput)
+  .handler(async ({ data }) => (await load()).approveHoursMany(data));
 export const approveHours = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(approveHoursInput)

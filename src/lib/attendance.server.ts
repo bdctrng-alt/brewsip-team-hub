@@ -25,12 +25,15 @@ import type {
   onShiftInput,
   otInput,
   approveHoursInput,
+  approveHoursManyInput,
   otNoteInput,
   TimesheetRow,
   punchInput,
   scanInput,
   openScanInput,
 } from "./attendance";
+import { fail } from "./db-error";
+import { runBulk } from "./bulk";
 
 export const ATTENDANCE_LOCKED =
   "Chấm công đang khóa: ứng dụng đang được cập nhật. Báo Owner nếu kéo dài.";
@@ -40,12 +43,6 @@ async function caller() {
   const c = await contractOf(ctx, "brewsip_schedule_contract");
   if (c.error || (c.data as number) < 17) throw new Error(ATTENDANCE_LOCKED);
   return ctx;
-}
-function fail(error: { message?: string } | null, message: string) {
-  if (!error) return;
-  // Database guards raise readable Vietnamese messages; keep them, never leak SQL details.
-  const own = error.message && /[À-ỹ]/.test(error.message) ? error.message : "";
-  throw new Error(own || message);
 }
 export async function scan(input: z.infer<typeof scanInput>) {
   const { supabase } = await caller();
@@ -195,6 +192,18 @@ export async function approveHours(input: z.infer<typeof approveHoursInput>) {
   });
   fail(r.error, "Không duyệt được giờ.");
   return { ok: true };
+}
+/** "Duyệt nhiều một lần": the full time of each off-schedule punch, each through the same database check. */
+export async function approveHoursMany(input: z.infer<typeof approveHoursManyInput>) {
+  const { supabase } = await caller();
+  return runBulk(input.items, async ({ id, minutes }) => {
+    const r = await supabase.rpc("brewsip_attendance_approve", {
+      _record: id,
+      _minutes: minutes,
+      _note: "",
+    });
+    fail(r.error, "Không duyệt được giờ.");
+  });
 }
 export async function saveOtNote(input: z.infer<typeof otNoteInput>) {
   const { supabase } = await caller();

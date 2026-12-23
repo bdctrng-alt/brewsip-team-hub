@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   answerShiftRequest,
+  approveShiftRequests,
   cancelShiftRequest,
   createShiftRequest,
   decideShiftRequest,
@@ -20,8 +21,11 @@ import { dayLabel } from "@/lib/schedule";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { BulkApprove } from "@/components/BulkApprove";
+import { useSave } from "@/components/useSave";
 
 const KEY = "v1-shift-requests";
+const REFRESH = [KEY, "v1-schedule", "v1-my-shifts", "v1-attendance-day"];
 
 function useShiftRequests(store: string, enabled = true) {
   const fetch = useServerFn(getRequests);
@@ -33,31 +37,8 @@ function useShiftRequests(store: string, enabled = true) {
   });
 }
 
-function useAct<T>(action: (d: T) => Promise<unknown>, onDone?: () => void) {
-  const client = useQueryClient();
-  const [error, setError] = useState("");
-  const m = useMutation({
-    mutationFn: async (d: T) => {
-      try {
-        await action(d);
-        return "";
-      } catch (e) {
-        return e instanceof Error ? e.message : "Không lưu được.";
-      }
-    },
-    onSuccess: async (err) => {
-      setError(err);
-      if (err) return;
-      await Promise.all(
-        [KEY, "v1-schedule", "v1-my-shifts", "v1-attendance-day"].map((k) =>
-          client.invalidateQueries({ queryKey: [k] }),
-        ),
-      );
-      onDone?.();
-    },
-  });
-  return { ...m, error };
-}
+const useAct = <T,>(action: (d: T) => Promise<unknown>, onDone?: () => void) =>
+  useSave(action, REFRESH, onDone);
 
 const shiftText = (s: { date: string; shift_name: string; start: string; end: string }) =>
   `${dayLabel(s.date)} · ${s.shift_name} ${s.start}–${s.end}`;
@@ -124,6 +105,7 @@ export function RequestsNotice({ store, onOpen }: { store: string; onOpen: () =>
 
 export function ShiftRequestsTab({ store }: { store: string }) {
   const q = useShiftRequests(store);
+  const approveMany = useServerFn(approveShiftRequests);
   if (q.isLoading) return <p className="text-sm text-muted-foreground">Đang tải…</p>;
   if (q.error) return <p role="alert">{q.error.message}</p>;
   const d = q.data;
@@ -148,6 +130,14 @@ export function ShiftRequestsTab({ store }: { store: string }) {
       {d.can_decide && (
         <section className="space-y-2">
           <h3 className="font-semibold">Chờ duyệt</h3>
+          <BulkApprove
+            what="yêu cầu"
+            items={d.to_decide
+              .filter((r) => r.status === "pending")
+              .map((r) => ({ id: r.id, text: <RequestText r={r} /> }))}
+            run={(ids) => approveMany({ data: { ids } })}
+            keys={[...REFRESH, "v1-inbox"]}
+          />
           {d.to_decide.length === 0 && (
             <p className="text-sm text-muted-foreground">Không có yêu cầu nào.</p>
           )}
