@@ -55,4 +55,20 @@ select sh(12,'2026-10-19','07:00','15:00',711), off('2026-10-19','15:05','21:10'
 set session_replication_role=origin;
 select t('8h shift + 6h05 right after = 2 meals', meals('2026-10-19',112)=2);
 select t('overlap counts once: 13 hours = 1 meal', meals('2026-10-20',112)=1);
+-- reminder on Tổng quan (SQL 60): December, today is 23/12. The month is closed first, then open.
+set session_replication_role=replica;
+select off('2026-12-20','06:51:53','21:58:30',906), off('2026-12-19','08:00','12:00',240), off('2026-12-18','06:51','21:58',null);
+insert into monthly_bonus_sheets(store_id,month,status,settings_snapshot) values(u(901),'2026-12','approved','{}');
+set session_replication_role=origin;
+create function makeup() returns jsonb language sql as $$select jsonb_path_query_first(public.brewsip_approval_inbox(),'$.items[*] ? (@.kind == "make_up")')$$;
+select act(1);
+select t('closed month: no reminder', private.v1_month_locked(u(901),'2026-12-20') and makeup() is null);
+set session_replication_role=replica; delete from monthly_bonus_sheets where month='2026-12'; delete from payroll_sheets where month='2026-12'; set session_replication_role=origin;
+select t('reminder: only the day with a meal '||coalesce(makeup()::text,'-'), (makeup()->>'count')::int=1 and makeup()->>'note'='N11 20/12' and makeup()->>'store_id'=u(901)::text);
+select act(4); select t('manager of the store sees it', makeup() is not null);
+select act(9); select t('staff does not', makeup() is null);
+select act(1);
+insert into schedule_weeks(id,store_id,week_start,status,updated_by) values(u(712),u(901),'2026-12-14','published',u(1));
+select t('make-up shifts save: '||e, e='NO ERROR') from (select err(format('select brewsip_schedule_save(u(901),%L,%L)','2026-12-14',item('2026-12-20',811)||item('2026-12-20',812)||item('2026-12-20',813))) e) z;
+select t('reminder gone after scheduling', makeup() is null);
 select 'done meals';
