@@ -54,7 +54,7 @@ vi.mock("@/lib/attendance.functions", () =>
 import { BonusSheetView } from "@/components/BonusSheet";
 import { AttendanceTab } from "@/components/AttendanceAdmin";
 import { hoursPayload, hoursRow, withQr } from "@/lib/hours-form";
-import { pendingOf, type AttendanceRecord } from "@/lib/attendance";
+import { makeUpOf, pendingOf, type AttendanceRecord } from "@/lib/attendance";
 import type { BonusPerson } from "@/lib/bonus-sheet";
 
 const calls = () => h.calls as Call[];
@@ -191,14 +191,18 @@ const rec = (over: Partial<AttendanceRecord>): AttendanceRecord => ({
   ...over,
 });
 describe("Duyệt giờ", () => {
-  const show = (unscheduled: AttendanceRecord[], shifts: unknown[] = []) => {
+  const show = (
+    unscheduled: AttendanceRecord[],
+    shifts: unknown[] = [],
+    onSchedule?: () => void,
+  ) => {
     h.reply = (n, d) =>
       n === "getAttendanceDay"
         ? { date: (d as { date: string }).date, shifts, unscheduled, employees: [] }
         : n === "getAttendanceRange"
           ? []
           : {};
-    wrap(<AttendanceTab store="s1" />);
+    wrap(<AttendanceTab store="s1" onSchedule={onSchedule} />);
   };
   it("lists an off-schedule punch until a manager approves minutes", async () => {
     const day = { date: "2026-12-20", shifts: [], employees: [] };
@@ -212,6 +216,17 @@ describe("Duyệt giờ", () => {
     await waitFor(() =>
       expect(calls().find((c) => c[0] === "approveHours")?.[1]).toMatchObject({ minutes: 487 }),
     );
+  });
+  it("tells the manager which paid meals still need a shift on the schedule", async () => {
+    const day = { date: "2026-12-20", shifts: [], employees: [] };
+    const paid = rec({ pay_status: "approved", paid_minutes: 906, meals: 2 });
+    expect(makeUpOf({ ...day, unscheduled: [paid] })).toHaveLength(1);
+    expect(makeUpOf({ ...day, unscheduled: [rec({}), { ...paid, meals: 0 }] })).toEqual([]);
+    const onSchedule = vi.fn();
+    show([paid], [], onSchedule);
+    expect(await screen.findByText(/Đã cộng 2 bữa ăn/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Xếp lịch bù"));
+    expect(onSchedule).toHaveBeenCalledTimes(1);
   });
   it("offers no button on one's own hours", async () => {
     show([rec({ self: true })]);

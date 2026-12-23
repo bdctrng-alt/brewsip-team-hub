@@ -25,9 +25,9 @@ for f in "$here"/../.lovable/reviews/v1/[0-9]*.draft.sql; do
 done
 sql -f "$here/seed.sql" >/dev/null
 out="$dir/out"
-for t in pay bonus access; do sql -f "$here/$t.test.sql"; done 2>&1 | tee "$out" | grep -E '^(ok|FAIL)|(^|: )ERROR:' || true
+for t in pay bonus access meals; do sql -f "$here/$t.test.sql"; done 2>&1 | tee "$out" | grep -E '^(ok|FAIL)|(^|: )ERROR:' || true
 ok="$(grep -c '^ok' "$out" || true)"
 bad="$(grep -cE '^FAIL|(^|: )ERROR:' "$out" || true)"
 echo "$ok passed, $bad failed"
 # A script that stops half way must not look like a success.
-[ "$bad" = 0 ] && [ "$(grep -c '^done ' "$out")" = 3 ]
+[ "$bad" = 0 ] && [ "$(grep -c '^done ' "$out")" = 4 ]

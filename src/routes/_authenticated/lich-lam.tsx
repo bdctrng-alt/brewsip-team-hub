@@ -207,7 +207,12 @@ function SchedulePage() {
               </TabsContent>
               {d.can_manage && (
                 <TabsContent value="cham-cong">
-                  <AttendanceTab store={store} />
+                  <AttendanceTab
+                    store={store}
+                    onSchedule={(date) =>
+                      navigate({ search: { week: weekStartOf(date), tab: "xep-lich" } })
+                    }
+                  />
                 </TabsContent>
               )}
               {d.can_manage && (
