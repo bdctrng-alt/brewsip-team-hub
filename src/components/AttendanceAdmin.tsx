@@ -21,6 +21,7 @@ import {
   isDefaultOtReason,
   outsideMinutes,
   hoursText,
+  makeUpOf,
   pendingOf,
   vnIso,
   vnTime,
@@ -51,7 +52,14 @@ function statusOf(s: DayShift) {
 }
 
 /** Quản lý trở lên: one day's shifts and check-ins, with fixes (reason required, history kept). */
-export function AttendanceTab({ store }: { store: string }) {
+export function AttendanceTab({
+  store,
+  onSchedule,
+}: {
+  store: string;
+  /** Opens "Xếp lịch" on the week of this day. */
+  onSchedule?: ((date: string) => void) | undefined;
+}) {
   const today = localDate();
   const [date, setDate] = useState(today);
   const fetchDay = useServerFn(getAttendanceDay);
@@ -120,7 +128,13 @@ export function AttendanceTab({ store }: { store: string }) {
             và Ra ca cuối, app tự nối ca (ghi "nối ca"). Sửa chấm công phải ghi lý do, mọi lần sửa
             đều được lưu lại.
           </p>
-          <PendingList store={store} today={today} current={date} onPick={setDate} />
+          <PendingList
+            store={store}
+            today={today}
+            current={date}
+            onPick={setDate}
+            onSchedule={onSchedule}
+          />
           {q.isLoading && <p className="text-sm">Đang tải…</p>}
           {q.error && <p role="alert">{q.error.message}</p>}
           {q.data && (
@@ -139,7 +153,13 @@ export function AttendanceTab({ store }: { store: string }) {
               )}
               <ul className="space-y-2">
                 {q.data.unscheduled.map((r) => (
-                  <UnscheduledRow key={r.id} r={r} store={store} date={date} />
+                  <UnscheduledRow
+                    key={r.id}
+                    r={r}
+                    store={store}
+                    date={date}
+                    onSchedule={onSchedule}
+                  />
                 ))}
               </ul>
               {adding ? (
@@ -163,6 +183,8 @@ export function AttendanceTab({ store }: { store: string }) {
 }
 
 const PENDING_DAYS = 31;
+const MAKE_UP_HOW =
+  "Khi xếp, chọn đủ các ca người đó đã làm: app tự gắn giờ vào ca, không cộng tiền ăn hai lần.";
 
 /** Everything left to handle in the last 31 days, so the manager doesn't open each day. */
 function PendingList({
@@ -170,16 +192,19 @@ function PendingList({
   today,
   current,
   onPick,
+  onSchedule,
 }: {
   store: string;
   today: string;
   current: string;
   onPick: (d: string) => void;
+  onSchedule?: ((d: string) => void) | undefined;
 }) {
   const q = useAttendanceDays(store, addDays(today, 1 - PENDING_DAYS), today);
   const loading = q.isLoading;
   // Newest day first.
   const items = [...(q.data ?? [])].reverse().flatMap(pendingOf);
+  const makeUp = [...(q.data ?? [])].reverse().flatMap(makeUpOf);
   const approveMany = useServerFn(approveHoursMany);
   const hours = [...(q.data ?? [])]
     .reverse()
@@ -246,6 +271,32 @@ function PendingList({
       <p className="mt-1 text-xs text-muted-foreground">
         Bấm vào một dòng để mở đúng ngày đó bên dưới.
       </p>
+      {makeUp.length > 0 && (
+        <div className="mt-3 border-t pt-3">
+          <h4 className="font-semibold">Cần xếp lịch bù ({makeUp.length})</h4>
+          <p className="text-xs text-muted-foreground">
+            Các ngày này đã duyệt giờ và đã cộng tiền ăn nhưng trong lịch chưa có ca. {MAKE_UP_HOW}
+          </p>
+          <ul className="mt-2 space-y-1">
+            {makeUp.map(({ r, date }) => (
+              <li
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-2 py-1"
+              >
+                <span>
+                  <span className="font-medium">{dayLabel(date)}</span> · <b>{r.name}</b> ·{" "}
+                  {hm(r.check_in)}–{hm(r.check_out)} · {r.meals} bữa ăn
+                </span>
+                {onSchedule && (
+                  <Button size="sm" variant="outline" onClick={() => onSchedule(date)}>
+                    Xếp lịch bù
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
@@ -498,7 +549,17 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
   );
 }
 
-function UnscheduledRow({ r, store, date }: { r: AttendanceRecord; store: string; date: string }) {
+function UnscheduledRow({
+  r,
+  store,
+  date,
+  onSchedule,
+}: {
+  r: AttendanceRecord;
+  store: string;
+  date: string;
+  onSchedule?: ((date: string) => void) | undefined;
+}) {
   const [edit, setEdit] = useState(false);
   return (
     <li className="rounded-xl border border-amber-400 bg-card p-3 text-sm">
@@ -514,6 +575,18 @@ function UnscheduledRow({ r, store, date }: { r: AttendanceRecord; store: string
         )}
       </div>
       {r.check_out && r.pay_status && <ApproveHours key={r.pay_status} r={r} />}
+      {r.pay_status === "approved" && !!r.meals && (
+        <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
+          <p>
+            <b>Đã cộng {r.meals} bữa ăn, nhưng ngày này chưa có ca trong lịch.</b> {MAKE_UP_HOW}
+          </p>
+          {onSchedule && (
+            <Button className="mt-2" size="sm" variant="outline" onClick={() => onSchedule(date)}>
+              Xếp lịch bù
+            </Button>
+          )}
+        </div>
+      )}
       <History r={r} />
       {edit && <FixForm store={store} date={date} record={r} onDone={() => setEdit(false)} />}
     </li>
@@ -557,8 +630,8 @@ function ApproveHours({ r }: { r: AttendanceRecord }) {
   return (
     <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
       <p>
-        <b>Chờ duyệt giờ.</b> Chưa tính tiền cho tới khi bạn duyệt. Nếu đây là ca thật, xếp ca trùng
-        giờ ở Xếp lịch là tự gắn vào ca.
+        <b>Chờ duyệt giờ.</b> Chưa tính tiền cho tới khi bạn duyệt. Nếu đây là ca thật, xếp đủ các
+        ca đã làm ở Xếp lịch là tự gắn vào ca.
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Input

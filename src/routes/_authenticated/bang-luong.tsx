@@ -200,7 +200,8 @@ function Sheet({ d }: { d: PayMonth }) {
             {d.bonus_status !== "approved" &&
               " → chưa cộng thưởng (chỉ cộng khi bảng thưởng đã duyệt)"}
             . Phụ cấp ăn {vnd(d.settings.meal_allowance)} cho mỗi {d.settings.meal_min_hours} tiếng
-            làm liền (các ca nối liền nhau được cộng giờ, có Vào ca). Tăng ca tính{" "}
+            làm liền (các ca nối liền nhau được cộng giờ; giờ ngoài lịch được tính khi quản lý đã
+            duyệt). Tăng ca tính{" "}
             {d.settings.ot_multiplier === 1 ? "như giờ thường" : `× ${d.settings.ot_multiplier}`}.
           </p>
           {sheet?.prepared_by_name && (
@@ -611,8 +612,9 @@ function SettingsForm({
       </Button>
       <p className="mt-2 text-xs text-muted-foreground">
         Bữa ăn tính theo giờ làm thật: muộn hoặc về sớm quá 10 phút là không tính tròn ca, quên Ra
-        ca thì chưa có bữa cho tới khi quản lý xác nhận giờ. Cài đặt mới áp dụng khi bấm "Tính lại
-        và lưu nháp". Bảng lương đã chốt không đổi.
+        ca thì chưa có bữa cho tới khi quản lý xác nhận giờ. Chấm công ngoài lịch chỉ tính số giờ
+        quản lý đã duyệt. Cài đặt mới áp dụng khi bấm "Tính lại và lưu nháp". Bảng lương đã chốt
+        không đổi.
       </p>
       {s.advance_percent !== undefined && (
         <>

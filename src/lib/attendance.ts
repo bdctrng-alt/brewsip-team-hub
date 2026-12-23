@@ -59,6 +59,8 @@ export type AttendanceRecord = {
   pay_status?: "pending" | "approved" | "refused" | null;
   pay_note?: string | null;
   pay_by_name?: string | null;
+  /** SQL 59, off-schedule punches: meals paid for the stretch of work this punch belongs to. */
+  meals?: number;
   /** SQL 54: the viewer's own record (not the Owner's): someone else has to decide. */
   self?: boolean;
   corrections: Correction[];
@@ -371,6 +373,14 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
       });
   }
   return out;
+}
+
+/** Owner 2026-12-23 (SQL 59): approved off-schedule punches that earned a meal, so the manager adds the
+ *  missing shifts afterwards. Nothing is owed: the item goes away once the shift is on the schedule. */
+export function makeUpOf(day: AttendanceDay) {
+  return day.unscheduled
+    .filter((r) => r.pay_status === "approved" && (r.meals ?? 0) > 0)
+    .map((r) => ({ date: day.date, r }));
 }
 
 /** Owner 2026-12-22: one month on one table (rows = people, columns = days) instead of opening each day. */
