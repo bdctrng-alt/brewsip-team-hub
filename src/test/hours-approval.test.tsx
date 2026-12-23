@@ -250,4 +250,51 @@ describe("Duyệt giờ", () => {
       }),
     );
   });
+  const late = (over: Partial<AttendanceRecord> = {}) => {
+    const r = rec({
+      assignment_id: "a",
+      start: "12:00",
+      end: "17:00",
+      check_in: "2026-12-20T05:04:00Z",
+      check_out: "2026-12-20T10:24:00Z",
+      paid_minutes: 296,
+      ot_note: "quên ra ca",
+      ...over,
+    });
+    return {
+      assignment_id: "a",
+      employee_id: "e",
+      name: "An",
+      shift_name: "Ca Chiều",
+      start: "12:00",
+      end: "17:00",
+      started: true,
+      ended: true,
+      record: r,
+    };
+  };
+  it("refuses overtime in one tap", async () => {
+    show([], [late()]);
+    fireEvent.click(await screen.findByText("Không duyệt"));
+    await waitFor(() =>
+      expect(calls().find((c) => c[0] === "approveOvertime")?.[1]).toEqual({
+        record: "r1",
+        minutes: 0,
+        reason: "",
+      }),
+    );
+  });
+  it("shows a refused overtime and lets the manager change it", async () => {
+    show([], [late({ ot_minutes: 0, ot_reason: "Quản lý không tính tăng ca" })]);
+    expect(await screen.findByText(/không duyệt tăng ca/)).toBeTruthy();
+    expect(screen.queryByText("Không duyệt")).toBeNull();
+    fireEvent.click(screen.getByText("Đổi duyệt tăng ca"));
+    expect(screen.getByText("Không duyệt")).toBeTruthy();
+  });
+  it("offers no overtime decision on one's own shift", async () => {
+    show([], [late({ self: true })]);
+    expect(await screen.findByText(/quên ra ca/)).toBeTruthy();
+    expect(screen.queryByText("Duyệt tăng ca")).toBeNull();
+    expect(screen.queryByText("Không duyệt")).toBeNull();
+  });
 });

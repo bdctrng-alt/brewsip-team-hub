@@ -297,18 +297,25 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
                 {r.ot_auto ? "(tự duyệt, không quá 10 phút)" : "(đã duyệt)"}
               </span>
             )}
+            {!!r?.ot_reason && !r.ot_minutes && (
+              <span className="text-muted-foreground"> · không duyệt tăng ca</span>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {r?.check_in ? (
-            canDecideOt(r) && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setExtra((v) => (v === "ot" ? null : "ot"))}
-              >
-                Duyệt tăng ca
-              </Button>
+            canDecideOt(r) &&
+            !r.self && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setExtra((v) => (v === "ot" ? null : "ot"))}
+                >
+                  {r.ot_reason ? "Đổi duyệt tăng ca" : "Duyệt tăng ca"}
+                </Button>
+                {!r.ot_reason && extra !== "ot" && <RefuseOt r={r} />}
+              </>
             )
           ) : (
             <Button
@@ -723,20 +730,44 @@ function FixForm({
   );
 }
 
+const OT_KEYS = ["v1-attendance-day", "v1-my-attendance", "v1-inbox"];
+
+/** Owner 2026-12-23 "Sao ko có nút ko duyệt": refuse in one tap, next to "Duyệt tăng ca".
+ *  The time outside the shift stays unpaid and the row leaves the pending lists; "Đổi duyệt tăng ca" undoes it. */
+function RefuseOt({ r }: { r: AttendanceRecord }) {
+  const action = useServerFn(approveOvertime);
+  const m = useSave((data: Parameters<typeof action>[0]["data"]) => action({ data }), OT_KEYS);
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={m.isPending}
+        onClick={() => m.mutate({ record: r.id, minutes: 0, reason: "" })}
+      >
+        Không duyệt
+      </Button>
+      {m.error && (
+        <span role="alert" className="order-last basis-full text-red-700">
+          {m.error}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** Overtime: only time a manager approves counts beyond the shift hours (Owner spec).
  *  Owner 2026-12-20: "Sao duyệt vẫn phải ghi lí do": minutes come pre-filled, the note is optional,
  *  so approving is one tap. */
 function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
-  const [minutes, setMinutes] = useState(
-    String(r.ot_reason ? r.ot_minutes || 0 : outsideMinutes(r) || ""),
-  );
+  const [minutes, setMinutes] = useState(String(r.ot_minutes || outsideMinutes(r) || ""));
   const [reason, setReason] = useState(
     r.ot_reason && !isDefaultOtReason(r.ot_reason) ? r.ot_reason : "",
   );
   const action = useServerFn(approveOvertime);
   const m = useSave(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
-    ["v1-attendance-day"],
+    OT_KEYS,
     onDone,
   );
   const n = Math.round(Number(minutes.replace(",", ".")) || 0);
@@ -778,7 +809,7 @@ function OtForm({ r, onDone }: { r: AttendanceRecord; onDone: () => void }) {
           disabled={m.isPending}
           onClick={() => m.mutate({ record: r.id, minutes: 0, reason })}
         >
-          Không tính tăng ca
+          Không duyệt
         </Button>
         <Button size="sm" type="button" variant="ghost" onClick={onDone}>
           Hủy
