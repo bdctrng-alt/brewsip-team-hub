@@ -24,6 +24,7 @@ import {
 } from "./performance";
 import type { z } from "zod";
 import { runBulk } from "./bulk";
+import { fail as failWithReason } from "./db-error";
 async function caller() {
   const ctx = await v1Caller();
   const p = await contractOf(ctx, "brewsip_performance_contract");
@@ -200,7 +201,8 @@ async function decideOne(
     .eq("updated_at", input.expected_updated_at)
     .select("id")
     .single();
-  fail(result.error, "Không xử lý được biên bản; phiên bản đã thay đổi.");
+  // Keeps the database's own reason, e.g. the bonus sheet of that month is already closed.
+  failWithReason(result.error, "Không xử lý được biên bản; phiên bản đã thay đổi.");
   return { id: input.id };
 }
 export async function explain(input: z.infer<typeof explanationInput>) {

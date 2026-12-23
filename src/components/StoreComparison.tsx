@@ -31,7 +31,8 @@ function Row({ s, total = false }: { s: StoreLine; total?: boolean }) {
         {s.late} lần
       </td>
       <td data-label="Vi phạm đã duyệt" className="px-2 text-right">
-        {s.violations} (−{s.points} điểm)
+        {s.violations}
+        {s.points > 0 && ` (−${s.points} điểm)`}
       </td>
       <td data-label="Checklist đã xong" className="pl-2 text-right">
         {s.checklists_done}/{s.checklists}
