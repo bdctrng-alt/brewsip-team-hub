@@ -5,7 +5,15 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, QrCode } from "lucide-react";
 import { getMyAttendance, punchAttendance, scanAttendance } from "@/lib/attendance.functions";
-import { hm, hoursText, outIsEarly, outNeedsNote, type AttendanceRecord } from "@/lib/attendance";
+import {
+  codeToSend,
+  hm,
+  hoursText,
+  outIsEarly,
+  outNeedsNote,
+  saveTicket,
+  type AttendanceRecord,
+} from "@/lib/attendance";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { addDays, dayLabel } from "@/lib/schedule";
@@ -108,7 +116,11 @@ function CheckIn() {
   } | null>(null);
   const status = useQuery({
     queryKey: ["v1-attendance-scan", access?.userId, c],
-    queryFn: () => scanFn({ data: { code: c } }),
+    queryFn: async () => {
+      const r = await scanFn({ data: { code: codeToSend(c) } });
+      saveTicket(c, r.ticket);
+      return r;
+    },
     enabled: !!access && !!c && !done,
     retry: false,
   });
@@ -124,7 +136,7 @@ function CheckIn() {
     mutationFn: async (action: "in" | "out") => {
       try {
         const note = action === "out" && outNote.trim() ? outNote.trim() : undefined;
-        const r = await punchFn({ data: { code: c, action, note } });
+        const r = await punchFn({ data: { code: codeToSend(c), action, note } });
         setDone({ action, r });
         setError("");
         // The code is single-use from here on: drop it from the address bar.
@@ -180,7 +192,8 @@ function CheckIn() {
           </h2>
           <p>
             Mở <b>camera điện thoại</b>, quét mã QR trên máy ở quầy. Điện thoại sẽ mở trang này, bạn
-            bấm <b>Vào ca</b> hoặc <b>Ra ca</b>. Mã đổi mỗi 30 giây, nên phải quét tại quán.
+            bấm <b>Vào ca</b> hoặc <b>Ra ca</b>. Mã đổi mỗi 30 giây, nên phải quét tại quán và mở
+            ngay trong 1 phút.
           </p>
         </section>
       )}

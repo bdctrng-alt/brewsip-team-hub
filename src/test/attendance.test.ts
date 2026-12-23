@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   fixInput,
   hoursText,
@@ -9,6 +9,9 @@ import {
   qrLink,
   vnIso,
   vnTime,
+  codeToSend,
+  saveTicket,
+  scanInput,
 } from "@/lib/attendance";
 
 const id = "54e7b1bc-f6f9-496b-9cab-fd12bb207316";
@@ -21,6 +24,23 @@ describe("chấm công QR", () => {
     expect(punchInput.safeParse({ code: `${id}.1.0123456789abcdef`, action: "x" }).success).toBe(
       false,
     );
+  });
+  it("vé quét mã (SQL 57) chỉ dùng cho đúng mã đã quét", () => {
+    const c = `${id}.59012345.0123456789abcdef`;
+    const store = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    });
+    expect(codeToSend(c)).toBe(c);
+    saveTicket(c, undefined);
+    saveTicket(c, "x.y.z.w");
+    expect(codeToSend(c)).toBe(c);
+    saveTicket(c, `${c}.fedcba9876543210`);
+    expect(codeToSend(c)).toBe(`${c}.fedcba9876543210`);
+    expect(scanInput.safeParse({ code: codeToSend(c) }).success).toBe(true);
+    expect(codeToSend(`${id}.59012346.0123456789abcdef`)).toBe(`${id}.59012346.0123456789abcdef`);
+    vi.unstubAllGlobals();
   });
   it("QR mở thẳng trang Chấm công", () => {
     expect(qrLink("https://app.example", "a.b.c")).toBe("https://app.example/cham-cong?c=a.b.c");

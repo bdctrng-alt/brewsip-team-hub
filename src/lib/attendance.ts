@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // Chấm công bằng mã QR ở quầy (Owner spec 2026-12-17, SQL 17). The database checks the code,
-// the store, the 90-second freshness and every permission; these are its shapes.
+// the store, the freshness (SQL 57: 1 minute to open a code) and every permission; these are its shapes.
 
 export type Correction = {
   old_in: string | null;
@@ -67,6 +67,8 @@ export type ScanStatus = {
   store_name: string;
   /** SQL 48: when the scanned code was on the counter screen (= the time Vào ca / Ra ca will use). */
   code_at?: string;
+  /** SQL 57: proof that the code was opened in time; good for 10 minutes. Never put it in a link. */
+  ticket?: string;
   /** SQL 50: minutes outside the shift if the person leaves now, and the limit before a reason is required. */
   out_outside?: number;
   /** SQL 51: minutes before the shift end if the person leaves now. */
@@ -112,8 +114,12 @@ export type KioskCode = {
   seconds_left: number;
 };
 
-const code = z.string().regex(/^[0-9a-f-]{36}\.\d{1,12}\.[0-9a-f]{16}$/, "Mã QR không đúng");
+/** A code from the counter, or the ticket the server gave for it (the code plus a second signature, SQL 57). */
+const code = z
+  .string()
+  .regex(/^[0-9a-f-]{36}\.\d{1,12}\.[0-9a-f]{16}(\.[0-9a-f]{16})?$/, "Mã QR không đúng");
 export const scanInput = z.object({ code });
+export const openScanInput = z.object({ code, staging: z.boolean() });
 export const punchInput = z.object({
   code,
   action: z.enum(["in", "out"]),
@@ -159,6 +165,28 @@ export const kioskTokenInput = z.object({
 });
 export const myAttendanceInput = z.object({ from: z.iso.date(), to: z.iso.date() });
 
+/**
+ * The ticket stays in this browser tab (survives the login page, not a copied link), so a code that
+ * was opened in time still works after logging in or typing a reason. Null when there is none.
+ */
+const TICKET_KEY = "brewsip-scan-ticket";
+export function saveTicket(scanned: string, ticket: string | null | undefined) {
+  if (!ticket || !ticket.startsWith(`${scanned}.`)) return;
+  try {
+    sessionStorage.setItem(TICKET_KEY, ticket);
+  } catch {
+    // Storage blocked: the plain code still works for its first minute.
+  }
+}
+export function codeToSend(scanned: string) {
+  try {
+    const ticket = sessionStorage.getItem(TICKET_KEY);
+    if (scanned && ticket?.startsWith(`${scanned}.`)) return ticket;
+  } catch {
+    // Same as above.
+  }
+  return scanned;
+}
 /** The QR holds a link to the app's Chấm công page, so any phone camera can open it. */
 export function qrLink(origin: string, code: string) {
   return `${origin}/cham-cong?c=${encodeURIComponent(code)}`;
