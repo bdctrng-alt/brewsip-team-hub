@@ -184,7 +184,7 @@ export function AttendanceTab({
 
 const PENDING_DAYS = 31;
 const MAKE_UP_HOW =
-  "Khi xếp, chọn đủ các ca người đó đã làm: app tự gắn giờ vào ca, không cộng tiền ăn hai lần.";
+  "Khi xếp, chọn đủ các ca người đó đã làm rồi Lưu lịch (tuần còn là bản nháp thì bấm thêm Công bố lịch). App tự gắn giờ vào ca, không cộng tiền ăn hai lần.";
 
 /** Everything left to handle in the last 31 days, so the manager doesn't open each day. */
 function PendingList({
