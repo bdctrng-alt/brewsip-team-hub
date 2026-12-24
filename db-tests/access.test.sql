@@ -52,6 +52,31 @@ select public.t(who||' cannot write '||q, e like '%permission denied%' or e like
 with x as (update public.employee_compensation set hourly_rate=1 returning 1) select public.t('5 changes no salary by hand', count(*)=0) from x, public.act(5);
 reset role;
 
+-- First salary (62): 4 = Quản lý of store A with "Xem lương" (and of store B without it), 5 = Quản lý without it. 111 = Trưởng ca.
+set session_replication_role=replica;
+delete from employee_compensation where employee_id in (u(111),u(105),u(102));
+insert into employees(id,employee_code,full_name,store_id,employment_type,position) values
+  (u(121),'E21','N21',u(901),'part_time','Barista'),(u(122),'E22','N22',u(901),'full_time','Quản lý cửa hàng'),(u(123),'E23','N23',u(902),'part_time','Barista'),
+  (u(124),'E24','N24',u(901),'part_time','Barista');
+set session_replication_role=origin;
+set role authenticated;
+create function pg_temp.pay(p int, h numeric) returns text language sql as $$ select format('select public.brewsip_set_compensation(public.u(%s),null,%s,''2026-12-01'',''x'')', p, h) $$;
+create function pg_temp.box(who int, p int, k text) returns text language plpgsql as $$ begin perform public.act(who); return public.brewsip_compensation(public.u(p))->>k; end $$;
+select public.t('first salary: button for '||p, pg_temp.box(4,p,'can_edit')='true' and pg_temp.box(4,p,'first_only')='true') from unnest(array[111,121]) p;
+select public.t('first salary: '||who||' refused for '||p||' → '||left(e,50), e<>'NO ERROR') from (select who, p, pg_temp.try(who,pg_temp.pay(p,26000)) e from (values
+  (4,104),(4,105),(4,102),(4,122),(4,123),(5,121),(11,121),(6,121),(12,121)) v(who,p)) z;
+select public.t('first salary: 0 is refused', pg_temp.try(4,pg_temp.pay(121,0)) like '%lớn hơn 0%');
+select public.t('first salary: not by hand past the app', pg_temp.try(4,$$insert into public.employee_compensation(employee_id,hourly_rate) values(public.u(121),26000)$$) like '%row-level security%');
+select public.t('first salary: Quản lý enters it for '||p, pg_temp.try(4,pg_temp.pay(p,26000))='NO ERROR') from unnest(array[111,121]) p;
+select public.t('first salary: no button afterwards, only a proposal', pg_temp.box(4,121,'can_edit')='false' and pg_temp.box(4,121,'by_proposal')='true');
+select public.t('first salary: Quản lý cannot change it afterwards', pg_temp.try(4,pg_temp.pay(121,30000)) like '%Xét tăng lương%');
+select public.t('first salary: nor move its date', pg_temp.try(4,pg_temp.pay(121,26000)) like '%Xét tăng lương%');
+select public.t('first salary: nor change one entered by others', pg_temp.try(4,pg_temp.pay(106,30000)) like '%Xét tăng lương%');
+select public.t('own box offers nothing', pg_temp.box(6,106,'can_edit')='false' and pg_temp.box(6,106,'by_proposal')='false');
+select public.t('Partner still enters and changes pay', pg_temp.box(2,124,'first_only')='false' and pg_temp.try(2,pg_temp.pay(124,25000))='NO ERROR' and pg_temp.try(2,pg_temp.pay(124,27000))='NO ERROR');
+reset role;
+select t('first salary: in the history, by the Quản lý', count(*)=1 and bool_and(source='initial' and changed_by=u(4) and changed_by_role='manager' and hourly_rate=26000 and effective_date='2026-12-01')) from employee_compensation_history where employee_id=u(121);
+
 -- Hours: managers and above, never one's own
 insert into attendance_records(id,store_id,employee_id,work_date,check_in_at,check_out_at) values
   (u(301),u(901),u(109),'2026-12-20','2026-12-20 08:00+07','2026-12-20 12:00+07'),(u(302),u(901),u(104),'2026-12-20','2026-12-20 08:00+07','2026-12-20 12:00+07');

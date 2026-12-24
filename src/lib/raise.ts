@@ -39,7 +39,7 @@ export const resubmitInput = z
     (v) => v.proposed_base_salary !== null || v.proposed_hourly_rate !== null,
     "Nhập lương theo giờ hoặc lương tháng đề xuất",
   );
-/** N1: Owner (anywhere) or Partner (assigned store) enters / changes a salary. */
+/** N1: enters / changes a salary; the database decides who may (a Quản lý only the first one). */
 export const compensationInput = z
   .object({
     employee_id: z.uuid(),
@@ -67,6 +67,10 @@ export type CompensationHistory = {
 };
 export type Compensation = {
   can_edit: boolean;
+  /** Quản lý: may enter the first salary, not change it afterwards. Absent before SQL 62. */
+  first_only?: boolean;
+  /** May not change this salary directly, but may propose a raise. Absent before SQL 62. */
+  by_proposal?: boolean;
   current: { base_salary: number | null; hourly_rate: number | null; updated_at: string } | null;
   history: CompensationHistory[];
 } | null;
