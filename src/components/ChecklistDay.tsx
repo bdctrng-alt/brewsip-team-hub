@@ -1,0 +1,861 @@
+import { useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { Camera, Check, ChevronDown, Clock, Snowflake } from "lucide-react";
+import { useAuth } from "./AuthProvider";
+import { LoadError } from "./LoadError";
+import { FileUpload, OperationError, PrivateFile } from "./OperationalUI";
+import { InitiativeForm } from "./InitiativePoints";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
+import { Textarea } from "./ui/textarea";
+import { actOnTask, getChecklistDay, getTaskHistory } from "@/lib/checklist.functions";
+import {
+  age,
+  canClaim,
+  canUndo,
+  dayTotals,
+  dm,
+  dmhm,
+  EVENT,
+  hm,
+  isDone,
+  isLate,
+  isOpen,
+  PRIORITY,
+  REASONS,
+  reasonText,
+  REVIEW,
+  SLOTS,
+  sortTasks,
+  staffLists,
+  STATUS,
+  type ActInput,
+  type ChecklistDay as Day,
+  type Move,
+  type Slot,
+  type SlotInfo,
+  type Task,
+} from "@/lib/checklist";
+import { vnd } from "@/lib/revenue";
+
+const SELECT = "h-11 w-full rounded-md border bg-background px-3";
+const CHIP = "rounded-full px-2 py-0.5 text-xs font-medium";
+
+export function useChecklistDay(store: string, date?: string) {
+  const { access } = useAuth();
+  const fetch = useServerFn(getChecklistDay);
+  return useQuery({
+    queryKey: ["v1-checklist-day", access?.userId, store, date ?? "today"],
+    queryFn: () => fetch({ data: { store, ...(date ? { date } : {}) } }),
+    enabled: !!access && !!store && store !== "all",
+    retry: false,
+    // Colleagues tick the same list, and the shift changes while the page is open.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** One write for every step on a task; the text of a refused step is shown where the person tapped. */
+export function useTaskAction(onDone?: (t: Task) => void) {
+  const client = useQueryClient();
+  const run = useServerFn(actOnTask);
+  const [error, setError] = useState("");
+  const m = useMutation({
+    meta: { quiet: true },
+    mutationFn: (data: ActInput) => run({ data }),
+    onSuccess: (t) => {
+      setError("");
+      onDone?.(t);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Không lưu được."),
+    onSettled: () =>
+      Promise.all(
+        [
+          "v1-checklist-day",
+          "v1-checklist-backlog",
+          "v1-checklist-history",
+          "v1-checklist-report",
+          "v1-inbox",
+          "v1-shift",
+          "v1-run-kpi",
+          "v1-progress",
+        ].map((k) => client.invalidateQueries({ queryKey: [k] })),
+      ),
+  });
+  return { act: m.mutate, pending: m.isPending, error };
+}
+
+/** "Hôm nay": the staff lists, with the figures of the day on top for Quản lý and above. */
+export function ChecklistDay({ store, date }: { store: string; date?: string }) {
+  const q = useChecklistDay(store, date);
+  if (q.isPending) return <p role="status">Đang tải checklist…</p>;
+  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
+  const d = q.data;
+  const past = d.date !== d.today;
+  return (
+    <>
+      {d.must_punch && !d.on_shift && !past && (
+        <p
+          role="alert"
+          className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+        >
+          Bạn chưa Vào ca nên chưa tick checklist được. Hãy quét mã QR ở quầy và bấm{" "}
+          <strong>Vào ca</strong> trước.
+        </p>
+      )}
+      {!d.has_templates && d.tasks.length === 0 && (
+        <p className="mb-4 rounded-xl border p-6 text-center text-muted-foreground">
+          {d.can_manage
+            ? "Cửa hàng chưa có mẫu checklist. Mở tab “Mẫu checklist” và thêm mẫu cho Ca sáng, Ca chiều, Ca tối."
+            : "Cửa hàng chưa có checklist. Nhờ Quản lý thêm mẫu."}
+        </p>
+      )}
+      {d.can_report ? <ManagerDay d={d} /> : past ? <BySlot d={d} /> : <StaffDay d={d} />}
+    </>
+  );
+}
+
+function StaffDay({ d }: { d: Day }) {
+  const l = staffLists(d);
+  const left = l.own.filter(isOpen).length;
+  return (
+    <>
+      <Section
+        title={`Việc của ${l.slots.map((s) => SLOTS[s].toLowerCase()).join(" + ")}`}
+        note={
+          l.own.length
+            ? left
+              ? `Còn ${left} trong ${l.own.length} việc`
+              : "Đã xong hết. Cảm ơn bạn!"
+            : "Ca này không có việc nào."
+        }
+        tone="border-primary/40"
+      >
+        {l.own.map((t) => (
+          <TaskCard key={t.id} t={t} d={d} />
+        ))}
+      </Section>
+      {l.backlog.length > 0 && (
+        <Section
+          title={`Việc tồn từ ca trước (${l.backlog.length})`}
+          note="Ca trước chưa kịp làm. Bạn làm giúp thì được ghi tên, lỗi không tính sang ca bạn."
+          tone="border-amber-400 bg-amber-50/60"
+        >
+          {l.backlog.map((t) => (
+            <TaskCard key={t.id} t={t} d={d} />
+          ))}
+        </Section>
+      )}
+      {l.helped.length > 0 && (
+        <Section
+          title="Bạn đã làm giúp ca khác hôm nay"
+          note="Bấm “Ghi nhận chủ động” để gửi Quản lý duyệt điểm."
+          tone="border-green-300"
+        >
+          {l.helped.map((t) => (
+            <TaskCard key={t.id} t={t} d={d} />
+          ))}
+        </Section>
+      )}
+      {l.ahead.length > 0 && (
+        <details className="mb-5 rounded-xl border border-teal-300 bg-teal-50/50 p-3" open={!left}>
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 font-semibold">
+            Rảnh thì làm trước cho ca sau ({l.ahead.length})
+            <ChevronDown className="size-5 shrink-0" aria-hidden />
+          </summary>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Làm xong thì ca sau không phải làm lại.
+          </p>
+          <div className="space-y-2">
+            {l.ahead.map((t) => (
+              <TaskCard key={t.id} t={t} d={d} />
+            ))}
+          </div>
+        </details>
+      )}
+    </>
+  );
+}
+
+function Tile({ label, value, tone = "" }: { label: string; value: ReactNode; tone?: string }) {
+  return (
+    <div className="rounded-xl border bg-card p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={`text-2xl font-bold tabular-nums ${tone}`}>{value}</p>
+    </div>
+  );
+}
+
+function ManagerDay({ d }: { d: Day }) {
+  const n = dayTotals(d);
+  const backlog = sortTasks(d.tasks.filter((t) => isOpen(t) && t.origin_date < d.date));
+  return (
+    <>
+      <section
+        className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
+        aria-label="Tổng quan checklist"
+      >
+        <Tile label="Tổng số việc trong ngày" value={n.total} />
+        <Tile label="Đã xong" value={n.done} tone="text-green-700" />
+        <Tile label="Chưa xong" value={n.open} />
+        <Tile label="Đang tồn đọng" value={n.backlog} tone={n.backlog ? "text-amber-700" : ""} />
+        <Tile label="Ca khác làm trước" value={n.early} tone="text-teal-700" />
+        <Tile
+          label="Chờ xác nhận lý do"
+          value={n.review}
+          tone={n.review ? "text-violet-700" : ""}
+        />
+      </section>
+      <section className="mb-5 grid gap-2 md:grid-cols-3" aria-label="Mức độ bận từng ca">
+        {d.slots.map((s) => (
+          <SlotCard key={s.slot} s={s} tasks={d.tasks.filter((t) => ofSlot(t, d.date, s.slot))} />
+        ))}
+        <p className="text-xs text-muted-foreground md:col-span-3">
+          Doanh thu và số người chỉ để tham khảo khi xem lý do chưa xong, không tự miễn trách nhiệm.
+          Nhập doanh thu ca ở tab “Chấm điểm ca”.
+        </p>
+      </section>
+      {backlog.length > 0 && (
+        <Section
+          title={`Việc tồn từ hôm trước (${backlog.length})`}
+          tone="border-amber-400 bg-amber-50/60"
+        >
+          {backlog.map((t) => (
+            <TaskCard key={t.id} t={t} d={d} />
+          ))}
+        </Section>
+      )}
+      <BySlot d={d} />
+    </>
+  );
+}
+const ofSlot = (t: Task, date: string, slot: Slot) =>
+  t.origin_date === date && t.origin_slot === slot;
+
+function SlotCard({ s, tasks }: { s: SlotInfo; tasks: Task[] }) {
+  const all = tasks.filter((t) => t.status !== "cancelled");
+  const done = all.filter(isDone).length;
+  return (
+    <div className="rounded-xl border bg-card p-3 text-sm">
+      <p className="flex items-baseline justify-between font-semibold">
+        {SLOTS[s.slot]}
+        <span className="text-xs font-normal text-muted-foreground">
+          {s.start}–{s.end}
+        </span>
+      </p>
+      <div
+        className="my-2 h-2 overflow-hidden rounded-full bg-muted"
+        role="img"
+        aria-label={`Xong ${done} trong ${all.length} việc`}
+      >
+        <div
+          className="h-full bg-green-600"
+          style={{ width: `${all.length ? (done / all.length) * 100 : 0}%` }}
+        />
+      </div>
+      <p>
+        Xong {done}/{all.length} việc
+      </p>
+      <p>
+        Doanh thu: <b>{s.revenue === null ? "chưa nhập" : vnd(s.revenue)}</b>
+      </p>
+      <p>
+        Nhân viên: {s.present} người đã chấm công
+        {s.scheduled ? ` / ${s.scheduled} người trong lịch` : ""}
+      </p>
+      {s.busy && <p className="font-medium text-amber-800">Ca đã báo khách đông</p>}
+    </div>
+  );
+}
+
+function BySlot({ d }: { d: Day }) {
+  return (
+    <>
+      {d.slots.map((s) => {
+        const list = sortTasks(d.tasks.filter((t) => ofSlot(t, d.date, s.slot)));
+        if (!list.length) return null;
+        return (
+          <Section
+            key={s.slot}
+            title={`Checklist ${SLOTS[s.slot].toLowerCase()}`}
+            note={`Xong ${list.filter(isDone).length}/${list.filter((t) => t.status !== "cancelled").length} việc`}
+          >
+            {list.map((t) => (
+              <TaskCard key={t.id} t={t} d={d} />
+            ))}
+          </Section>
+        );
+      })}
+      {d.has_templates && !d.tasks.length && (
+        <p className="rounded-xl border p-6 text-center text-muted-foreground">
+          Ngày này không có việc nào.
+        </p>
+      )}
+    </>
+  );
+}
+
+function Section({
+  title,
+  note,
+  tone = "",
+  children,
+}: {
+  title: string;
+  note?: string;
+  tone?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={`mb-5 rounded-xl border p-3 ${tone}`} aria-label={title}>
+      <h2 className="font-semibold">{title}</h2>
+      {note && <p className="text-sm text-muted-foreground">{note}</p>}
+      <div className="mt-3 space-y-2">{children}</div>
+    </section>
+  );
+}
+
+type Panel = "done" | "block" | "explain" | "detail" | "claim" | null;
+
+export function TaskCard({ t, d }: { t: Task; d: Day }) {
+  const [panel, setPanel] = useState<Panel>(null);
+  const { act, pending, error } = useTaskAction((r) => {
+    setPanel(null);
+    if (isDone(r)) toast.success("Đã xong.", { id: "saved", duration: 2000 });
+  });
+  const open = isOpen(t) && !t.stopped_at;
+  // Just after the shift: ticking something already done is still allowed.
+  const grace = !!t.stopped_at && Date.now() < Date.parse(t.stopped_at) + 60 * 60_000;
+  const canTick = d.can_perform && isOpen(t) && (open || grace) && t.origin_date <= d.today;
+  const asks = t.evidence_required || t.food;
+  const away = t.origin_date !== d.today || t.carry_count > 0 || t.origin_slot !== d.now_slot;
+  const last = t.moves.at(-1);
+  const needsReason = t.review_status === "pending" && t.moves[0] && !t.moves[0].reason;
+  return (
+    <article
+      className={`rounded-lg border bg-card p-3 ${isDone(t) || t.status === "cancelled" ? "opacity-75" : ""} ${t.priority === "high" && isOpen(t) ? "border-l-4 border-l-red-500" : ""}`}
+      aria-label={t.label}
+    >
+      <div className="flex items-start gap-3">
+        <button
+          type="button"
+          aria-label={isDone(t) ? `Đã xong: ${t.label}` : `Đánh dấu xong: ${t.label}`}
+          disabled={!canTick || pending}
+          onClick={() => (asks ? setPanel("done") : act({ task: t.id, action: "done" }))}
+          className={`mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-lg border-2 ${isDone(t) ? "border-green-600 bg-green-600 text-white" : canTick ? "border-primary hover:bg-accent" : "border-muted bg-muted/50"}`}
+        >
+          {isDone(t) && <Check className="size-6" aria-hidden />}
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className={`font-medium ${isDone(t) ? "line-through decoration-1" : ""}`}>{t.label}</p>
+          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+            {t.status !== "pending" && (
+              <span className={`${CHIP} ${STATUS[t.status].tone}`}>
+                {t.status === "completed_early" && t.done_slot
+                  ? `${SLOTS[t.done_slot]} làm trước`
+                  : STATUS[t.status].label}
+                {t.status === "in_progress" && t.started_name ? `: ${t.started_name}` : ""}
+              </span>
+            )}
+            {t.stopped_at && isOpen(t) && (
+              <span className={`${CHIP} bg-red-100 text-red-900`}>Không xong trong ca</span>
+            )}
+            {away && (
+              <span className={`${CHIP} bg-muted`}>
+                Của {SLOTS[t.origin_slot].toLowerCase()}
+                {t.origin_date !== d.today ? ` ${dm(t.origin_date)}` : ""}
+              </span>
+            )}
+            {t.priority === "high" && isOpen(t) && (
+              <span className={`${CHIP} bg-red-600 text-white`}>{PRIORITY.high}</span>
+            )}
+            {open && t.carry_count === 0 && (
+              <span
+                className={`inline-flex items-center gap-1 ${isLate(t) ? "font-semibold text-red-700" : "text-muted-foreground"}`}
+              >
+                <Clock className="size-3.5" aria-hidden />
+                {isLate(t) ? "Quá hạn" : "Xong trước"} {hm(t.due_at)}
+              </span>
+            )}
+            {t.evidence_required && isOpen(t) && (
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <Camera className="size-3.5" aria-hidden /> Cần ảnh
+              </span>
+            )}
+            {t.food && isOpen(t) && (
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <Snowflake className="size-3.5" aria-hidden /> Nguyên liệu
+              </span>
+            )}
+            {!t.transferable && open && (
+              <span className="text-muted-foreground">Phải xong trong ca</span>
+            )}
+          </p>
+          {t.assigned_name && isOpen(t) && (
+            <p className="mt-1 text-sm">Phụ trách: {t.assigned_name}</p>
+          )}
+          {isDone(t) && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t.done_name ?? "Quản lý xác nhận"} · {dmhm(t.done_at!)}
+              {t.expires_at ? ` · dùng đến ${dmhm(t.expires_at)}` : ""}
+            </p>
+          )}
+          {t.status === "blocked" && (
+            <p className="mt-1 text-sm">
+              {reasonText(t.block_reason)}
+              {t.block_note ? `: ${t.block_note}` : ""}
+              {t.blocked_name ? ` (${t.blocked_name})` : ""}
+            </p>
+          )}
+          {isOpen(t) && last && (
+            <p className="mt-1 text-sm">
+              {SLOTS[last.from_slot]} chưa xong: {reasonText(last.reason)}
+              {last.note ? ` (${last.note})` : ""}
+              {open ? ` · tồn ${age(t.moves[0]!.at)}` : ""}
+            </p>
+          )}
+          {t.review_status !== "none" && (
+            <span className={`${CHIP} mt-1 inline-block ${REVIEW[t.review_status].tone}`}>
+              {REVIEW[t.review_status].label}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {d.can_perform && open && t.status !== "in_progress" && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-10 px-2.5"
+            disabled={pending}
+            onClick={() => act({ task: t.id, action: "start" })}
+          >
+            Nhận việc
+          </Button>
+        )}
+        {d.can_perform && open && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-10 px-2.5"
+            disabled={pending}
+            onClick={() => setPanel(panel === "block" ? null : "block")}
+          >
+            Chưa làm được
+          </Button>
+        )}
+        {d.can_perform && needsReason && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-10 px-2.5"
+            disabled={pending}
+            onClick={() => setPanel(panel === "explain" ? null : "explain")}
+          >
+            Ghi lý do
+          </Button>
+        )}
+        {canClaim(t, d) && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-10 px-2.5"
+            onClick={() => setPanel("claim")}
+          >
+            Ghi nhận chủ động
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="min-h-10 px-2.5"
+          onClick={() => setPanel("detail")}
+          aria-label={`Chi tiết: ${t.label}`}
+        >
+          Chi tiết
+        </Button>
+      </div>
+      {panel !== "detail" && error && <OperationError error={error} />}
+      {panel === "done" && (
+        <DonePanel t={t} pending={pending} onCancel={() => setPanel(null)} onSave={act} />
+      )}
+      {(panel === "block" || panel === "explain") && (
+        <ReasonPanel
+          t={t}
+          action={panel}
+          pending={pending}
+          onCancel={() => setPanel(null)}
+          onSave={act}
+        />
+      )}
+      {panel === "claim" && (
+        <InitiativeForm store={t.store_id} task={t} onClose={() => setPanel(null)} />
+      )}
+      {panel === "detail" && (
+        <TaskDialog
+          t={t}
+          d={d}
+          pending={pending}
+          error={error}
+          act={act}
+          canTick={canTick}
+          onClose={() => setPanel(null)}
+        />
+      )}
+    </article>
+  );
+}
+
+type Save = (d: ActInput) => void;
+
+function DonePanel({
+  t,
+  pending,
+  onCancel,
+  onSave,
+}: {
+  t: Task;
+  pending: boolean;
+  onCancel: () => void;
+  onSave: Save;
+}) {
+  const [paths, setPaths] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  const [sop, setSop] = useState(false);
+  return (
+    <div className="mt-3 space-y-3 rounded-lg bg-muted/60 p-3 text-sm">
+      {t.food && (
+        <div className="space-y-2">
+          {t.standard && (
+            <p className="whitespace-pre-wrap">
+              <b>Định mức / SOP:</b> {t.standard}
+            </p>
+          )}
+          {t.shelf_hours && (
+            <p>
+              Dùng được {Number(t.shelf_hours).toLocaleString("vi-VN")} giờ sau khi làm, tức đến{" "}
+              <b>{dmhm(new Date(Date.now() + t.shelf_hours * 3_600_000).toISOString())}</b>.
+            </p>
+          )}
+          <label className="flex min-h-11 items-center gap-3">
+            <input
+              type="checkbox"
+              className="size-6 shrink-0 accent-primary"
+              checked={sop}
+              onChange={(e) => setSop(e.target.checked)}
+            />
+            Đã làm đúng định mức, SOP và ghi hạn dùng lên hộp
+          </label>
+        </div>
+      )}
+      <div>
+        <p className="mb-1">
+          {t.evidence_required ? "Chụp ảnh (bắt buộc)" : "Ảnh (không bắt buộc)"}
+        </p>
+        <FileUpload kind="runs" id={t.run_id} onUploaded={(p) => setPaths((x) => [...x, p])} />
+        {paths.length > 0 && <p className="text-green-800">Đã có {paths.length} ảnh.</p>}
+      </div>
+      <Textarea
+        aria-label="Ghi chú"
+        placeholder="Ghi chú (không bắt buộc)"
+        maxLength={1000}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <div className="flex gap-2">
+        <Button
+          className="min-h-11 flex-1"
+          disabled={pending || (t.food && !sop) || (t.evidence_required && !paths.length)}
+          onClick={() => onSave({ task: t.id, action: "done", note, paths, sop_ok: sop })}
+        >
+          {pending ? "Đang lưu…" : "Đã làm xong"}
+        </Button>
+        <Button className="min-h-11" variant="outline" onClick={onCancel}>
+          Đóng
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ReasonPanel({
+  t,
+  action,
+  pending,
+  onCancel,
+  onSave,
+}: {
+  t: Task;
+  action: "block" | "explain";
+  pending: boolean;
+  onCancel: () => void;
+  onSave: Save;
+}) {
+  const [reason, setReason] = useState<keyof typeof REASONS | "">("");
+  const [note, setNote] = useState("");
+  const [paths, setPaths] = useState<string[]>([]);
+  return (
+    <div className="mt-3 space-y-3 rounded-lg bg-muted/60 p-3 text-sm">
+      <fieldset className="space-y-1">
+        <legend className="mb-1 font-medium">
+          {action === "block" ? "Vì sao chưa làm được?" : "Vì sao ca đó chưa xong?"}
+        </legend>
+        {Object.entries(REASONS).map(([k, v]) => (
+          <label
+            key={k}
+            className="flex min-h-11 items-center gap-3 rounded-md border bg-card px-3"
+          >
+            <input
+              type="radio"
+              name={`reason-${t.id}`}
+              className="size-5 accent-primary"
+              checked={reason === k}
+              onChange={() => setReason(k as keyof typeof REASONS)}
+            />
+            {v}
+          </label>
+        ))}
+      </fieldset>
+      <Textarea
+        aria-label="Ghi thêm"
+        placeholder={reason === "other" ? "Ghi rõ lý do" : "Ghi thêm (không bắt buộc)"}
+        maxLength={1000}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <details>
+        <summary className="min-h-10 cursor-pointer">Thêm ảnh ({paths.length})</summary>
+        <FileUpload kind="runs" id={t.run_id} onUploaded={(p) => setPaths((x) => [...x, p])} />
+      </details>
+      <div className="flex gap-2">
+        <Button
+          className="min-h-11 flex-1"
+          disabled={pending || !reason || (reason === "other" && !note.trim())}
+          onClick={() => reason && onSave({ task: t.id, action, reason, note, paths })}
+        >
+          {pending ? "Đang lưu…" : "Gửi lý do"}
+        </Button>
+        <Button className="min-h-11" variant="outline" onClick={onCancel}>
+          Đóng
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function MoveLine({ m }: { m: Move }) {
+  return (
+    <li>
+      <b>
+        {SLOTS[m.from_slot]} {dm(m.from_date)}
+      </b>{" "}
+      {m.to_slot
+        ? `chưa xong, chuyển sang ${SLOTS[m.to_slot].toLowerCase()} ${dm(m.to_date!)} (${dmhm(m.at)})`
+        : `chưa xong, dừng tại đây (${dmhm(m.at)})`}
+      <br />
+      Lý do: {reasonText(m.reason)}
+      {m.note ? ` (${m.note})` : ""}
+      {m.reported_by ? ` · báo bởi ${m.reported_by}` : ""}
+      {m.started_by ? ` · đang làm: ${m.started_by}` : ""}
+      {m.paths.map((p) => (
+        <PrivateFile key={p} path={p} />
+      ))}
+    </li>
+  );
+}
+export function Moves({ moves }: { moves: Move[] }) {
+  if (!moves.length) return null;
+  return (
+    <ol className="space-y-2 border-l-2 border-amber-300 pl-3 text-sm">
+      {moves.map((m) => (
+        <MoveLine key={m.seq} m={m} />
+      ))}
+    </ol>
+  );
+}
+
+function TaskDialog({
+  t,
+  d,
+  pending,
+  error,
+  act,
+  canTick,
+  onClose,
+}: {
+  t: Task;
+  d: Day;
+  pending: boolean;
+  error: string;
+  act: Save;
+  canTick: boolean;
+  onClose: () => void;
+}) {
+  const { access } = useAuth();
+  const fetch = useServerFn(getTaskHistory);
+  const h = useQuery({
+    queryKey: ["v1-checklist-history", access?.userId, t.id, t.status],
+    queryFn: () => fetch({ data: { task: t.id } }),
+    retry: false,
+  });
+  const [who, setWho] = useState(t.assigned_to ?? "");
+  const [note, setNote] = useState("");
+  const [withNote, setWithNote] = useState(false);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogTitle>{t.label}</DialogTitle>
+        <DialogDescription>
+          {SLOTS[t.origin_slot]} {dm(t.origin_date)} · {PRIORITY[t.priority]}
+          {t.category ? ` · ${t.category}` : ""} · hạn {hm(t.due_at)} ·{" "}
+          {t.transferable ? "được chuyển ca" : "phải xong trong ca"}
+        </DialogDescription>
+        <OperationError error={error} />
+        {t.guide && (
+          <section className="text-sm">
+            <h3 className="font-medium">Cách làm</h3>
+            <p className="whitespace-pre-wrap">{t.guide}</p>
+          </section>
+        )}
+        {t.food && t.standard && (
+          <section className="text-sm">
+            <h3 className="font-medium">Định mức / SOP</h3>
+            <p className="whitespace-pre-wrap">{t.standard}</p>
+          </section>
+        )}
+        {isDone(t) && (
+          <section className="space-y-1 text-sm">
+            <p>
+              <b>Người làm:</b> {t.done_name ?? "Quản lý xác nhận đã làm"} ·{" "}
+              {t.done_slot && SLOTS[t.done_slot].toLowerCase()} · {dmhm(t.done_at!)}
+            </p>
+            {t.first_name && t.first_name !== t.done_name && (
+              <p>
+                <b>Người làm ban đầu:</b> {t.first_name}
+              </p>
+            )}
+            {t.done_note && <p className="whitespace-pre-wrap">Ghi chú: {t.done_note}</p>}
+            {t.evidence_paths.map((p) => (
+              <PrivateFile key={p} path={p} />
+            ))}
+          </section>
+        )}
+        {canTick && !t.food && !t.evidence_required && (
+          <section>
+            {withNote ? (
+              <DonePanel t={t} pending={pending} onCancel={() => setWithNote(false)} onSave={act} />
+            ) : (
+              <Button variant="outline" onClick={() => setWithNote(true)}>
+                Đã làm xong, kèm ghi chú hoặc ảnh
+              </Button>
+            )}
+          </section>
+        )}
+        {canUndo(t, d) && (
+          <Button
+            variant="outline"
+            disabled={pending}
+            onClick={() => act({ task: t.id, action: "undo" })}
+          >
+            Bỏ tick (tick nhầm)
+          </Button>
+        )}
+        {d.can_assign && (
+          <section className="space-y-2 rounded-lg border p-3 text-sm">
+            <label className="block space-y-1">
+              <span className="font-medium">Người phụ trách</span>
+              <select className={SELECT} value={who} onChange={(e) => setWho(e.target.value)}>
+                <option value="">Cả ca</option>
+                {t.assigned_to && !d.staff.some((s) => s.id === t.assigned_to) && (
+                  <option value={t.assigned_to}>{t.assigned_name}</option>
+                )}
+                {d.staff.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending || who === (t.assigned_to ?? "")}
+              onClick={() => act({ task: t.id, action: "assign", employee: who || null })}
+            >
+              Lưu người phụ trách
+            </Button>
+          </section>
+        )}
+        {d.can_manage && (isDone(t) || isOpen(t)) && (
+          <section className="space-y-2 rounded-lg border p-3 text-sm">
+            <h3 className="font-medium">Dành cho Quản lý</h3>
+            <Textarea
+              aria-label="Lý do của quản lý"
+              placeholder="Lý do (bắt buộc)"
+              maxLength={1000}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            {isDone(t) ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={pending || !note.trim()}
+                  onClick={() => act({ task: t.id, action: "reject", note })}
+                >
+                  Không đạt, mở lại việc
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Dùng khi đã tick nhưng thực tế chưa làm hoặc chưa đạt. Nếu do chính ca đó tick thì
+                  tính là chủ quan, sửa lại được ở tab “Việc tồn đọng”.
+                </p>
+              </>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pending || !note.trim()}
+                onClick={() => act({ task: t.id, action: "cancel", note })}
+              >
+                Hủy việc này
+              </Button>
+            )}
+          </section>
+        )}
+        <section className="space-y-2 text-sm">
+          <h3 className="font-medium">Lịch sử</h3>
+          {h.isPending ? (
+            <p>Đang tải…</p>
+          ) : h.error ? (
+            <OperationError error={h.error.message} />
+          ) : (
+            <>
+              <Moves moves={h.data.moves} />
+              <ul className="space-y-1">
+                <li>
+                  {dmhm(h.data.created_at)} · mở checklist
+                  {h.data.created_by ? ` (${h.data.created_by})` : ""}
+                </li>
+                {h.data.events.map((e, i) => (
+                  <li key={i}>
+                    {dmhm(e.at)} · <b>{e.by}</b> {EVENT[e.action] ?? e.action}
+                    {e.action === "assign" ? `: ${e.detail["to"] ?? "cả ca"}` : ""}
+                    {e.action === "review" && e.detail["decision"]
+                      ? `: ${REVIEW[e.detail["decision"] as "done"]?.label ?? ""}`
+                      : ""}
+                    {e.detail["reason"] ? `: ${reasonText(String(e.detail["reason"]))}` : ""}
+                    {e.detail["done_by"] ? ` (người đã tick: ${e.detail["done_by"]})` : ""}
+                    {e.detail["note"] ? ` · ${e.detail["note"]}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      </DialogContent>
+    </Dialog>
+  );
+}

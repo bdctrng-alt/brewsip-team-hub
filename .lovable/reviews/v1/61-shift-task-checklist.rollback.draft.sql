@@ -1,0 +1,62 @@
+-- Rollback of 61: the eight changed functions go back to their text before 61, new functions and triggers are removed.
+-- Kept on purpose, so no work record is lost: checklist_tasks, checklist_task_transfers, checklist_task_events,
+-- initiative_points and checklist_templates.slot. Drop those by hand before running 61 again.
+-- Publish the app version before 61 first: the new Checklist ca page needs these functions.
+BEGIN;
+DROP TRIGGER v1_to_task ON public.checklist_item_responses;
+DROP TRIGGER v1_make_tasks ON public.checklist_shift_runs;
+DROP TRIGGER v1_task_fields ON public.checklist_templates;
+DO $do$ DECLARE d text; r record; BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('private.v1_guard_content()', $a$   IF EXISTS(SELECT 1 FROM public.checklist_shift_runs r CROSS JOIN LATERAL jsonb_array_elements(r.template_snapshot->'items') i WHERE r.template_id=OLD.id AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(NEW.items) n WHERE n->>'id'=i->>'id')) THEN RAISE EXCEPTION 'Cannot delete previously used item'; END IF;
+$a$, $a$   -- 61: a used task may be removed; past days keep their own snapshot and the old version stays in checklist_template_versions.
+$a$),
+    ('private.v1_asset_access(text,text,boolean)', '/(materials|runs)/', '/(materials|runs|initiative)/'),
+    ('private.v1_asset_access(text,text,boolean)', $a$r.id=record_id AND r.store_id=s AND r.status='open'); END IF;$a$,
+      $a$r.id=record_id AND r.store_id=s AND (r.status='open' OR EXISTS(SELECT 1 FROM public.checklist_tasks c WHERE c.run_id=r.id AND private.v1_cl_open(c.status)))); END IF;$a$),
+    ('private.v1_asset_access(text,text,boolean)', $a$ END IF;
+ RETURN false;$a$, $a$ ELSIF _bucket='brewsip-checklists' AND split_part(_path,'/',2)='initiative' AND _path ~ '\.(jpg|png|webp)$' THEN
+  IF _write THEN RETURN private.has_store_role(s,ARRAY['manager','shift_leader','staff']::public.app_role[]) AND NOT EXISTS(SELECT 1 FROM public.initiative_points p WHERE p.id=record_id); END IF;
+  RETURN EXISTS(SELECT 1 FROM public.initiative_points p WHERE p.id=record_id AND p.store_id=s AND (p.created_by=auth.uid() OR private.v1_sched_admin(s)));
+ END IF;
+ RETURN false;$a$),
+    ('private.v1_kpi_people(uuid,text,uuid)', $a$coalesce(tr.result, CASE WHEN q.completed THEN 'done' WHEN run.status='completed' THEN 'missed' END) AS result$a$,
+      $a$coalesce(tr.result, CASE WHEN ct.id IS NOT NULL THEN nullif(nullif(private.v1_cl_result(ct), 'open'), 'pending') WHEN q.completed THEN 'done' WHEN run.status='completed' THEN 'missed' END) AS result$a$),
+    ('private.v1_kpi_people(uuid,text,uuid)', $a$    CROSS JOIN LATERAL unnest(CASE WHEN tr.assigned_to$a$,
+      $a$    LEFT JOIN public.checklist_tasks ct ON ct.run_id=run.id AND ct.item_id=(x->>'id')::uuid
+    CROSS JOIN LATERAL unnest(CASE WHEN tr.assigned_to$a$),
+    ('private.v1_bonus_compute(uuid,text)', $a$q.item_id=(x->>'id')::uuid
+        WHERE$a$, $a$q.item_id=(x->>'id')::uuid
+        LEFT JOIN public.checklist_tasks ct ON ct.run_id=run.id AND ct.item_id=(x->>'id')::uuid
+        WHERE$a$),
+    ('private.v1_bonus_compute(uuid,text)', $a$coalesce(tr.result, CASE WHEN q.completed THEN 'done' ELSE 'missed' END) NOT IN ('done','exempt')$a$,
+      $a$coalesce(tr.result, CASE WHEN ct.id IS NOT NULL THEN private.v1_cl_result(ct) WHEN q.completed THEN 'done' ELSE 'missed' END) NOT IN ('done','exempt','pending')$a$),
+    ('public.brewsip_operational_progress(uuid)', $a$r.status='completed'$a$, $a$private.v1_cl_run_done(r.id, r.status)$a$),
+    ('public.brewsip_performance(uuid,uuid,date,date,integer)', $a$r.status='completed'$a$, $a$private.v1_cl_run_done(r.id, r.status)$a$),
+    ('public.brewsip_store_overview(text)', $a$FILTER (WHERE r.status = 'completed') AS done$a$, $a$FILTER (WHERE private.v1_cl_run_done(r.id, r.status)) AS done$a$),
+    ('public.brewsip_approval_inbox()', $a$    IF private.v1_pay_approver(s.id) THEN
+$a$, $a$    -- 61: checklist
+    IF private.has_store_role(s.id, ARRAY['manager']::public.app_role[]) THEN
+      SELECT count(*) INTO n FROM public.checklist_tasks c WHERE c.store_id = s.id AND c.review_status = 'pending';
+      IF n > 0 THEN out := out || jsonb_build_object('kind','checklist_review','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
+      SELECT count(*) INTO n FROM public.initiative_points p WHERE p.store_id = s.id AND p.status = 'pending' AND (own OR p.created_by IS DISTINCT FROM uid);
+      IF n > 0 THEN out := out || jsonb_build_object('kind','initiative','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
+    END IF;
+    IF private.v1_pay_approver(s.id) THEN
+$a$)) v(f, a, b) LOOP
+    d := pg_get_functiondef(r.f::regprocedure);
+    IF position(r.b IN d) = 0 THEN RAISE EXCEPTION '61 rollback: text not found in %', r.f; END IF;
+    EXECUTE replace(d, r.b, r.a);
+  END LOOP;
+END $do$;
+CREATE OR REPLACE FUNCTION public.brewsip_checklist_contract() RETURNS integer LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT 13 $$;
+DO $do$ DECLARE r record; BEGIN
+  FOR r IN SELECT p.oid::regprocedure AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE (n.nspname = 'private' AND p.proname LIKE 'v1\_cl\_%')
+       OR (n.nspname = 'public' AND p.proname IN ('brewsip_checklist_day','brewsip_checklist_task_history','brewsip_checklist_act','brewsip_checklist_backlog','brewsip_checklist_report',
+         'brewsip_initiative_submit','brewsip_initiative_list','brewsip_initiative_decide')) LOOP
+    EXECUTE format('DROP FUNCTION %s', r.f);
+  END LOOP;
+END $do$;
+NOTIFY pgrst, 'reload schema';
+COMMIT;

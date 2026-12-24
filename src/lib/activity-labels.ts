@@ -18,6 +18,7 @@ export const TABLES: Record<string, string> = {
   checklist_task_results: "việc trong checklist",
   checklist_template_versions: "mẫu checklist",
   checklist_templates: "mẫu checklist",
+  initiative_points: "điểm chủ động",
   checklist_categories: "danh mục checklist",
   employee_compensation: "lương nhân viên",
   employees: "hồ sơ nhân viên",

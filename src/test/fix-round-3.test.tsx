@@ -16,6 +16,8 @@ vi.mock("@/lib/operations.functions", () => ({
   uploadOperationalFile: "upload",
   readOperationalFile: "read",
 }));
+vi.mock("@/lib/checklist.functions", () => ({}));
+vi.mock("@/components/ChecklistDay", () => ({ useChecklistDay: () => ({ data: undefined }) }));
 vi.mock("@/components/ShiftKpiPanel", () => ({ ShiftKpiPanel: () => null }));
 vi.mock("@/components/PersonName", () => ({ PersonName: () => null }));
 vi.mock("@/components/AuthProvider", () => ({

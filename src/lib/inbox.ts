@@ -10,7 +10,9 @@ export type InboxKind =
   | "kpi_target"
   | "kpi_split"
   | "raise"
-  | "training";
+  | "training"
+  | "checklist_review"
+  | "initiative";
 export type InboxItem = {
   kind: InboxKind;
   store_id: string | null;
@@ -31,6 +33,12 @@ export const INBOX: Record<InboxKind, { label: string; href: string }> = {
   kpi_target: { label: "Mục tiêu doanh thu chờ duyệt", href: "/kpi-thuong?tab=muc-tieu" },
   kpi_split: { label: "Chia thưởng doanh thu chờ duyệt", href: "/kpi-thuong?tab=muc-tieu" },
   raise: { label: "Đề xuất tăng lương chờ duyệt", href: "/xet-tang-luong?status=pending" },
+  // SQL 61
+  checklist_review: {
+    label: "Việc checklist chưa xong, chờ xác nhận lý do",
+    href: "/checklist-ca?tab=ton-dong",
+  },
+  initiative: { label: "Điểm chủ động chờ duyệt", href: "/checklist-ca?tab=chu-dong" },
   training: { label: "Bài đào tạo chờ duyệt", href: "/dao-tao" },
 };
 /** Same order as INBOX; unknown kinds (newer database) are dropped. */
