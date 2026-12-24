@@ -5,7 +5,8 @@
 --    the checklist, and dates every move at the end of the shift, so no background job is needed.
 --  * KPI: a task that was not done no longer lowers anybody's score by itself. It waits for a manager: khách quan = not
 --    counted, chủ quan = not done. Done early by another shift = not counted for the shift it belonged to.
---  * Điểm chủ động (initiative_points) are kept apart and never enter KPI or bonus.
+--  * Điểm chủ động (initiative_points) are given by Quản lý and above only, never by a tick. Nhân viên and Trưởng ca are not
+--    told about them anywhere (Owner 2026-12-24). They are kept apart and never enter KPI or bonus.
 -- New tables have no client grants: the app only reaches them through the functions below.
 -- Days before this runs keep the old rules (they have no checklist_tasks rows). Rollback: 61-…rollback.draft.sql
 BEGIN;
@@ -129,21 +130,22 @@ CREATE TABLE public.initiative_points (
   slot text NOT NULL CHECK (slot IN ('morning','afternoon','evening')),
   category text NOT NULL CHECK (category IN ('early_work','extra_cleaning','prepare_stock','help_colleague','solve_problem','improvement')),
   content text NOT NULL CHECK (length(btrim(content)) BETWEEN 1 AND 1000),
-  points_proposed integer NOT NULL CHECK (points_proposed BETWEEN 1 AND 10),
-  points_approved integer CHECK (points_approved BETWEEN 1 AND 10),
+  points integer CHECK (points BETWEEN 1 AND 10),
   evidence_paths text[] NOT NULL DEFAULT '{}',
   task_id uuid REFERENCES public.checklist_tasks(id) ON DELETE RESTRICT,
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  -- skipped = a manager looked at the task and gives nothing; revoked = points given, then taken back.
+  status text NOT NULL CHECK (status IN ('approved','skipped','revoked')),
+  note text NOT NULL DEFAULT '',
   created_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  decided_by uuid REFERENCES public.profiles(id) ON DELETE RESTRICT,
-  decided_at timestamptz,
-  decision_note text NOT NULL DEFAULT '',
-  CHECK ((status = 'approved') = (points_approved IS NOT NULL)),
-  CHECK ((status = 'pending') = (decided_at IS NULL))
+  revoked_by uuid REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  revoked_at timestamptz,
+  CHECK ((status = 'skipped') = (points IS NULL)),
+  CHECK (status <> 'skipped' OR task_id IS NOT NULL),
+  CHECK ((status = 'revoked') = (revoked_at IS NOT NULL))
 );
-CREATE UNIQUE INDEX initiative_points_task ON public.initiative_points(task_id) WHERE task_id IS NOT NULL AND status <> 'rejected';
+CREATE UNIQUE INDEX initiative_points_task ON public.initiative_points(task_id) WHERE status = 'approved';
 CREATE INDEX initiative_points_store ON public.initiative_points(store_id, work_date);
 CREATE INDEX initiative_points_person ON public.initiative_points(employee_id, work_date);
 CREATE TRIGGER v1_updated BEFORE UPDATE ON public.initiative_points FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -321,6 +323,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT _status = 'completed' OR (EXISTS (SELECT 1 FROM public.checklist_tasks c WHERE c.run_id = _run)
     AND NOT EXISTS (SELECT 1 FROM public.checklist_tasks c WHERE c.run_id = _run AND private.v1_cl_open(c.status))) $$;
 
+-- Finished by Nhân viên or Trưởng ca for a shift that was not theirs, and no manager has looked at it yet.
+-- Own duty never counts: done in its own shift, assigned to that person, or a shift that person was rostered for.
+CREATE FUNCTION private.v1_cl_helped(_store uuid, _from date, _to date) RETURNS TABLE(task_id uuid, employee_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT c.id, e.id FROM public.checklist_tasks c JOIN public.employees e ON e.user_id = c.done_by AND private.v1_works_at(e.id, _store)
+  WHERE c.store_id = _store AND c.done_date BETWEEN _from AND _to AND c.status IN ('completed','completed_early')
+    AND NOT (c.done_date = c.origin_date AND c.done_slot = c.origin_slot)
+    AND private.v1_role_rank(private.v1_user_role_at(e.user_id, _store)) BETWEEN 10 AND 20
+    AND NOT EXISTS (SELECT 1 FROM public.checklist_task_results q WHERE q.run_id = c.run_id AND q.item_id = c.item_id AND q.assigned_to = e.id)
+    AND NOT c.origin_slot = ANY(private.v1_cl_person_slots(_store, c.done_by, c.origin_date))
+    AND NOT EXISTS (SELECT 1 FROM public.initiative_points p WHERE p.task_id = c.id AND p.status IN ('approved','skipped')) $$;
+
 DO $do$ DECLARE d text; r record; BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('private.v1_guard_content()', $a$   IF EXISTS(SELECT 1 FROM public.checklist_shift_runs r CROSS JOIN LATERAL jsonb_array_elements(r.template_snapshot->'items') i WHERE r.template_id=OLD.id AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(NEW.items) n WHERE n->>'id'=i->>'id')) THEN RAISE EXCEPTION 'Cannot delete previously used item'; END IF;
@@ -331,8 +345,8 @@ $a$),
       $a$r.id=record_id AND r.store_id=s AND (r.status='open' OR EXISTS(SELECT 1 FROM public.checklist_tasks c WHERE c.run_id=r.id AND private.v1_cl_open(c.status)))); END IF;$a$),
     ('private.v1_asset_access(text,text,boolean)', $a$ END IF;
  RETURN false;$a$, $a$ ELSIF _bucket='brewsip-checklists' AND split_part(_path,'/',2)='initiative' AND _path ~ '\.(jpg|png|webp)$' THEN
-  IF _write THEN RETURN private.has_store_role(s,ARRAY['manager','shift_leader','staff']::public.app_role[]) AND NOT EXISTS(SELECT 1 FROM public.initiative_points p WHERE p.id=record_id); END IF;
-  RETURN EXISTS(SELECT 1 FROM public.initiative_points p WHERE p.id=record_id AND p.store_id=s AND (p.created_by=auth.uid() OR private.v1_sched_admin(s)));
+  IF _write THEN RETURN private.v1_sched_admin(s) AND NOT EXISTS(SELECT 1 FROM public.initiative_points p WHERE p.id=record_id); END IF;
+  RETURN private.v1_sched_admin(s) AND EXISTS(SELECT 1 FROM public.initiative_points p WHERE p.id=record_id AND p.store_id=s);
  END IF;
  RETURN false;$a$),
     ('private.v1_kpi_people(uuid,text,uuid)', $a$coalesce(tr.result, CASE WHEN q.completed THEN 'done' WHEN run.status='completed' THEN 'missed' END) AS result$a$,
@@ -354,7 +368,9 @@ $a$, $a$    -- 61: checklist
     IF private.has_store_role(s.id, ARRAY['manager']::public.app_role[]) THEN
       SELECT count(*) INTO n FROM public.checklist_tasks c WHERE c.store_id = s.id AND c.review_status = 'pending';
       IF n > 0 THEN out := out || jsonb_build_object('kind','checklist_review','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
-      SELECT count(*) INTO n FROM public.initiative_points p WHERE p.store_id = s.id AND p.status = 'pending' AND (own OR p.created_by IS DISTINCT FROM uid);
+    END IF;
+    IF private.v1_sched_admin(s.id) THEN
+      SELECT count(*) INTO n FROM private.v1_cl_helped(s.id, private.v1_now_vn()::date - 6, private.v1_now_vn()::date) c;
       IF n > 0 THEN out := out || jsonb_build_object('kind','initiative','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
     END IF;
     IF private.v1_pay_approver(s.id) THEN
@@ -380,7 +396,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       'first_name', private.v1_person_label(k.first_by), 'started_name', private.v1_person_label(k.started_by),
       'blocked_name', private.v1_person_label(k.blocked_by), 'done_name', private.v1_person_label(k.done_by), 'reviewed_name', private.v1_person_label(k.reviewed_by),
       'mine', coalesce(k.done_by = auth.uid(), false),
-      'initiative', (SELECT p.status FROM public.initiative_points p WHERE p.task_id = k.id AND p.status <> 'rejected'),
       'moves', CASE WHEN k.carry_count = 0 THEN '[]'::jsonb ELSE private.v1_cl_moves(k.id) END)
   FROM (SELECT 1) one LEFT JOIN public.checklist_task_results q ON q.run_id = k.run_id AND q.item_id = k.item_id
     CROSS JOIN LATERAL (SELECT CASE WHEN k.carry_count > 0 THEN k.helper_id ELSE q.assigned_to END AS id) w $$;
@@ -406,7 +421,6 @@ BEGIN
     'must_punch', NOT private.v1_sched_admin(_store) AND EXISTS (SELECT 1 FROM public.kiosk_devices v WHERE v.store_id = _store AND v.revoked_at IS NULL),
     'can_perform', private.has_store_role(_store, ARRAY['manager','shift_leader','staff']::public.app_role[]),
     'can_assign', lead, 'can_manage', private.has_store_role(_store, ARRAY['manager']::public.app_role[]), 'can_report', private.v1_sched_admin(_store),
-    'has_employee', private.v1_my_employee(_store) IS NOT NULL,
     'has_templates', EXISTS (SELECT 1 FROM public.checklist_templates v WHERE v.store_id = _store AND v.is_active),
     'slots', (SELECT jsonb_agg(jsonb_build_object('slot', s.slot, 'start', to_char(h[s.i], 'HH24:MI'), 'end', to_char(h[s.i + 1], 'HH24:MI'),
         'revenue', CASE WHEN sees THEN (SELECT max(sd.shift_revenue) FROM public.shift_run_details sd WHERE sd.run_id IN (SELECT c.run_id FROM public.checklist_tasks c
@@ -498,8 +512,12 @@ BEGIN
 END $$;
 CREATE FUNCTION private.v1_cl_reopen(k public.checklist_tasks) RETURNS public.checklist_tasks LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.initiative_points p WHERE p.task_id = k.id AND p.status <> 'rejected') THEN
-    RAISE EXCEPTION 'Việc này đang có ghi nhận điểm chủ động. Quản lý từ chối ghi nhận đó trước.'; END IF;
+  IF EXISTS (SELECT 1 FROM public.initiative_points p WHERE p.task_id = k.id AND p.status = 'approved') THEN
+    -- Staff are not told about the points.
+    RAISE EXCEPTION '%', CASE WHEN private.has_store_role(k.store_id, ARRAY['manager']::public.app_role[])
+      THEN 'Việc này đã được cộng điểm chủ động. Hãy thu hồi điểm ở mục Điểm chủ động trước.' ELSE 'Quản lý đã xem việc này. Hãy nhờ Quản lý mở lại.' END; END IF;
+  -- Done again later, maybe by somebody else: the manager looks again.
+  DELETE FROM public.initiative_points WHERE task_id = k.id AND status = 'skipped';
   UPDATE public.checklist_tasks SET status = CASE WHEN carry_count > 0 AND stopped_at IS NULL THEN 'transferred' ELSE 'pending' END,
     done_by = NULL, done_at = NULL, done_date = NULL, done_slot = NULL, done_note = '', evidence_paths = '{}', expires_at = NULL,
     block_reason = NULL, block_note = '', block_paths = '{}', blocked_by = NULL, blocked_at = NULL, started_by = NULL, started_at = NULL,
@@ -707,10 +725,10 @@ BEGIN
     FROM k CROSS JOIN LATERAL unnest(people) p WHERE _employee IS NULL OR p = _employee GROUP BY p),
   doers AS (SELECT doer AS id, count(*) AS done, count(*) FILTER (WHERE early) AS early, count(*) FILTER (WHERE carry_count > 0 AND NOT on_time) AS rescued
     FROM k WHERE doer IS NOT NULL AND (_employee IS NULL OR doer = _employee) GROUP BY doer),
-  points AS (SELECT employee_id AS id, sum(points_approved) AS points FROM pts GROUP BY employee_id)
+  points AS (SELECT employee_id AS id, sum(points) AS points FROM pts GROUP BY employee_id)
   SELECT jsonb_build_object('from', _from, 'to', _to,
     'total', coalesce((SELECT n FROM agg WHERE dim = 'total'), jsonb_build_object('assigned',0,'on_time',0,'early',0,'moved',0,'undone',0,'missed',0,'objective',0,'subjective',0,'waiting',0,'repeated',0))
-      || jsonb_build_object('points', (SELECT coalesce(sum(points_approved), 0) FROM pts)),
+      || jsonb_build_object('points', (SELECT coalesce(sum(points), 0) FROM pts)),
     'slots', (SELECT coalesce(jsonb_agg(n || jsonb_build_object('key', key) ORDER BY private.v1_cl_idx(key)), '[]') FROM agg WHERE dim = 'slot'),
     'stores', (SELECT coalesce(jsonb_agg(n || jsonb_build_object('key', key, 'name', name) ORDER BY name), '[]') FROM agg WHERE dim = 'store'),
     'categories', (SELECT coalesce(jsonb_agg(n || jsonb_build_object('key', key) ORDER BY key), '[]') FROM agg WHERE dim = 'category'),
@@ -729,66 +747,69 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- điểm chủ động
-CREATE FUNCTION public.brewsip_initiative_submit(_id uuid, _store uuid, _date date, _slot text, _category text, _content text, _points integer, _paths text[] DEFAULT '{}', _task uuid DEFAULT NULL)
+-- Points for a finished task (_task), or for anything else a manager saw. _points NULL = looked at, no points.
+CREATE FUNCTION public.brewsip_initiative_award(_id uuid, _store uuid, _employee uuid, _date date, _slot text, _category text, _content text, _points integer,
+  _paths text[] DEFAULT '{}', _task uuid DEFAULT NULL, _note text DEFAULT '')
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE me uuid; k public.checklist_tasks; who uuid; today date := private.v1_now_vn()::date;
+DECLARE k public.checklist_tasks; today date := private.v1_now_vn()::date;
 BEGIN
   PERFORM private.v1_cl_require(_store);
-  me := private.v1_my_employee(_store);
-  IF me IS NULL THEN RAISE EXCEPTION 'Tài khoản của bạn chưa có hồ sơ nhân viên ở cửa hàng này'; END IF;
+  IF NOT private.v1_sched_admin(_store) THEN RAISE EXCEPTION 'Chỉ Quản lý trở lên được cộng điểm chủ động' USING ERRCODE = '42501'; END IF;
   IF _task IS NOT NULL THEN
     SELECT * INTO k FROM public.checklist_tasks WHERE id = _task AND store_id = _store FOR UPDATE;
-    IF k.id IS NULL OR k.done_by IS DISTINCT FROM auth.uid() THEN RAISE EXCEPTION 'Chỉ ghi nhận được việc chính bạn đã làm xong'; END IF;
-    SELECT q.assigned_to INTO who FROM public.checklist_task_results q WHERE q.run_id = k.run_id AND q.item_id = k.item_id;
-    IF who = me OR (k.done_date = k.origin_date AND k.done_slot = k.origin_slot) OR k.origin_slot = ANY(private.v1_cl_person_slots(_store, auth.uid(), k.origin_date)) THEN
-      RAISE EXCEPTION 'Việc này là việc trong ca của bạn nên không tính điểm chủ động'; END IF;
-    IF EXISTS (SELECT 1 FROM public.initiative_points p WHERE p.task_id = _task AND p.status <> 'rejected') THEN RAISE EXCEPTION 'Việc này đã được gửi ghi nhận'; END IF;
+    -- Points may still be given after "Không cộng".
+    IF _points IS NOT NULL THEN DELETE FROM public.initiative_points WHERE task_id = _task AND status = 'skipped'; END IF;
+    SELECT h.employee_id INTO _employee FROM private.v1_cl_helped(_store, k.done_date, k.done_date) h WHERE h.task_id = _task;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Việc này là việc trong ca của người làm, hoặc đã được xem rồi'; END IF;
     _date := k.done_date; _slot := k.done_slot;
+  ELSE
+    IF _points IS NULL THEN RAISE EXCEPTION 'Điểm từ 1 đến 10'; END IF;
+    IF _date IS NULL OR _date > today OR _date < today - 31 THEN RAISE EXCEPTION 'Chỉ cộng được cho việc trong 31 ngày gần đây'; END IF;
+    IF _employee IS NULL OR NOT private.v1_works_at(_employee, _store) OR NOT EXISTS (SELECT 1 FROM public.employees e WHERE e.id = _employee
+        AND coalesce(private.v1_role_rank(private.v1_user_role_at(e.user_id, _store)), 0) <= 20) THEN
+      RAISE EXCEPTION 'Chọn Nhân viên hoặc Trưởng ca đang làm ở cửa hàng này'; END IF;
   END IF;
-  IF _date IS NULL OR _date > today OR _date < today - 7 THEN RAISE EXCEPTION 'Chỉ gửi được việc làm trong 7 ngày gần đây'; END IF;
   IF _slot IS NULL OR _slot NOT IN ('morning','afternoon','evening') THEN RAISE EXCEPTION 'Chọn ca làm'; END IF;
-  IF length(btrim(coalesce(_content,''))) NOT BETWEEN 1 AND 1000 THEN RAISE EXCEPTION 'Ghi việc bạn đã chủ động làm'; END IF;
-  IF _points IS NULL OR _points NOT BETWEEN 1 AND 10 THEN RAISE EXCEPTION 'Điểm đề xuất từ 1 đến 10'; END IF;
+  IF length(btrim(coalesce(_content,''))) NOT BETWEEN 1 AND 1000 THEN RAISE EXCEPTION 'Ghi việc nhân viên đã chủ động làm'; END IF;
+  IF _points NOT BETWEEN 1 AND 10 THEN RAISE EXCEPTION 'Điểm từ 1 đến 10'; END IF;
   PERFORM private.v1_cl_check_paths(_store, 'initiative', _id, coalesce(_paths, '{}'));
-  INSERT INTO public.initiative_points(id, store_id, employee_id, work_date, slot, category, content, points_proposed, evidence_paths, task_id, created_by)
-    VALUES (_id, _store, me, _date, _slot, _category, btrim(_content), _points, coalesce(_paths, '{}'), _task, auth.uid());
+  INSERT INTO public.initiative_points(id, store_id, employee_id, work_date, slot, category, content, points, evidence_paths, task_id, status, note, created_by)
+    VALUES (_id, _store, _employee, _date, _slot, _category, btrim(_content), _points, coalesce(_paths, '{}'), _task,
+      CASE WHEN _points IS NULL THEN 'skipped' ELSE 'approved' END, left(btrim(coalesce(_note,'')), 1000), auth.uid());
   RETURN _id;
 END $$;
 
-CREATE FUNCTION public.brewsip_initiative_list(_store uuid, _month text) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
-DECLARE sees boolean; d0 date; d1 date;
-BEGIN
-  PERFORM private.v1_cl_require(_store);
-  IF _month IS NULL OR _month !~ '^\d{4}-(0[1-9]|1[0-2])$' THEN RAISE EXCEPTION 'Tháng không hợp lệ'; END IF;
-  d0 := to_date(_month || '-01', 'YYYY-MM-DD'); d1 := (d0 + interval '1 month')::date;
-  sees := private.v1_sched_admin(_store);
-  RETURN jsonb_build_object('can_decide', private.has_store_role(_store, ARRAY['manager']::public.app_role[]), 'sees_all', sees, 'has_employee', private.v1_my_employee(_store) IS NOT NULL,
-    'my_points', (SELECT coalesce(sum(p.points_approved), 0) FROM public.initiative_points p WHERE p.store_id = _store AND p.created_by = auth.uid() AND p.work_date >= d0 AND p.work_date < d1),
-    'totals', CASE WHEN sees THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id', x.employee_id, 'name', e.full_name, 'points', x.points, 'count', x.n) ORDER BY x.points DESC, e.full_name), '[]')
-        FROM (SELECT p.employee_id, sum(p.points_approved) points, count(*) n FROM public.initiative_points p
-          WHERE p.store_id = _store AND p.status = 'approved' AND p.work_date >= d0 AND p.work_date < d1 GROUP BY 1) x JOIN public.employees e ON e.id = x.employee_id) ELSE '[]'::jsonb END,
-    'items', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'employee_id', p.employee_id, 'name', e.full_name, 'date', p.work_date, 'slot', p.slot, 'category', p.category, 'content', p.content,
-        'proposed', p.points_proposed, 'approved', p.points_approved, 'paths', p.evidence_paths, 'task', (SELECT c.label FROM public.checklist_tasks c WHERE c.id = p.task_id),
-        'task_slot', (SELECT c.origin_slot FROM public.checklist_tasks c WHERE c.id = p.task_id),
-        'status', p.status, 'created_at', p.created_at, 'decided_by', private.v1_person_label(p.decided_by), 'decided_at', p.decided_at, 'note', p.decision_note, 'mine', p.created_by = auth.uid())
-        ORDER BY p.status = 'pending' DESC, p.work_date DESC, p.created_at DESC), '[]')
-      FROM public.initiative_points p JOIN public.employees e ON e.id = p.employee_id
-      WHERE p.store_id = _store AND (sees OR p.created_by = auth.uid()) AND ((p.work_date >= d0 AND p.work_date < d1) OR (p.status = 'pending' AND p.work_date < d1))));
-END $$;
-
-CREATE FUNCTION public.brewsip_initiative_decide(_id uuid, _approve boolean, _points integer DEFAULT NULL, _note text DEFAULT '') RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+CREATE FUNCTION public.brewsip_initiative_revoke(_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE p public.initiative_points;
 BEGIN
   SELECT * INTO p FROM public.initiative_points WHERE id = _id FOR UPDATE;
   PERFORM private.v1_cl_require(p.store_id);
-  IF NOT private.has_store_role(p.store_id, ARRAY['manager']::public.app_role[]) THEN RAISE EXCEPTION 'Chỉ Quản lý trở lên được duyệt điểm chủ động' USING ERRCODE = '42501'; END IF;
-  IF p.created_by = auth.uid() AND NOT private.is_owner() THEN RAISE EXCEPTION 'Không tự duyệt điểm của chính mình' USING ERRCODE = '42501'; END IF;
-  IF p.status <> 'pending' THEN RAISE EXCEPTION 'Ghi nhận này đã được xử lý'; END IF;
-  IF _approve IS NULL THEN RAISE EXCEPTION 'Chọn duyệt hoặc từ chối'; END IF;
-  IF _approve AND coalesce(_points, p.points_proposed) NOT BETWEEN 1 AND 10 THEN RAISE EXCEPTION 'Điểm từ 1 đến 10'; END IF;
-  IF NOT _approve AND btrim(coalesce(_note,'')) = '' THEN RAISE EXCEPTION 'Ghi lý do từ chối'; END IF;
-  UPDATE public.initiative_points SET status = CASE WHEN _approve THEN 'approved' ELSE 'rejected' END, points_approved = CASE WHEN _approve THEN coalesce(_points, points_proposed) END,
-    decided_by = auth.uid(), decided_at = now(), decision_note = left(btrim(coalesce(_note,'')), 1000) WHERE id = _id;
+  IF NOT private.v1_sched_admin(p.store_id) THEN RAISE EXCEPTION 'Chỉ Quản lý trở lên được thu hồi điểm' USING ERRCODE = '42501'; END IF;
+  IF p.status <> 'approved' THEN RAISE EXCEPTION 'Điểm này không còn để thu hồi'; END IF;
+  UPDATE public.initiative_points SET status = 'revoked', revoked_by = auth.uid(), revoked_at = now() WHERE id = _id;
+END $$;
+
+CREATE FUNCTION public.brewsip_initiative_list(_store uuid, _month text) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE d0 date; d1 date;
+BEGIN
+  PERFORM private.v1_cl_require(_store);
+  IF NOT private.v1_sched_admin(_store) THEN RAISE EXCEPTION 'Chỉ Quản lý trở lên được xem mục này' USING ERRCODE = '42501'; END IF;
+  IF _month IS NULL OR _month !~ '^\d{4}-(0[1-9]|1[0-2])$' THEN RAISE EXCEPTION 'Tháng không hợp lệ'; END IF;
+  d0 := to_date(_month || '-01', 'YYYY-MM-DD'); d1 := (d0 + interval '1 month')::date - 1;
+  RETURN jsonb_build_object('staff', coalesce((SELECT jsonb_agg(jsonb_build_object('id', e.id, 'name', e.full_name) ORDER BY e.full_name) FROM public.employees e
+        WHERE private.v1_works_at(e.id, _store) AND coalesce(private.v1_role_rank(private.v1_user_role_at(e.user_id, _store)), 0) <= 20), '[]'::jsonb),
+    'waiting', coalesce((SELECT jsonb_agg(jsonb_build_object('task_id', c.id, 'label', c.label, 'employee_id', e.id, 'name', e.full_name, 'date', c.done_date, 'slot', c.done_slot,
+        'done_at', c.done_at, 'origin_date', c.origin_date, 'origin_slot', c.origin_slot, 'early', c.status = 'completed_early', 'note', c.done_note, 'paths', c.evidence_paths) ORDER BY c.done_at DESC)
+      FROM private.v1_cl_helped(_store, d0, d1) h JOIN public.checklist_tasks c ON c.id = h.task_id JOIN public.employees e ON e.id = h.employee_id), '[]'::jsonb),
+    'totals', coalesce((SELECT jsonb_agg(jsonb_build_object('id', x.employee_id, 'name', e.full_name, 'points', x.points, 'count', x.n) ORDER BY x.points DESC, e.full_name)
+      FROM (SELECT p.employee_id, sum(p.points) points, count(*) n FROM public.initiative_points p
+        WHERE p.store_id = _store AND p.status = 'approved' AND p.work_date BETWEEN d0 AND d1 GROUP BY 1) x JOIN public.employees e ON e.id = x.employee_id), '[]'::jsonb),
+    'items', coalesce((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'employee_id', p.employee_id, 'name', e.full_name, 'date', p.work_date, 'slot', p.slot, 'category', p.category,
+        'content', p.content, 'points', p.points, 'paths', p.evidence_paths, 'task_id', p.task_id, 'task_slot', (SELECT c.origin_slot FROM public.checklist_tasks c WHERE c.id = p.task_id),
+        'status', p.status, 'note', p.note, 'by', private.v1_person_label(p.created_by), 'at', p.created_at,
+        'revoked_by', private.v1_person_label(p.revoked_by), 'revoked_at', p.revoked_at) ORDER BY p.work_date DESC, p.created_at DESC)
+      FROM public.initiative_points p JOIN public.employees e ON e.id = p.employee_id
+      WHERE p.store_id = _store AND p.work_date BETWEEN d0 AND d1), '[]'::jsonb));
 END $$;
 
 CREATE OR REPLACE FUNCTION public.brewsip_checklist_contract() RETURNS integer LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT 61 $$;
@@ -798,7 +819,7 @@ DO $do$ DECLARE r record; BEGIN
   FOR r IN SELECT p.oid::regprocedure AS f, n.nspname, p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE (n.nspname = 'private' AND p.proname LIKE 'v1\_cl\_%')
        OR (n.nspname = 'public' AND p.proname IN ('brewsip_checklist_day','brewsip_checklist_task_history','brewsip_checklist_act','brewsip_checklist_backlog','brewsip_checklist_report',
-         'brewsip_initiative_submit','brewsip_initiative_list','brewsip_initiative_decide')) LOOP
+         'brewsip_initiative_award','brewsip_initiative_list','brewsip_initiative_revoke')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.f);
     IF r.nspname = 'public' OR r.proname = 'v1_cl_run_done' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', r.f); END IF;
   END LOOP;

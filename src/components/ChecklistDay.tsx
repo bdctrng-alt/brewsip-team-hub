@@ -6,14 +6,12 @@ import { Camera, Check, ChevronDown, Clock, Snowflake } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import { LoadError } from "./LoadError";
 import { FileUpload, OperationError, PrivateFile } from "./OperationalUI";
-import { InitiativeForm } from "./InitiativePoints";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
 import { actOnTask, getChecklistDay, getTaskHistory } from "@/lib/checklist.functions";
 import {
   age,
-  canClaim,
   canUndo,
   dayTotals,
   dm,
@@ -117,30 +115,77 @@ export function ChecklistDay({ store, date }: { store: string; date?: string }) 
   );
 }
 
+/** Two questions in this order: what must my shift do, and what can I do early for the shifts after it. */
 function StaffDay({ d }: { d: Day }) {
   const l = staffLists(d);
-  const left = l.own.filter(isOpen).length;
+  const todo = l.own.filter(isOpen);
+  const done = [...l.own.filter(isDone), ...l.helped];
+  const must = todo.length + l.backlog.length;
+  const names = l.slots.map((s) => SLOTS[s].toLowerCase()).join(" + ");
+  const hours = d.slots.filter((s) => l.slots.includes(s.slot));
+  const ownDone = l.own.filter(isDone).length;
+  const later = d.slots
+    .map((s) => ({ s, list: l.ahead.filter((t) => t.origin_slot === s.slot) }))
+    .filter((x) => x.list.length > 0);
   return (
     <>
+      <section className="mb-5 rounded-xl border bg-card p-3" aria-label="Tóm tắt ca của bạn">
+        <p className="flex items-baseline justify-between gap-2">
+          <b className="text-lg">{names.charAt(0).toUpperCase() + names.slice(1)}</b>
+          {hours.length > 0 && (
+            <span className="text-sm text-muted-foreground">
+              {hours[0]!.start}–{hours.at(-1)!.end}
+            </span>
+          )}
+        </p>
+        {l.own.length > 0 && (
+          <>
+            <div
+              className="my-2 h-2 overflow-hidden rounded-full bg-muted"
+              role="img"
+              aria-label={`Xong ${ownDone} trong ${l.own.length} việc`}
+            >
+              <div
+                className="h-full bg-green-600"
+                style={{ width: `${(ownDone / l.own.length) * 100}%` }}
+              />
+            </div>
+            <p className="text-sm">
+              Đã xong {ownDone}/{l.own.length} việc của ca
+            </p>
+          </>
+        )}
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <a href="#phai-lam" className="rounded-lg bg-primary p-3 text-primary-foreground">
+            <span className="block text-2xl font-bold tabular-nums">{must}</span>
+            <span className="text-sm">việc phải làm</span>
+          </a>
+          <a href="#lam-truoc" className="rounded-lg bg-teal-100 p-3 text-teal-950">
+            <span className="block text-2xl font-bold tabular-nums">{l.ahead.length}</span>
+            <span className="text-sm">việc ca sau, làm trước được</span>
+          </a>
+        </div>
+      </section>
       <Section
-        title={`Việc của ${l.slots.map((s) => SLOTS[s].toLowerCase()).join(" + ")}`}
+        id="phai-lam"
+        title={`Việc ${names} phải làm`}
         note={
-          l.own.length
-            ? left
-              ? `Còn ${left} trong ${l.own.length} việc`
-              : "Đã xong hết. Cảm ơn bạn!"
-            : "Ca này không có việc nào."
+          todo.length
+            ? "Bấm ô vuông khi làm xong. Không làm được thì bấm “Báo trở ngại”."
+            : l.own.length
+              ? "Đã xong hết việc của ca. Cảm ơn bạn!"
+              : "Ca này không có việc nào."
         }
         tone="border-primary/40"
       >
-        {l.own.map((t) => (
+        {todo.map((t) => (
           <TaskCard key={t.id} t={t} d={d} />
         ))}
       </Section>
       {l.backlog.length > 0 && (
         <Section
-          title={`Việc tồn từ ca trước (${l.backlog.length})`}
-          note="Ca trước chưa kịp làm. Bạn làm giúp thì được ghi tên, lỗi không tính sang ca bạn."
+          title={`Ca trước để lại, cần làm tiếp (${l.backlog.length})`}
+          note="Lỗi không tính sang ca bạn."
           tone="border-amber-400 bg-amber-50/60"
         >
           {l.backlog.map((t) => (
@@ -148,28 +193,35 @@ function StaffDay({ d }: { d: Day }) {
           ))}
         </Section>
       )}
-      {l.helped.length > 0 && (
-        <Section
-          title="Bạn đã làm giúp ca khác hôm nay"
-          note="Bấm “Ghi nhận chủ động” để gửi Quản lý duyệt điểm."
-          tone="border-green-300"
-        >
-          {l.helped.map((t) => (
-            <TaskCard key={t.id} t={t} d={d} />
-          ))}
-        </Section>
-      )}
-      {l.ahead.length > 0 && (
-        <details className="mb-5 rounded-xl border border-teal-300 bg-teal-50/50 p-3" open={!left}>
+      <Section
+        id="lam-truoc"
+        title="Việc ca sau, bạn làm trước được"
+        note={
+          later.length
+            ? "Xong việc ca mình thì làm tiếp các việc này. Ca sau không phải làm lại."
+            : "Hiện không có việc nào của ca sau cần làm trước."
+        }
+        tone="border-teal-300 bg-teal-50/50"
+      >
+        {later.map(({ s, list }) => (
+          <div key={s.slot} className="space-y-2">
+            <h3 className="pt-1 text-sm font-semibold text-teal-900">
+              Của {SLOTS[s.slot].toLowerCase()} ({s.start}–{s.end})
+            </h3>
+            {list.map((t) => (
+              <TaskCard key={t.id} t={t} d={d} ahead />
+            ))}
+          </div>
+        ))}
+      </Section>
+      {done.length > 0 && (
+        <details className="mb-5 rounded-xl border border-green-300 p-3">
           <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 font-semibold">
-            Rảnh thì làm trước cho ca sau ({l.ahead.length})
+            Đã xong hôm nay ({done.length})
             <ChevronDown className="size-5 shrink-0" aria-hidden />
           </summary>
-          <p className="mb-3 text-sm text-muted-foreground">
-            Làm xong thì ca sau không phải làm lại.
-          </p>
-          <div className="space-y-2">
-            {l.ahead.map((t) => (
+          <div className="mt-2 space-y-2">
+            {done.map((t) => (
               <TaskCard key={t.id} t={t} d={d} />
             ))}
           </div>
@@ -298,18 +350,24 @@ function BySlot({ d }: { d: Day }) {
 }
 
 function Section({
+  id,
   title,
   note,
   tone = "",
   children,
 }: {
+  id?: string;
   title: string;
   note?: string;
   tone?: string;
   children: ReactNode;
 }) {
   return (
-    <section className={`mb-5 rounded-xl border p-3 ${tone}`} aria-label={title}>
+    <section
+      id={id}
+      className={`mb-5 scroll-mt-24 rounded-xl border p-3 ${tone}`}
+      aria-label={title}
+    >
       <h2 className="font-semibold">{title}</h2>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
       <div className="mt-3 space-y-2">{children}</div>
@@ -317,9 +375,10 @@ function Section({
   );
 }
 
-type Panel = "done" | "block" | "explain" | "detail" | "claim" | null;
+type Panel = "done" | "block" | "explain" | "detail" | null;
 
-export function TaskCard({ t, d }: { t: Task; d: Day }) {
+/** ahead: listed under its own shift as optional work, so no shift label and nothing to report. */
+export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boolean }) {
   const [panel, setPanel] = useState<Panel>(null);
   const { act, pending, error } = useTaskAction((r) => {
     setPanel(null);
@@ -362,7 +421,7 @@ export function TaskCard({ t, d }: { t: Task; d: Day }) {
             {t.stopped_at && isOpen(t) && (
               <span className={`${CHIP} bg-red-100 text-red-900`}>Không xong trong ca</span>
             )}
-            {away && (
+            {away && !ahead && (
               <span className={`${CHIP} bg-muted`}>
                 Của {SLOTS[t.origin_slot].toLowerCase()}
                 {t.origin_date !== d.today ? ` ${dm(t.origin_date)}` : ""}
@@ -426,7 +485,7 @@ export function TaskCard({ t, d }: { t: Task; d: Day }) {
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {d.can_perform && open && (
+        {d.can_perform && open && !ahead && (
           <Button
             size="sm"
             variant="outline"
@@ -446,16 +505,6 @@ export function TaskCard({ t, d }: { t: Task; d: Day }) {
             onClick={() => setPanel(panel === "explain" ? null : "explain")}
           >
             Ghi lý do
-          </Button>
-        )}
-        {canClaim(t, d) && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="min-h-10 px-2.5"
-            onClick={() => setPanel("claim")}
-          >
-            Ghi nhận chủ động
           </Button>
         )}
         <Button
@@ -480,9 +529,6 @@ export function TaskCard({ t, d }: { t: Task; d: Day }) {
           onCancel={() => setPanel(null)}
           onSave={act}
         />
-      )}
-      {panel === "claim" && (
-        <InitiativeForm store={t.store_id} task={t} onClose={() => setPanel(null)} />
       )}
       {panel === "detail" && (
         <TaskDialog

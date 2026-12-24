@@ -2,33 +2,33 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
-import { useChecklistDay } from "./ChecklistDay";
 import { LoadError } from "./LoadError";
 import { FileUpload, OperationError, PrivateFile } from "./OperationalUI";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
-import { decideInitiative, getInitiative, submitInitiative } from "@/lib/checklist.functions";
+import { awardInitiative, getInitiative, revokeInitiative } from "@/lib/checklist.functions";
 import {
   dm,
   dmhm,
   INITIATIVE,
   SLOTS,
   type InitiativeCategory,
+  type InitiativeData,
   type InitiativeInput,
   type InitiativeItem,
+  type InitiativeWaiting,
   type Slot,
-  type Task,
 } from "@/lib/checklist";
 import { localDate } from "@/lib/performance";
 import { addDays } from "@/lib/schedule";
 
 const SELECT = "h-11 w-full rounded-md border bg-background px-3";
 const STATE = {
-  pending: ["Chờ duyệt", "bg-violet-100 text-violet-900"],
-  approved: ["Đã duyệt", "bg-green-100 text-green-900"],
-  rejected: ["Từ chối", "bg-red-100 text-red-900"],
+  approved: ["Đã cộng", "bg-green-100 text-green-900"],
+  skipped: ["Không cộng", "bg-slate-100 text-slate-800"],
+  revoked: ["Đã thu hồi", "bg-red-100 text-red-900"],
 } as const;
 
 function useInitiativeWrite<T>(action: (d: T) => Promise<unknown>, onSaved?: () => void) {
@@ -39,7 +39,7 @@ function useInitiativeWrite<T>(action: (d: T) => Promise<unknown>, onSaved?: () 
     onSuccess: async () => {
       setError("");
       await Promise.all(
-        ["v1-initiative", "v1-checklist-day", "v1-checklist-report", "v1-inbox"].map((k) =>
+        ["v1-initiative", "v1-checklist-report", "v1-inbox"].map((k) =>
           client.invalidateQueries({ queryKey: [k] }),
         ),
       );
@@ -50,37 +50,225 @@ function useInitiativeWrite<T>(action: (d: T) => Promise<unknown>, onSaved?: () 
   return { run: m.mutate, pending: m.isPending, error };
 }
 
-/** With a task: work already done for another shift. Without: anything outside the checklist. */
-export function InitiativeForm({
+/** "Điểm chủ động", Quản lý and above only: staff are not told about these points (Owner 2026-12-24). */
+export function InitiativePoints({ store }: { store: string }) {
+  const { access } = useAuth();
+  const [month, setMonth] = useState(localDate().slice(0, 7));
+  const [person, setPerson] = useState("");
+  const [add, setAdd] = useState(false);
+  const fetch = useServerFn(getInitiative);
+  const q = useQuery({
+    queryKey: ["v1-initiative", access?.userId, store, month],
+    queryFn: () => fetch({ data: { store, month } }),
+    enabled: !!access && !!store && store !== "all",
+    retry: false,
+  });
+  if (q.isPending) return <p role="status">Đang tải…</p>;
+  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
+  const d = q.data;
+  const of = <T extends { employee_id: string }>(l: T[]) =>
+    l.filter((i) => !person || i.employee_id === person);
+  const waiting = of(d.waiting);
+  const items = of(d.items);
+  const people = [
+    ...new Map([...d.waiting, ...d.items].map((i) => [i.employee_id, i.name])).entries(),
+  ];
+  return (
+    <>
+      <p className="mb-4 rounded-lg bg-muted p-3 text-sm">
+        Chỉ Quản lý trở lên thấy mục này. Nhân viên tick xong việc không tự được điểm, bạn xem rồi
+        mới cộng. Điểm được ghi riêng, chưa tính vào KPI hay tiền thưởng.
+      </p>
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="space-y-1 text-sm">
+          <span>Tháng</span>
+          <Input
+            type="month"
+            className="h-11"
+            value={month}
+            onChange={(e) => e.target.value && setMonth(e.target.value)}
+          />
+        </label>
+        {people.length > 1 && (
+          <label className="space-y-1 text-sm">
+            <span>Nhân viên</span>
+            <select className={SELECT} value={person} onChange={(e) => setPerson(e.target.value)}>
+              <option value="">Tất cả</option>
+              {people.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <Button className="min-h-11" variant="outline" onClick={() => setAdd(true)}>
+          Cộng điểm cho việc khác
+        </Button>
+      </div>
+      <section className="mb-5" aria-label="Việc làm giúp ca khác, chờ bạn xem">
+        <h2 className="mb-2 font-semibold">
+          Việc làm giúp ca khác, chờ bạn xem ({waiting.length})
+        </h2>
+        <div className="space-y-3">
+          {waiting.map((w) => (
+            <WaitingCard key={w.task_id} w={w} store={store} />
+          ))}
+          {!waiting.length && (
+            <p className="rounded-xl border p-4 text-sm text-muted-foreground">
+              Không có việc nào chờ xem.
+            </p>
+          )}
+        </div>
+      </section>
+      {d.totals.length > 0 && (
+        <section className="mb-5 rounded-xl border bg-card p-4" aria-label="Tổng điểm từng người">
+          <h2 className="mb-2 font-semibold">Tổng điểm trong tháng</h2>
+          <ul className="divide-y text-sm">
+            {d.totals.map((x) => (
+              <li key={x.id} className="flex justify-between py-2">
+                <span>{x.name}</span>
+                <span>
+                  <b>{x.points}</b> điểm · {x.count} lần
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section aria-label="Đã xem trong tháng">
+        <h2 className="mb-2 font-semibold">Đã xem trong tháng ({items.length})</h2>
+        <div className="space-y-3">
+          {items.map((i) => (
+            <InitiativeCard key={i.id} i={i} store={store} />
+          ))}
+        </div>
+      </section>
+      {add && <AwardForm store={store} staff={d.staff} onClose={() => setAdd(false)} />}
+    </>
+  );
+}
+
+function WaitingCard({ w, store }: { w: InitiativeWaiting; store: string }) {
+  return (
+    <article className="space-y-2 rounded-xl border bg-card p-4 text-sm" aria-label={w.label}>
+      <p className="text-base font-semibold">{w.label}</p>
+      <p>
+        <b>{w.name}</b> làm {w.early ? "trước" : "tiếp"} cho {SLOTS[w.origin_slot].toLowerCase()}{" "}
+        {dm(w.origin_date)}
+      </p>
+      <p className="text-muted-foreground">
+        Làm trong {SLOTS[w.slot].toLowerCase()}, xong {dmhm(w.done_at)}
+        {w.note ? ` · ${w.note}` : ""}
+      </p>
+      {w.paths.map((p) => (
+        <PrivateFile key={p} path={p} />
+      ))}
+      <GivePoints
+        store={store}
+        task={w.task_id}
+        label={w.label}
+        name={w.name}
+        category={w.early ? "early_work" : "help_colleague"}
+        skip
+      />
+    </article>
+  );
+}
+function GivePoints({
   store,
   task,
+  label,
+  name,
+  category,
+  skip = false,
+}: {
+  store: string;
+  task: string;
+  label: string;
+  name: string;
+  category: InitiativeCategory;
+  skip?: boolean;
+}) {
+  const [id] = useState(() => crypto.randomUUID());
+  const [points, setPoints] = useState("3");
+  const award = useServerFn(awardInitiative);
+  const save = useInitiativeWrite((data: InitiativeInput) => award({ data }));
+  const give = (n: number | null) =>
+    save.run({
+      id,
+      store,
+      task,
+      category,
+      content: label,
+      points: n,
+      paths: [],
+      note: "",
+    });
+  return (
+    <>
+      <OperationError error={save.error} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="number"
+          inputMode="numeric"
+          aria-label={`Số điểm cho ${name}`}
+          className="h-11 w-20"
+          min={1}
+          max={10}
+          value={points}
+          onChange={(e) => setPoints(e.target.value)}
+        />
+        <Button
+          className="min-h-11 flex-1"
+          disabled={save.pending || !valid(points)}
+          onClick={() => give(Number(points))}
+        >
+          Cộng {valid(points) ? points : ""} điểm
+        </Button>
+        {skip && (
+          <Button
+            className="min-h-11"
+            variant="outline"
+            disabled={save.pending}
+            onClick={() => give(null)}
+          >
+            Không cộng
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}
+const valid = (points: string) => /^([1-9]|10)$/.test(points);
+
+/** Anything outside the checklist a manager saw. */
+function AwardForm({
+  store,
+  staff,
   onClose,
 }: {
   store: string;
-  task?: Task;
+  staff: InitiativeData["staff"];
   onClose: () => void;
 }) {
   const today = localDate();
   const [id] = useState(() => crypto.randomUUID());
-  const [date, setDate] = useState(task?.done_date ?? today);
-  const day = useChecklistDay(store);
-  const [picked, setSlot] = useState<Slot | null>(task?.done_slot ?? null);
-  const slot = picked ?? day.data?.now_slot ?? "morning";
-  const [category, setCategory] = useState<InitiativeCategory>(
-    task ? "early_work" : "extra_cleaning",
-  );
-  const [content, setContent] = useState(task ? `Làm giúp: ${task.label}` : "");
+  const [employee, setEmployee] = useState("");
+  const [date, setDate] = useState(today);
+  const [slot, setSlot] = useState<Slot>("morning");
+  const [category, setCategory] = useState<InitiativeCategory>("extra_cleaning");
+  const [content, setContent] = useState("");
   const [points, setPoints] = useState("3");
   const [paths, setPaths] = useState<string[]>([]);
-  const submit = useServerFn(submitInitiative);
-  const save = useInitiativeWrite((data: InitiativeInput) => submit({ data }), onClose);
+  const award = useServerFn(awardInitiative);
+  const save = useInitiativeWrite((data: InitiativeInput) => award({ data }), onClose);
   return (
     <Dialog open onOpenChange={(o) => !o && !save.pending && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogTitle>Ghi nhận điểm chủ động</DialogTitle>
+        <DialogTitle>Cộng điểm chủ động</DialogTitle>
         <DialogDescription>
-          Dành cho việc bạn tự làm thêm, không phải việc trong ca của bạn. Quản lý duyệt rồi mới
-          được cộng điểm.
+          Cho việc nhân viên tự làm thêm ngoài checklist. Nhân viên không thấy điểm này.
         </DialogDescription>
         <form
           className="space-y-4"
@@ -89,46 +277,61 @@ export function InitiativeForm({
             save.run({
               id,
               store,
+              employee,
               date,
               slot,
               category,
               content,
               points: Number(points),
               paths,
-              ...(task ? { task: task.id } : {}),
+              note: "",
             });
           }}
         >
-          {!task && (
-            <div className="grid grid-cols-2 gap-3">
-              <label className="space-y-1 text-sm">
-                <span>Ngày làm</span>
-                <Input
-                  type="date"
-                  className="h-11"
-                  required
-                  min={addDays(today, -7)}
-                  max={today}
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                />
-              </label>
-              <label className="space-y-1 text-sm">
-                <span>Ca làm</span>
-                <select
-                  className={SELECT}
-                  value={slot}
-                  onChange={(e) => setSlot(e.target.value as Slot)}
-                >
-                  {Object.entries(SLOTS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          )}
+          <label className="block space-y-1 text-sm">
+            <span>Nhân viên</span>
+            <select
+              className={SELECT}
+              required
+              value={employee}
+              onChange={(e) => setEmployee(e.target.value)}
+            >
+              <option value="">Chọn nhân viên</option>
+              {staff.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="space-y-1 text-sm">
+              <span>Ngày làm</span>
+              <Input
+                type="date"
+                className="h-11"
+                required
+                min={addDays(today, -31)}
+                max={today}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span>Ca làm</span>
+              <select
+                className={SELECT}
+                value={slot}
+                onChange={(e) => setSlot(e.target.value as Slot)}
+              >
+                {Object.entries(SLOTS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <label className="block space-y-1 text-sm">
             <span>Loại việc</span>
             <select
@@ -144,7 +347,7 @@ export function InitiativeForm({
             </select>
           </label>
           <label className="block space-y-1 text-sm">
-            <span>Bạn đã làm gì?</span>
+            <span>Nhân viên đã làm gì?</span>
             <Textarea
               required
               maxLength={1000}
@@ -153,7 +356,7 @@ export function InitiativeForm({
             />
           </label>
           <label className="block space-y-1 text-sm">
-            <span>Điểm đề xuất (1–10)</span>
+            <span>Số điểm (1–10)</span>
             <Input
               type="number"
               inputMode="numeric"
@@ -177,7 +380,7 @@ export function InitiativeForm({
           </div>
           <OperationError error={save.error} />
           <Button className="min-h-11 w-full" disabled={save.pending || !content.trim()}>
-            {save.pending ? "Đang gửi…" : "Gửi Quản lý duyệt"}
+            {save.pending ? "Đang lưu…" : "Cộng điểm"}
           </Button>
         </form>
       </DialogContent>
@@ -185,194 +388,58 @@ export function InitiativeForm({
   );
 }
 
-export function InitiativePoints({ store }: { store: string }) {
-  const { access } = useAuth();
-  const [month, setMonth] = useState(localDate().slice(0, 7));
-  const [person, setPerson] = useState("");
-  const [add, setAdd] = useState(false);
-  const fetch = useServerFn(getInitiative);
-  const q = useQuery({
-    queryKey: ["v1-initiative", access?.userId, store, month],
-    queryFn: () => fetch({ data: { store, month } }),
-    enabled: !!access && !!store && store !== "all",
-    retry: false,
-  });
-  if (q.isPending) return <p role="status">Đang tải…</p>;
-  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
-  const d = q.data;
-  const items = d.items.filter((i) => !person || i.employee_id === person);
-  const people = [...new Map(d.items.map((i) => [i.employee_id, i.name])).entries()];
+function InitiativeCard({ i, store }: { i: InitiativeItem; store: string }) {
+  const [sure, setSure] = useState(false);
+  const [again, setAgain] = useState(false);
+  const revoke = useServerFn(revokeInitiative);
+  const save = useInitiativeWrite((id: string) => revoke({ data: { id } }));
   return (
-    <>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-sm">
-          <span>Tháng</span>
-          <Input
-            type="month"
-            className="h-11"
-            value={month}
-            onChange={(e) => e.target.value && setMonth(e.target.value)}
-          />
-        </label>
-        {d.has_employee && (
-          <Button className="min-h-11" onClick={() => setAdd(true)}>
-            Gửi ghi nhận mới
-          </Button>
-        )}
-      </div>
-      {d.has_employee && (
-        <section className="mb-4 rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">
-            Điểm chủ động đã duyệt của bạn tháng {Number(month.slice(5))}
-          </p>
-          <p className="text-3xl font-bold tabular-nums">{d.my_points}</p>
-          <p className="text-xs text-muted-foreground">
-            Điểm này được ghi riêng, chưa tính vào điểm KPI hay tiền thưởng.
-          </p>
-        </section>
-      )}
-      {d.sees_all && d.totals.length > 0 && (
-        <section className="mb-4 rounded-xl border bg-card p-4" aria-label="Tổng điểm từng người">
-          <h2 className="mb-2 font-semibold">Tổng điểm đã duyệt trong tháng</h2>
-          <ul className="divide-y text-sm">
-            {d.totals.map((x) => (
-              <li key={x.id} className="flex justify-between py-2">
-                <button
-                  type="button"
-                  className="text-primary underline"
-                  onClick={() => setPerson(person === x.id ? "" : x.id)}
-                >
-                  {x.name}
-                </button>
-                <span>
-                  <b>{x.points}</b> điểm · {x.count} lần
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {d.sees_all && people.length > 1 && (
-        <select
-          aria-label="Lọc nhân viên"
-          className={`${SELECT} mb-3 sm:max-w-xs`}
-          value={person}
-          onChange={(e) => setPerson(e.target.value)}
-        >
-          <option value="">Tất cả nhân viên</option>
-          {people.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-      )}
-      <div className="space-y-3">
-        {items.map((i) => (
-          <InitiativeCard key={i.id} i={i} canDecide={d.can_decide} owner={!!access?.owner} />
-        ))}
-        {!items.length && (
-          <p className="rounded-xl border p-6 text-center text-muted-foreground">
-            Tháng này chưa có ghi nhận nào.
-          </p>
-        )}
-      </div>
-      {add && <InitiativeForm store={store} onClose={() => setAdd(false)} />}
-    </>
-  );
-}
-
-function InitiativeCard({
-  i,
-  canDecide,
-  owner,
-}: {
-  i: InitiativeItem;
-  canDecide: boolean;
-  owner: boolean;
-}) {
-  const [points, setPoints] = useState(String(i.proposed));
-  const [note, setNote] = useState("");
-  const decide = useServerFn(decideInitiative);
-  const save = useInitiativeWrite(
-    (data: { id: string; approve: boolean; points?: number; note: string }) => decide({ data }),
-  );
-  return (
-    <article className="space-y-2 rounded-xl border bg-card p-4 text-sm">
+    <article className="space-y-1 rounded-xl border bg-card p-4 text-sm">
       <p className="flex flex-wrap items-center justify-between gap-2">
         <b className="text-base">{i.name}</b>
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATE[i.status][1]}`}>
           {STATE[i.status][0]}
+          {i.points !== null ? ` ${i.points} điểm` : ""}
         </span>
       </p>
+      <p className="whitespace-pre-wrap">{i.content}</p>
       <p className="text-muted-foreground">
         {SLOTS[i.slot]} {dm(i.date)} · {INITIATIVE[i.category]}
+        {i.task_slot ? ` (việc của ${SLOTS[i.task_slot].toLowerCase()})` : ""}
       </p>
-      <p className="whitespace-pre-wrap">{i.content}</p>
-      {i.task && (
-        <p>
-          Việc trong checklist: {i.task}
-          {i.task_slot ? ` (của ${SLOTS[i.task_slot].toLowerCase()})` : ""}
-        </p>
-      )}
-      <p>
-        Đề xuất <b>{i.proposed}</b> điểm
-        {i.approved !== null && (
-          <>
-            {" "}
-            · được duyệt <b>{i.approved}</b> điểm
-          </>
-        )}
+      <p className="text-muted-foreground">
+        {i.by} · {dmhm(i.at)}
+        {i.revoked_at ? ` · thu hồi bởi ${i.revoked_by} ${dmhm(i.revoked_at)}` : ""}
       </p>
       {i.paths.map((p) => (
         <PrivateFile key={p} path={p} />
       ))}
-      {i.decided_at && (
-        <p className="text-muted-foreground">
-          {i.decided_by} · {dmhm(i.decided_at)}
-          {i.note ? ` · ${i.note}` : ""}
-        </p>
-      )}
-      {canDecide && i.status === "pending" && (owner || !i.mine) && (
-        <div className="space-y-2 rounded-lg bg-muted/60 p-3">
-          <div className="flex gap-2">
-            <Input
-              type="number"
-              aria-label={`Điểm duyệt cho ${i.name}`}
-              className="h-11 w-20"
-              min={1}
-              max={10}
-              value={points}
-              onChange={(e) => setPoints(e.target.value)}
-            />
-            <Input
-              aria-label="Ghi chú duyệt"
-              className="h-11 flex-1"
-              placeholder="Ghi chú (bắt buộc khi từ chối)"
-              maxLength={1000}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
-          <OperationError error={save.error} />
-          <div className="flex gap-2">
-            <Button
-              className="min-h-11 flex-1"
-              disabled={save.pending || !(Number(points) >= 1 && Number(points) <= 10)}
-              onClick={() => save.run({ id: i.id, approve: true, points: Number(points), note })}
-            >
-              Duyệt {points} điểm
-            </Button>
-            <Button
-              className="min-h-11"
-              variant="outline"
-              disabled={save.pending || !note.trim()}
-              onClick={() => save.run({ id: i.id, approve: false, note })}
-            >
-              Từ chối
-            </Button>
-          </div>
-        </div>
+      <OperationError error={save.error} />
+      {i.status === "skipped" &&
+        i.task_id &&
+        (again ? (
+          <GivePoints
+            store={store}
+            task={i.task_id}
+            label={i.content}
+            name={i.name}
+            category={i.category}
+          />
+        ) : (
+          <Button size="sm" variant="outline" className="min-h-10" onClick={() => setAgain(true)}>
+            Đổi ý, cộng điểm
+          </Button>
+        ))}
+      {i.status === "approved" && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="min-h-10"
+          disabled={save.pending}
+          onClick={() => (sure ? save.run(i.id) : setSure(true))}
+        >
+          {sure ? `Bấm lần nữa để thu hồi ${i.points} điểm` : "Thu hồi điểm"}
+        </Button>
       )}
     </article>
   );

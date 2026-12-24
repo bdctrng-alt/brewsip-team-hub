@@ -106,7 +106,6 @@ export type Task = {
   done_name: string | null;
   reviewed_name: string | null;
   mine: boolean;
-  initiative: "pending" | "approved" | null;
   moves: Move[];
   /** Backlog only: how busy the shift was, for the manager to weigh. */
   shift_revenue?: number | null;
@@ -133,7 +132,6 @@ export type ChecklistDay = {
   can_assign: boolean;
   can_manage: boolean;
   can_report: boolean;
-  has_employee: boolean;
   has_templates: boolean;
   slots: SlotInfo[];
   staff: { id: string; name: string }[];
@@ -222,14 +220,6 @@ export function dayTotals(d: Pick<ChecklistDay, "tasks" | "date">) {
 }
 export const isLate = (t: Task, now = Date.now()) =>
   isOpen(t) && t.carry_count === 0 && Date.parse(t.due_at) < now;
-/** Work done for another shift may be sent as "điểm chủ động"; own duty never. The database checks again. */
-export const canClaim = (t: Task, d: Pick<ChecklistDay, "my_slots" | "has_employee">) =>
-  d.has_employee &&
-  isDone(t) &&
-  t.mine &&
-  !t.initiative &&
-  !(t.done_date === t.origin_date && t.done_slot === t.origin_slot) &&
-  !(d.my_slots.includes(t.origin_slot) && t.origin_date === t.done_date);
 export const canUndo = (t: Task, d: Pick<ChecklistDay, "can_manage">, now = Date.now()) =>
   isDone(t) && (d.can_manage || (t.mine && now - Date.parse(t.done_at!) < 30 * 60_000));
 
@@ -349,8 +339,6 @@ export type InitiativeCategory = keyof typeof INITIATIVE;
 export const initiativeInput = z.object({
   id: z.uuid(),
   store: z.uuid(),
-  date: z.iso.date(),
-  slot: slotSchema,
   category: z.enum([
     "early_work",
     "extra_cleaning",
@@ -360,20 +348,20 @@ export const initiativeInput = z.object({
     "improvement",
   ]),
   content: z.string().trim().min(1).max(1000),
-  points: z.number().int().min(1).max(10),
+  /** null: the manager looked at the task and gives nothing. */
+  points: z.number().int().min(1).max(10).nullable(),
   paths: z.array(pathSchema).max(10),
+  note: z.string().max(1000),
+  /** A finished task: person, day and shift come from the task itself. */
   task: z.uuid().optional(),
+  employee: z.uuid().optional(),
+  date: z.iso.date().optional(),
+  slot: slotSchema.optional(),
 });
 export type InitiativeInput = z.infer<typeof initiativeInput>;
 export const initiativeListInput = z.object({
   store: z.uuid(),
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
-});
-export const initiativeDecision = z.object({
-  id: z.uuid(),
-  approve: z.boolean(),
-  points: z.number().int().min(1).max(10).optional(),
-  note: z.string().max(1000),
 });
 export type InitiativeItem = {
   id: string;
@@ -383,23 +371,35 @@ export type InitiativeItem = {
   slot: Slot;
   category: InitiativeCategory;
   content: string;
-  proposed: number;
-  approved: number | null;
+  points: number | null;
   paths: string[];
-  task: string | null;
+  task_id: string | null;
   task_slot: Slot | null;
-  status: "pending" | "approved" | "rejected";
-  created_at: string;
-  decided_by: string | null;
-  decided_at: string | null;
+  status: "approved" | "skipped" | "revoked";
   note: string;
-  mine: boolean;
+  by: string | null;
+  at: string;
+  revoked_by: string | null;
+  revoked_at: string | null;
+};
+/** Work done for another shift that no manager has looked at yet. */
+export type InitiativeWaiting = {
+  task_id: string;
+  label: string;
+  employee_id: string;
+  name: string;
+  date: string;
+  slot: Slot;
+  done_at: string;
+  origin_date: string;
+  origin_slot: Slot;
+  early: boolean;
+  note: string;
+  paths: string[];
 };
 export type InitiativeData = {
-  can_decide: boolean;
-  sees_all: boolean;
-  has_employee: boolean;
-  my_points: number;
+  staff: { id: string; name: string }[];
+  waiting: InitiativeWaiting[];
   totals: { id: string; name: string; points: number; count: number }[];
   items: InitiativeItem[];
 };

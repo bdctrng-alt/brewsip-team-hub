@@ -16,8 +16,8 @@ $a$),
       $a$r.id=record_id AND r.store_id=s AND (r.status='open' OR EXISTS(SELECT 1 FROM public.checklist_tasks c WHERE c.run_id=r.id AND private.v1_cl_open(c.status)))); END IF;$a$),
     ('private.v1_asset_access(text,text,boolean)', $a$ END IF;
  RETURN false;$a$, $a$ ELSIF _bucket='brewsip-checklists' AND split_part(_path,'/',2)='initiative' AND _path ~ '\.(jpg|png|webp)$' THEN
-  IF _write THEN RETURN private.has_store_role(s,ARRAY['manager','shift_leader','staff']::public.app_role[]) AND NOT EXISTS(SELECT 1 FROM public.initiative_points p WHERE p.id=record_id); END IF;
-  RETURN EXISTS(SELECT 1 FROM public.initiative_points p WHERE p.id=record_id AND p.store_id=s AND (p.created_by=auth.uid() OR private.v1_sched_admin(s)));
+  IF _write THEN RETURN private.v1_sched_admin(s) AND NOT EXISTS(SELECT 1 FROM public.initiative_points p WHERE p.id=record_id); END IF;
+  RETURN private.v1_sched_admin(s) AND EXISTS(SELECT 1 FROM public.initiative_points p WHERE p.id=record_id AND p.store_id=s);
  END IF;
  RETURN false;$a$),
     ('private.v1_kpi_people(uuid,text,uuid)', $a$coalesce(tr.result, CASE WHEN q.completed THEN 'done' WHEN run.status='completed' THEN 'missed' END) AS result$a$,
@@ -39,7 +39,9 @@ $a$, $a$    -- 61: checklist
     IF private.has_store_role(s.id, ARRAY['manager']::public.app_role[]) THEN
       SELECT count(*) INTO n FROM public.checklist_tasks c WHERE c.store_id = s.id AND c.review_status = 'pending';
       IF n > 0 THEN out := out || jsonb_build_object('kind','checklist_review','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
-      SELECT count(*) INTO n FROM public.initiative_points p WHERE p.store_id = s.id AND p.status = 'pending' AND (own OR p.created_by IS DISTINCT FROM uid);
+    END IF;
+    IF private.v1_sched_admin(s.id) THEN
+      SELECT count(*) INTO n FROM private.v1_cl_helped(s.id, private.v1_now_vn()::date - 6, private.v1_now_vn()::date) c;
       IF n > 0 THEN out := out || jsonb_build_object('kind','initiative','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
     END IF;
     IF private.v1_pay_approver(s.id) THEN
@@ -54,7 +56,7 @@ DO $do$ DECLARE r record; BEGIN
   FOR r IN SELECT p.oid::regprocedure AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE (n.nspname = 'private' AND p.proname LIKE 'v1\_cl\_%')
        OR (n.nspname = 'public' AND p.proname IN ('brewsip_checklist_day','brewsip_checklist_task_history','brewsip_checklist_act','brewsip_checklist_backlog','brewsip_checklist_report',
-         'brewsip_initiative_submit','brewsip_initiative_list','brewsip_initiative_decide')) LOOP
+         'brewsip_initiative_award','brewsip_initiative_list','brewsip_initiative_revoke')) LOOP
     EXECUTE format('DROP FUNCTION %s', r.f);
   END LOOP;
 END $do$;

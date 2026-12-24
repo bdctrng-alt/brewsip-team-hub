@@ -79,8 +79,13 @@ function Checklists() {
       : !!day.data?.can_report;
   const tabs = [
     ["today", "Hôm nay"],
-    ...(reports && store !== "all" ? [["ton-dong", "Việc tồn đọng"]] : []),
-    ["chu-dong", "Điểm chủ động"],
+    // Nhân viên and Trưởng ca are not told about "Điểm chủ động" (Owner 2026-12-24).
+    ...(reports && store !== "all"
+      ? [
+          ["ton-dong", "Việc tồn đọng"],
+          ["chu-dong", "Điểm chủ động"],
+        ]
+      : []),
     ...(reports ? [["bao-cao", "Báo cáo"]] : []),
     ["runs", "Chấm điểm ca"],
     ["templates", "Mẫu checklist"],
@@ -133,7 +138,7 @@ function Checklists() {
         </>
       )}
       {tab === "ton-dong" && <ChecklistBacklog store={store} />}
-      {tab === "chu-dong" && store !== "all" && <InitiativePoints store={store} />}
+      {tab === "chu-dong" && <InitiativePoints store={store} />}
       {tab === "bao-cao" && <ChecklistReport store={store} />}
       {(templates || tab === "runs") && (
         <>

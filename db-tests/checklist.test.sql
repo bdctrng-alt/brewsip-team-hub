@@ -115,20 +115,29 @@ select t('history cannot be changed', err($$update checklist_task_events set act
 
 -- Initiative points
 select hours('07:00','12:00','18:00','23:00');
-select act(9); select t('own idea '||e, e='NO ERROR') from err($$select brewsip_initiative_submit(u(91101),u(903),'2026-12-23','morning','help_colleague','Phụ quầy',5)$$) e;
-select act(6); select t('early task '||e, e='NO ERROR') from err($$select brewsip_initiative_submit(u(91102),u(903),null,null,'early_work','Bổ sung ly trước',3,'{}',(task('Bổ sung ly')).id)$$) e;
-select t('one request per task '||e, e like '%đã được gửi%') from err($$select brewsip_initiative_submit(u(91103),u(903),null,null,'early_work','x',3,'{}',(task('Bổ sung ly')).id)$$) e;
-select t('duty earns nothing '||e, e like '%không tính điểm%') from err($$select brewsip_initiative_submit(u(91104),u(903),null,null,'early_work','x',3,'{}',(task('Cân bột')).id)$$) e;
-select t('not for work of others '||e, e like '%chính bạn%') from err($$select brewsip_initiative_submit(u(91105),u(903),null,null,'early_work','x',3,'{}',(task('Rửa máy')).id)$$) e;
-select t('staff sees only own, no points yet', jsonb_array_length(j->'items')=1 and (j->>'my_points')::int=0 and j->'totals'='[]') from brewsip_initiative_list(u(903),'2026-12') j;
-select t('staff cannot approve '||e, e like '%Quản lý%') from err($$select brewsip_initiative_decide(u(91102),true)$$) e;
-select act(4); select t('inbox counts', jsonb_path_exists(j,'$.items[*] ? (@.kind=="initiative" && @.count==2)') and jsonb_path_exists(j,'$.items[*] ? (@.kind=="checklist_review")')) from brewsip_approval_inbox() j;
-select t('approve with other points '||e, e='NO ERROR') from err($$select brewsip_initiative_decide(u(91102),true,2)$$) e;
-select t('reject needs a note '||e, e like '%Ghi lý do%') from err($$select brewsip_initiative_decide(u(91101),false)$$) e;
-select t('decided once '||e, e like '%đã được xử lý%') from err($$select brewsip_initiative_decide(u(91102),false,null,'x')$$) e;
-select act(6); select t('approved points show', (brewsip_initiative_list(u(903),'2026-12')->>'my_points')::int=2);
-select act(4); select t('manager submits '||e, e='NO ERROR') from err($$select brewsip_initiative_submit(u(91106),u(903),'2026-12-23','morning','improvement','Ý tưởng',5)$$) e;
-select t('no self-approval '||e, e like '%Không tự duyệt%') from err($$select brewsip_initiative_decide(u(91106),true)$$) e;
+create function award(p int,n int,pts int,l text default null,e int default null) returns text language plpgsql as $$ begin perform public.act(p);
+  perform public.brewsip_initiative_award(public.u(n),public.u(903),public.u(e),'2026-12-23','morning','early_work','x',pts,'{}',(public.task(l)).id); return 'OK'; exception when others then return sqlerrm; end $$;
+select t('staff and trưởng ca give no points', award(6,91101,3,'Bổ sung ly') like '%Quản lý%' and award(11,91101,3,null,106) like '%Quản lý%');
+select act(6); select t('staff cannot open the points page '||e, e like '%Quản lý%') from err($$select brewsip_initiative_list(u(903),'2026-12')$$) e;
+select act(11); select t('nor trưởng ca '||e, e like '%Quản lý%') from err($$select brewsip_initiative_list(u(903),'2026-12')$$) e;
+select t('no word about points in the staff data', day(6)::text !~* 'initiative|chủ động|points' and day(11)::text !~* 'initiative|chủ động|points');
+select act(4); create temp table il as select brewsip_initiative_list(u(903),'2026-12') j;
+select t('a tick alone gives no points', j->'items'='[]' and j->'totals'='[]' and jsonb_path_exists(j,'$.waiting[*] ? (@.label=="Bổ sung ly" && @.name=="N6" && @.early==true)')) from il;
+select t('own duty is not offered', not jsonb_path_exists(j,'$.waiting[*] ? (@.label=="Cân bột")')) from il;
+select t('staff to pick: no manager', jsonb_path_exists(j,'$.staff[*] ? (@.name=="N6")') and not jsonb_path_exists(j,'$.staff[*] ? (@.name=="N4")')) from il;
+select t('inbox counts what waits', jsonb_path_exists(j,'$.items[*] ? (@.kind=="initiative" && @.count==$n)',jsonb_build_object('n',(select jsonb_array_length(il.j->'waiting') from il))) and jsonb_path_exists(j,'$.items[*] ? (@.kind=="checklist_review")')) from brewsip_approval_inbox() j;
+select t('duty earns nothing', award(4,91102,3,'Cân bột') like '%trong ca%');
+select t('no points for a manager', award(4,91102,3,null,104) like '%Chọn Nhân viên%');
+select t('1 to 10 only', award(4,91102,11,'Bổ sung ly') like '%1 đến 10%');
+select t('look, no points', award(4,91102,null,'Bổ sung ly')='OK');
+select t('look, no points: kept', (select status='skipped' and employee_id=u(106) from initiative_points where id=u(91102)));
+select t('reopened and done again: waits again', go(4,'Bổ sung ly','undo')='OK' and go(6,'Bổ sung ly','done')='OK' and award(4,91102,null,'Bổ sung ly')='OK');
+select t('points after all', award(4,91103,2,'Bổ sung ly')='OK' and award(4,91104,2,'Bổ sung ly') like '%đã được xem%');
+select t('staff undo: refused without naming points', go(6,'Bổ sung ly','undo') like '%nhờ Quản lý mở lại%');
+select t('manager undo: take the points back first', go(4,'Bổ sung ly','undo') like '%thu hồi điểm%');
+select act(6); select t('staff cannot take back '||e, e like '%Quản lý%') from err($$select brewsip_initiative_revoke(u(91103))$$) e;
+select act(4); select t('take back '||e, e='NO ERROR') from err($$select brewsip_initiative_revoke(u(91103))$$) e;
+select t('waits again, then given again', jsonb_path_exists(brewsip_initiative_list(u(903),'2026-12'),'$.waiting[*] ? (@.label=="Bổ sung ly")') and award(2,91105,2,'Bổ sung ly')='OK');
 
 -- Report and backlog
 select act(4);

@@ -5,7 +5,6 @@ import {
   actInput,
   backlogInput,
   dayInput,
-  initiativeDecision,
   initiativeInput,
   initiativeListInput,
   reportInput,
@@ -37,11 +36,11 @@ export const getInitiative = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(initiativeListInput)
   .handler(async ({ data }) => (await load()).readInitiative(data));
-export const submitInitiative = createServerFn({ method: "POST" })
+export const awardInitiative = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(initiativeInput)
-  .handler(async ({ data }) => (await load()).submitInitiative(data));
-export const decideInitiative = createServerFn({ method: "POST" })
+  .handler(async ({ data }) => (await load()).awardInitiative(data));
+export const revokeInitiative = createServerFn({ method: "POST" })
   .middleware([attachSession])
-  .inputValidator(initiativeDecision)
-  .handler(async ({ data }) => (await load()).decideInitiative(data));
+  .inputValidator(z.object({ id: z.uuid() }))
+  .handler(async ({ data }) => (await load()).revokeInitiative(data.id));

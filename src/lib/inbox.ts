@@ -38,7 +38,10 @@ export const INBOX: Record<InboxKind, { label: string; href: string }> = {
     label: "Việc checklist chưa xong, chờ xác nhận lý do",
     href: "/checklist-ca?tab=ton-dong",
   },
-  initiative: { label: "Điểm chủ động chờ duyệt", href: "/checklist-ca?tab=chu-dong" },
+  initiative: {
+    label: "Việc nhân viên làm giúp ca khác, chờ xét điểm chủ động",
+    href: "/checklist-ca?tab=chu-dong",
+  },
   training: { label: "Bài đào tạo chờ duyệt", href: "/dao-tao" },
 };
 /** Same order as INBOX; unknown kinds (newer database) are dropped. */

@@ -147,7 +147,7 @@ export function ChecklistReport({ store }: { store: string }) {
                 ["Khách quan", r.total.objective, "không trừ điểm"],
                 ["Chủ quan", r.total.subjective, "đã xác nhận"],
                 ["Chờ xác nhận", r.total.waiting, ""],
-                ["Điểm chủ động", r.total.points, "đã duyệt"],
+                ["Điểm chủ động", r.total.points, "Quản lý đã cộng"],
               ] as const
             ).map(([label, value, note]) => (
               <div key={label} className="rounded-xl border bg-card p-3">

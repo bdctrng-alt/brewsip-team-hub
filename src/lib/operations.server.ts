@@ -408,9 +408,9 @@ export async function uploadFile(data: FormData) {
   if (!ext || (kind !== "materials" && !file.type.startsWith("image/")))
     throw new Error("Chỉ nhận PDF, JPG, PNG, WebP, MP4 hoặc WebM; bằng chứng chỉ nhận ảnh.");
   if (kind === "initiative") {
-    // No record yet: the photo waits under the id the request will be sent with (SQL 61).
+    // No record yet: the photo waits under the id the points will be saved with (SQL 61). Quản lý and above only.
     const store = String(data.get("store"));
-    if (!can(access, "checklist.perform", store))
+    if (!can(access, "employees.read", store))
       throw new Error("Không có quyền tải ảnh ở cửa hàng này.");
     const path = `${store}/initiative/${id}/${crypto.randomUUID()}.${ext}`;
     const saved = await supabase.storage

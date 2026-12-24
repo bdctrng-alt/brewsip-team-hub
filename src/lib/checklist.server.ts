@@ -63,34 +63,27 @@ export const readInitiative = (d: { store: string; month: string }) =>
     { _store: d.store, _month: d.month },
     "Không tải được điểm chủ động.",
   );
-export async function submitInitiative(d: InitiativeInput) {
+export async function awardInitiative(d: InitiativeInput) {
   await call(
-    "brewsip_initiative_submit",
+    "brewsip_initiative_award",
     {
       _id: d.id,
       _store: d.store,
-      _date: d.date,
-      _slot: d.slot,
+      _employee: d.employee ?? null,
+      _date: d.date ?? null,
+      _slot: d.slot ?? null,
       _category: d.category,
       _content: d.content,
       _points: d.points,
       _paths: d.paths,
       _task: d.task ?? null,
+      _note: d.note,
     },
-    "Không gửi được.",
+    "Không lưu được.",
   );
   return { ok: true };
 }
-export async function decideInitiative(d: {
-  id: string;
-  approve: boolean;
-  points?: number | undefined;
-  note: string;
-}) {
-  await call(
-    "brewsip_initiative_decide",
-    { _id: d.id, _approve: d.approve, _points: d.points ?? null, _note: d.note },
-    "Không lưu được.",
-  );
+export async function revokeInitiative(id: string) {
+  await call("brewsip_initiative_revoke", { _id: id }, "Không thu hồi được.");
   return { ok: true };
 }

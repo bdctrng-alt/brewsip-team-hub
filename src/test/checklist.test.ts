@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   actInput,
-  canClaim,
   canUndo,
   dayTotals,
   initiativeInput,
@@ -57,7 +56,6 @@ const task = (id: string, x: Partial<Task> = {}): Task => ({
   done_name: null,
   reviewed_name: null,
   mine: false,
-  initiative: null,
   moves: [],
   ...x,
 });
@@ -72,7 +70,6 @@ const day = (tasks: Task[], x: Partial<ChecklistDay> = {}): ChecklistDay => ({
   can_assign: false,
   can_manage: false,
   can_report: false,
-  has_employee: true,
   has_templates: true,
   slots: [],
   staff: [],
@@ -122,42 +119,6 @@ describe("checklist theo ca", () => {
     );
     expect(n).toEqual({ total: 3, done: 2, open: 1, backlog: 2, early: 1, review: 1 });
   });
-  it("offers initiative points only for work of another shift", () => {
-    const d = day([]);
-    const done = { status: "completed_early", mine: true, done_date: "2026-12-24" } as const;
-    expect(
-      canClaim(task("a", { ...done, origin_slot: "evening", done_slot: "afternoon" }), d),
-    ).toBe(true);
-    expect(
-      canClaim(
-        task("b", {
-          ...done,
-          status: "completed",
-          origin_slot: "afternoon",
-          done_slot: "afternoon",
-        }),
-        d,
-      ),
-    ).toBe(false);
-    // Rostered for both shifts: still own duty.
-    expect(
-      canClaim(
-        task("c", { ...done, origin_slot: "evening", done_slot: "afternoon" }),
-        day([], { my_slots: ["afternoon", "evening"] }),
-      ),
-    ).toBe(false);
-    expect(
-      canClaim(
-        task("d", {
-          ...done,
-          origin_slot: "evening",
-          done_slot: "afternoon",
-          initiative: "pending",
-        }),
-        d,
-      ),
-    ).toBe(false);
-  });
   it("lets staff undo their own tick for 30 minutes, a manager always", () => {
     const t = task("a", { status: "completed", mine: true, done_at: "2026-12-24T03:00:00Z" });
     const at = (m: number) => Date.parse("2026-12-24T03:00:00Z") + m * 60_000;
@@ -191,13 +152,13 @@ describe("checklist theo ca", () => {
     const base = {
       id,
       store: id,
-      date: "2026-12-24",
-      slot: "morning",
+      note: "",
       category: "extra_cleaning",
       content: "x",
       paths: [],
     };
     expect(initiativeInput.safeParse({ ...base, points: 10 }).success).toBe(true);
+    expect(initiativeInput.safeParse({ ...base, points: null }).success).toBe(true);
     expect(initiativeInput.safeParse({ ...base, points: 11 }).success).toBe(false);
   });
   it("keeps old template items valid", () => {
