@@ -89,9 +89,12 @@ select t('C ca sáng is not asked while Full sáng is in', asks(6)='-' and out_e
 select t('C Full sáng answers for it: '||a, a='E lau quầy, E ủ trà, E chốt két, E của N9') from asks(9) a;
 select t('C Full sáng finishes it', ge(9,'E lau quầy','done')='OK');
 select t('C …ca sáng did it in time', k.review_status='none' and k.done_slot='morning' and k.done_by=u(9)) from te('E lau quầy') k;
-select t('C ca chiều does it: still a miss of ca sáng', ge(13,'E ủ trà','done')='OK'); select t('C …as stored', k.review_status='pending' and k.done_slot='afternoon') from te('E ủ trà') k;
-select t('C done by ca chiều: Full sáng still says why', asks(9)='E ủ trà, E chốt két, E của N9');
-select t('C ca sáng may write it later without being asked', ge(6,'E ủ trà','explain','{"reason":"busy"}')='OK' and asks(9)='E chốt két, E của N9');
+select t('C ca chiều helps while Full sáng is in', ge(13,'E ủ trà','done')='OK');
+select t('C …nothing to explain, the doer is kept', k.review_status='none' and k.done_slot='afternoon' and k.done_by=u(13) and k.carry_count=1) from te('E ủ trà') k;
+select t('C …not asked at Ra ca', asks(9)='E chốt két, E của N9');
+select t('C …counts as done, for ca chiều to be thanked', private.v1_cl_result(te('E ủ trà'))='done' and exists(select 1 from private.v1_cl_helped(u(905),'2026-12-23','2026-12-23') where task_id=(te('E ủ trà')).id and employee_id=u(113)));
+select t('C …tick taken back: open and waiting again', ge(13,'E ủ trà','undo')='OK' and asks(9)='E ủ trà, E chốt két, E của N9');
+select t('C ca sáng may write it without being asked', ge(6,'E ủ trà','explain','{"reason":"busy"}')='OK' and asks(9)='E chốt két, E của N9');
 select t('C own work left: reason, no hand-over (ca chiều is there)', out_e(9,'equipment')='OK 0' and (te('E chiều')).carry_count=0);
 rollback;
 -- no Full sáng: two of ca sáng leave one after the other, the first is asked, nobody twice
@@ -99,12 +102,18 @@ begin;
 select plan_e(6,'07:00','09:45','07:00'), plan_e(14,'07:00','09:45','07:00'), plan_e(13,'09:45','18:00','09:45'); select open_e(); select hours_e('07:00','09:45','18:00','23:00');
 select t('C ca sáng only: asked', asks(6)='E lau quầy, E ủ trà, E chốt két' and out_e(6,'busy')='OK 0');
 select t('C reason on ca sáng', m.reason='busy' and m.reported_by=u(6)) from checklist_task_transfers m where task_id=(te('E lau quầy')).id;
-select t('C not asked twice', asks(14)='-');
+select t('C not asked twice', asks(14)='-' and out_e(14,null)='OK 0');
+select t('C no Full sáng: ca chiều does it, still a miss of ca sáng', ge(13,'E ủ trà','done')='OK'); select t('C …as stored', k.review_status='pending' and k.done_slot='afternoon') from te('E ủ trà') k;
 rollback;
 -- Full sáng already left, or never came
 begin;
 select plan_e(6,'07:00','09:45','07:00'), plan_e(9,'07:00','14:30'); select open_e(); select hours_e('07:00','09:45','18:00','23:00');
 select t('C Full sáng not in: ca sáng is asked', asks(6)='E lau quầy, E ủ trà, E chốt két');
+rollback;
+-- given to one person who left: the Full sáng colleague does not cover for it
+begin;
+select plan_e(9,'07:00','09:45','07:00'), plan_e(6,'07:00','14:30','07:00'), plan_e(13,'09:45','18:00','09:45'); select open_e(); select hours_e('07:00','09:45','18:00','23:00');
+select t('C own work of somebody who left, done by ca chiều', ge(13,'E của N9','done')='OK'); select t('C …as stored: '||(te('E của N9')).review_status||' '||a, (te('E của N9')).review_status='pending' and a='E của N9') from asks(9) a;
 rollback;
 -- Full sáng an hour and more after the end; a ca sáng person at that time does not count
 begin;
@@ -121,7 +130,20 @@ select plan_e(9,'05:00','08:00'), plan_e(9,'08:00','12:00','08:00'), plan_e(14,'
 insert into checklist_shift_runs(store_id,template_id,run_date,shift,kind,template_snapshot,created_by) select u(905),id,'2026-12-23',name,kind,'{}',u(12) from checklist_templates where id=u(90971);
 select open_e();
 select t('C sáng + chiều in a row', ge(9,'E lau quầy','done')='OK'); select t('C …as stored', (te('E lau quầy')).review_status='none');
+update attendance_records set check_out_at=now() where employee_id=u(109) and store_id=u(905);
 select t('C gap in between: ended', ge(14,'E ủ trà','done')='OK'); select t('C …as stored', (te('E ủ trà')).review_status='pending');
+rollback;
+
+-- not on the schedule, only punched in
+begin;
+insert into attendance_records(store_id,employee_id,work_date,check_in_at,in_source) values(u(905),u(109),'2026-12-23','2026-12-23 07:00+07','qr');
+select plan_e(6,'07:00','09:15','07:00'), plan_e(13,'09:15','18:00','09:15'); select open_e(); select hours_e('07:00','09:15','18:00','23:00');
+select t('C off-schedule colleague since 07:00 still in: ca sáng not asked', asks(6)='-');
+select t('C …helped by ca chiều meanwhile', ge(13,'E ủ trà','done')='OK'); select t('C …as stored', (te('E ủ trà')).review_status='none');
+select t('C …finishes it: in time', ge(9,'E lau quầy','done')='OK'); select t('C …as stored', (te('E lau quầy')).review_status='none' and (te('E lau quầy')).done_slot='morning');
+select t('C …asked at own Ra ca', asks(9)='E chốt két, E của N9');
+update attendance_records set check_in_at='2026-12-22 23:30+07' where employee_id=u(109) and store_id=u(905);
+select t('C forgot Ra ca: does not count as in', asks(6)='E chốt két');
 rollback;
 
 -- D. Nothing breaks without a checklist, for the app before 61, or when the checklist fails

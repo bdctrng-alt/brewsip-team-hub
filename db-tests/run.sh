@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Database tests: starts a throwaway Postgres on this machine, never connects to Staging or Production.
-#   bash db-tests/run.sh        (needs PostgreSQL 16+ and faketime; made-up people only)
+#   bash db-tests/run.sh        (all of it; CLOCK and TESTS are for shifts.sh; needs PostgreSQL 16+ and faketime; made-up people only)
 # schema.sql = structure, functions, rules of who sees what, as on Staging after SQL 58. Newer drafts are run on top.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -11,8 +11,8 @@ run=()
 if [ "$(id -u)" = 0 ]; then chown postgres "$dir"; run=(setpriv --reuid=postgres --regid=postgres --clear-groups); fi
 trap '"${run[@]}" "$bin/pg_ctl" -D "$dir/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
 "${run[@]}" "$bin/initdb" -D "$dir/data" -U postgres -A trust -E UTF8 --locale=C >/dev/null
-# The clock always starts at 23/12/2026 10:00 in Vietnam, so "today" gives the same results every day.
-"${run[@]}" env TZ=UTC FAKETIME='@2026-12-23 03:00:00' LD_PRELOAD="$(ls /usr/lib/*/faketime/libfaketime.so.1)" "$bin/pg_ctl" -D "$dir/data" -l "$dir/log" -w \
+# The clock starts at 23/12/2026 10:00 in Vietnam (CLOCK is in UTC), so "today" gives the same results every day.
+"${run[@]}" env TZ=UTC FAKETIME="@2026-12-23 ${CLOCK:-03:00:00}" LD_PRELOAD="$(ls /usr/lib/*/faketime/libfaketime.so.1)" "$bin/pg_ctl" -D "$dir/data" -l "$dir/log" -w \
   -o "-k $dir -c listen_addresses='' -c fsync=off -c jit=off -c timezone=UTC" start </dev/null >/dev/null 2>&1
 export PGHOST="$dir" PGUSER=postgres PGDATABASE=postgres PGOPTIONS='-c client_min_messages=warning'
 sql() { "$bin/psql" -qAt -v ON_ERROR_STOP=1 "$@"; }
@@ -25,9 +25,10 @@ for f in "$here"/../.lovable/reviews/v1/[0-9]*.draft.sql; do
 done
 sql -f "$here/seed.sql" >/dev/null
 out="$dir/out"
-for t in pay bonus access meals checklist checklist-cases checklist-out; do sql -f "$here/$t.test.sql"; done 2>&1 | tee "$out" | grep -E '^(ok|FAIL)|(^|: )ERROR:' || true
+tests="${TESTS:-pay.test bonus.test access.test meals.test checklist.test checklist-cases.test checklist-out.test}"
+for t in $tests; do sql -f "$here/$t.sql"; done 2>&1 | tee "$out" | grep -E '^(ok|FAIL)|(^|: )ERROR:' || true
 ok="$(grep -c '^ok' "$out" || true)"
 bad="$(grep -cE '^FAIL|(^|: )ERROR:' "$out" || true)"
 echo "$ok passed, $bad failed"
 # A script that stops half way must not look like a success.
-[ "$bad" = 0 ] && [ "$(grep -c '^done ' "$out")" = 7 ]
+[ "$bad" = 0 ] && [ "$(grep -c '^done ' "$out")" = "$(wc -w <<<"$tests")" ]

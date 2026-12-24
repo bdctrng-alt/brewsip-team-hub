@@ -37,3 +37,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -q && sudo apt-get install -yq postgresql faketime
       - run: bash db-tests/run.sh
+      - run: bash db-tests/shifts.sh

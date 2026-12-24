@@ -218,8 +218,21 @@ BEGIN
     EXIT WHEN n IS NULL;
     t := n;
   END LOOP;
+  -- Not on the schedule that day but punched in since that shift: at work until Ra ca. After 10 hours it is a forgotten Ra ca.
+  IF t IS NULL AND EXISTS (SELECT 1 FROM public.attendance_records r JOIN public.employees e ON e.id = r.employee_id AND e.user_id = _user
+      WHERE r.store_id = _store AND r.work_date = _date AND r.assignment_id IS NULL AND r.check_out_at IS NULL AND r.check_in_at > now() - interval '10 hours'
+        AND least(now(), private.v1_cl_end(h, _date, _slot)) - greatest(r.check_in_at, private.v1_cl_start(h, _date, _slot)) >= interval '30 minutes')
+    AND cardinality(private.v1_cl_person_slots(_store, _user, _date)) = 0 THEN RETURN now() + interval '1 minute'; END IF;
   RETURN private.v1_vn_ts(_date, t);
 END $$;
+
+-- Somebody of that shift (or only _only) is still at work past its end, inside their own hours, such as a Full sáng person.
+CREATE FUNCTION private.v1_cl_crew_in(_store uuid, _date date, _slot text, _except uuid, _only uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT EXISTS (SELECT 1 FROM public.attendance_records r JOIN public.employees e ON e.id = r.employee_id
+    WHERE r.store_id = _store AND r.work_date = _date AND r.check_in_at IS NOT NULL AND r.check_out_at IS NULL
+      AND r.employee_id IS DISTINCT FROM _except AND (_only IS NULL OR r.employee_id = _only)
+      AND private.v1_role_rank(private.v1_user_role_at(e.user_id, _store)) BETWEEN 10 AND 20 AND private.v1_cl_stays(_store, e.user_id, _date, _slot) > now()) $$;
 
 -- ---------------------------------------------------------------- template rules
 CREATE FUNCTION private.v1_cl_template_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
@@ -408,9 +421,7 @@ BEGIN
     FROM public.checklist_tasks t LEFT JOIN public.checklist_task_results q ON q.run_id = t.run_id AND q.item_id = t.item_id
     LEFT JOIN public.checklist_task_transfers m ON m.task_id = t.id AND m.seq = 1 AND m.reason IS NULL AND t.review_status = 'pending' AND t.origin_date = o.work_date AND t.origin_slot = ANY(mine)
       -- Shared work is not asked from ca sáng while a Full sáng person is still in: they can finish it, and answer for it at their own Ra ca.
-      AND (q.assigned_to = o.employee_id OR (q.assigned_to IS NULL AND NOT EXISTS (SELECT 1 FROM public.attendance_records r JOIN public.employees e ON e.id = r.employee_id
-        WHERE r.store_id = o.store_id AND r.work_date = o.work_date AND r.employee_id <> o.employee_id AND r.check_in_at IS NOT NULL AND r.check_out_at IS NULL
-          AND private.v1_role_rank(private.v1_user_role_at(e.user_id, o.store_id)) BETWEEN 10 AND 20 AND private.v1_cl_stays(o.store_id, e.user_id, o.work_date, t.origin_slot) > now())))
+      AND (q.assigned_to = o.employee_id OR (q.assigned_to IS NULL AND NOT private.v1_cl_crew_in(o.store_id, o.work_date, t.origin_slot, o.employee_id, NULL)))
     WHERE t.store_id = o.store_id AND t.status <> 'cancelled' AND (m.id IS NOT NULL
       OR (private.v1_cl_open(t.status) AND t.stopped_at IS NULL AND t.block_reason IS NULL AND t.holder_date = o.work_date AND t.holder_slot = ANY(mine)
         AND (t.helper_id = o.employee_id OR (t.carry_count = 0 AND (q.assigned_to = o.employee_id OR (q.assigned_to IS NULL AND t.holder_slot = s))))))) c;
@@ -651,6 +662,9 @@ BEGIN
   END IF;
   -- Ticked a little late by the shift it belongs to: done in shift, nothing to explain.
   on_time := at.d = k.origin_date AND at.s = k.origin_slot AND (at.grace OR now() < private.v1_cl_end(h, k.origin_date, k.origin_slot));
+  -- Owner 2026-12-24: ca chiều does it while a Full sáng person of ca sáng is still in = colleagues helping out. The doer is kept, nobody is asked why.
+  on_time := on_time OR private.v1_cl_crew_in(k.store_id, k.origin_date, k.origin_slot, NULL,
+    (SELECT q.assigned_to FROM public.checklist_task_results q WHERE q.run_id = k.run_id AND q.item_id = k.item_id));
   UPDATE public.checklist_tasks SET status = CASE WHEN early THEN 'completed_early' ELSE 'completed' END, done_by = auth.uid(), done_at = now(), done_date = at.d, done_slot = at.s,
     done_note = note, evidence_paths = paths, expires_at = until, first_by = coalesce(first_by, auth.uid()),
     review_status = CASE WHEN on_time AND review_status = 'pending' AND reviewed_at IS NULL THEN 'none' ELSE review_status END
