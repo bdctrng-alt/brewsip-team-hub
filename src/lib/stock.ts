@@ -37,6 +37,8 @@ export type Item = {
   level_qty: number | null;
   supplier: string;
   order_min: number | null;
+  /** How much came last time, for Quản lý and above. */
+  last_in: number | null;
   batch_unit: string | null;
   tap: Tap | null;
   shelf_hours: number | null;
@@ -79,6 +81,7 @@ export type Bill = {
   at: string;
   by: string;
   paths: string[];
+  supplier: string;
   done: boolean;
   done_by: string | null;
   can_undo: boolean;
@@ -273,6 +276,7 @@ export const billInput = z.object({
 });
 export const billDoneInput = z.object({
   bill: z.uuid(),
+  supplier: z.string().trim().max(60),
   lines: z.array(z.object({ item: z.uuid(), qty, order: z.uuid().optional() })).max(200),
 });
 export type BillInput = z.infer<typeof billInput>;
@@ -313,3 +317,12 @@ export function bySupplier<T extends { supplier: string }>(list: T[]) {
 /** The message a manager pastes into Zalo. */
 export const orderText = (store: string, lines: { item: string; qty: number; unit: string }[]) =>
   [`${store} đặt hàng:`, ...lines.map((l) => `- ${l.item}: ${num(l.qty)} ${l.unit}`)].join("\n");
+
+/** Search text: "Siro đào" and "siro dao" are the same. */
+export const plain = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .trim();

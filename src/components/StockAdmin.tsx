@@ -57,10 +57,12 @@ export function StockToday({
   store,
   date,
   onDate,
+  onOrder,
 }: {
   store: string;
   date: string | undefined;
   onDate: (d: string) => void;
+  onOrder: () => void;
 }) {
   const day = useStockDay(store, date);
   const report = useStockReport(store, date);
@@ -79,6 +81,7 @@ export function StockToday({
   if (!day.data || !report.data) return <p role="status">Đang tải…</p>;
   const d = day.data;
   const r = report.data;
+  const isToday = d.date === d.today;
   return (
     <div className="space-y-4">
       <Input
@@ -89,12 +92,15 @@ export function StockToday({
         max={d.today}
         onChange={(e) => e.target.value && onDate(e.target.value)}
       />
-      <BillList d={d} />
+      <BillList d={d} show="waiting" />
+      {isToday && <Running need={r.need.filter((n) => n.why)} onOrder={onOrder} />}
+      <CountResult r={r} today={isToday} onFix={setFixing} onDate={onDate} />
       {(["in", "make", "waste", "out", "last"] as Action[]).map((a) => {
         const list = d.moves.filter((m) => m.action === a);
+        const always = a === "in" || a === "make" || a === "waste";
         return (
-          (list.length > 0 || a === "in" || a === "make") && (
-            <Block key={a} title={ACTIONS[a]}>
+          (list.length > 0 || always) && (
+            <Block key={a} title={`${TITLES[a]}${list.length ? ` (${list.length})` : ""}`}>
               {list.map((m) => (
                 <Row
                   key={m.id}
@@ -105,12 +111,12 @@ export function StockToday({
                   onFix={() => setFixing({ kind: "move", m })}
                 />
               ))}
-              {!list.length && <p className="text-sm text-muted-foreground">Chưa ghi gì.</p>}
+              {!list.length && <p className="text-sm text-muted-foreground">Chưa có gì.</p>}
             </Block>
           )
         );
       })}
-      <CountResult r={r} today={d.date === d.today} onFix={setFixing} />
+      <BillList d={d} show="done" />
       {r.changes.length > 0 && (
         <Block title="Lịch sử sửa">
           <ul className="space-y-2 text-sm">
@@ -128,6 +134,40 @@ export function StockToday({
       )}
       {fixing && <FixForm f={fixing} onClose={() => setFixing(null)} />}
     </div>
+  );
+}
+const TITLES: Record<Action, string> = {
+  ...ACTIONS,
+  in: "Hàng đã nhập",
+  make: "Đã ủ, đã làm",
+  waste: "Đồ hỏng, đổ bỏ",
+};
+
+/** What is running out now, in one look; amounts and suppliers are on "Cần đặt". */
+function Running({ need, onOrder }: { need: Need[]; onOrder: () => void }) {
+  return (
+    <Block title={need.length ? `Sắp hết (${need.length} món)` : "Sắp hết"}>
+      {need.slice(0, 6).map((n) => (
+        <p
+          key={n.item_id}
+          className="flex justify-between gap-3 border-t py-2 text-sm first-of-type:border-0"
+        >
+          <span className="text-base">{n.item}</span>
+          <span
+            className={`text-right ${n.why === "out" ? "font-medium text-red-700" : "text-muted-foreground"}`}
+          >
+            {why(n)}
+          </span>
+        </p>
+      ))}
+      {need.length ? (
+        <Button className="mt-2 min-h-11 w-full" onClick={onOrder}>
+          {need.length > 6 ? `Xem đủ ${need.length} món và đặt hàng` : "Đặt hàng"}
+        </Button>
+      ) : (
+        <p className="text-sm text-muted-foreground">Không có món nào sắp hết.</p>
+      )}
+    </Block>
   );
 }
 const changeText = (c: Change) =>
@@ -184,42 +224,46 @@ const usedText = (l: Line) => {
   const span = (l.days ?? 1) > 1 ? ` trong ${l.days} ngày` : "";
   if (l.odd === "more")
     return `nhiều hơn số có thể có ${num(-l.used)} ${l.unit}, chắc quên ghi hàng về`;
-  return `đã dùng ${num(l.used)} ${l.unit}${span}${
-    l.odd === "much" ? `, mọi khi khoảng ${num(l.usual ?? 0)}` : ""
-  }`;
+  return [span.trim(), l.odd === "much" && `mọi khi khoảng ${num(l.usual ?? 0)}`]
+    .filter(Boolean)
+    .join(", ");
 };
 
+/** Used that day, from the closing count: the odd ones first, then what was used most compared with usual. */
 function CountResult({
   r,
   today,
   onFix,
+  onDate,
 }: {
   r: StockReport;
   today: boolean;
   onFix: (f: Fixing) => void;
+  onDate: (d: string) => void;
 }) {
   const [all, setAll] = useState(false);
   const id = r.count_id;
+  const last = r.last_count;
   if (!id)
     return (
-      <Block title="Kiểm hàng cuối ngày">
+      <Block title="Nguyên liệu đã dùng">
         <p className="text-sm text-muted-foreground">
-          {today ? "Ca tối chưa gửi." : "Ngày này không có kiểm hàng."}
+          {today ? "Có số sau khi ca tối kiểm hàng." : "Ngày này không có kiểm hàng."}
         </p>
+        {today && last && (
+          <Button variant="outline" className="mt-2 min-h-11" onClick={() => onDate(last.date)}>
+            Xem ngày {dm(last.date)}
+          </Button>
+        )}
       </Block>
     );
-  const odd = r.lines.filter((l) => l.odd);
-  const rest = r.lines.filter((l) => !l.odd);
-  const row = (l: Line) => (
-    <Row
-      key={l.item_id}
-      title={l.item}
-      sub={usedText(l)}
-      value={netAmount(l)}
-      red={!!l.odd}
-      onFix={() => onFix({ kind: "line", l, count: id })}
-    />
-  );
+  const lines = [
+    ...r.lines.filter((l) => l.odd),
+    ...r.lines.filter((l) => !l.odd && (l.used ?? 0) > 0),
+    ...r.lines.filter((l) => !l.odd && !((l.used ?? 0) > 0)),
+  ];
+  const odd = r.lines.filter((l) => l.odd).length;
+  const shown = all ? lines : lines.slice(0, Math.max(odd, 6));
   const download = () => {
     const url = URL.createObjectURL(new Blob([countCsv(r)], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -229,37 +273,41 @@ function CountResult({
     URL.revokeObjectURL(url);
   };
   return (
-    <>
-      <Block title="Kiểm hàng cuối ngày">
-        <p className="text-sm text-muted-foreground">
-          {r.counted_by} gửi lúc {hm(r.counted_at!)}, {r.lines.length} món
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button variant="outline" className="min-h-11" onClick={download}>
-            Tải file Excel
-          </Button>
-          {today && (
-            <Button
-              variant="outline"
-              className="min-h-11"
-              onClick={() => onFix({ kind: "reopen", count: id })}
-            >
-              Cho kiểm lại
-            </Button>
-          )}
-        </div>
-      </Block>
-      {odd.length > 0 && <Block title="Số lạ, nên hỏi lại">{odd.map(row)}</Block>}
-      <Block title={`${odd.length ? "Còn lại" : "Tất cả"} ${rest.length} món`}>
-        {all ? (
-          rest.map(row)
-        ) : (
-          <Button variant="outline" className="mt-1 min-h-11" onClick={() => setAll(true)}>
-            Mở xem
+    <Block title="Nguyên liệu đã dùng">
+      <p className="text-sm text-muted-foreground">
+        Theo lần kiểm của {r.counted_by} lúc {hm(r.counted_at!)}.
+        {odd > 0 && <b className="text-red-700"> {odd} món có số lạ, nên hỏi lại.</b>}
+      </p>
+      {shown.map((l) => (
+        <Row
+          key={l.item_id}
+          title={l.item}
+          sub={`${usedText(l) ? `${usedText(l)}, ` : ""}còn ${netAmount(l)}`}
+          value={l.used !== null && l.used >= 0 ? `${num(l.used)} ${l.unit}` : ""}
+          red={!!l.odd}
+          onFix={() => onFix({ kind: "line", l, count: id })}
+        />
+      ))}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {!all && lines.length > shown.length && (
+          <Button variant="outline" className="min-h-11" onClick={() => setAll(true)}>
+            Xem cả {lines.length} món
           </Button>
         )}
-      </Block>
-    </>
+        <Button variant="outline" className="min-h-11" onClick={download}>
+          Tải file Excel
+        </Button>
+        {today && (
+          <Button
+            variant="outline"
+            className="min-h-11"
+            onClick={() => onFix({ kind: "reopen", count: id })}
+          >
+            Cho kiểm lại
+          </Button>
+        )}
+      </div>
+    </Block>
   );
 }
 

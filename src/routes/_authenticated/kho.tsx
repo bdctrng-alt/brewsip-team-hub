@@ -76,6 +76,7 @@ function Stock() {
                 store={store}
                 date={date}
                 onDate={(x) => void navigate({ search: { tab: "hom-nay", date: x } })}
+                onOrder={() => void navigate({ search: { tab: "can-dat" } })}
               />
             )}
             {tab === "can-dat" && <StockOrder key={store} store={store} />}

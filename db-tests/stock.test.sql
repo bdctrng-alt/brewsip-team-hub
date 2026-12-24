@@ -119,6 +119,12 @@ reset role; update stock_bills set at='2026-12-22 15:00+07',work_date='2026-12-2
 select t('still waiting today, for managers', bl(4)->1->>'date'='2026-12-22' and jsonb_array_length(bl(6))=1);
 select t('taken in later, counts from the photo', p(4,$$select brewsip_stock_bill_done(n(403),jsonb_build_array(jsonb_build_object('item',n(1),'qty',2)))$$)='OK');
 select t('before last night''s count', exists(select 1 from jsonb_array_elements(v(4,$q$brewsip_stock_day(u(901),'2026-12-22')$q$)->'moves') x where (x->>'by_bill')::boolean and (x->>'at')::timestamptz='2026-12-22 15:00+07'));
+-- Quick entry (68).
+reset role; insert into storage.objects(bucket_id,name) values('brewsip-checklists',pic(404)); set role authenticated;
+select t('bill 404', bill(6,404)='OK');
+select t('taken in with the supplier', p(4,$$select brewsip_stock_bill_done(n(404),jsonb_build_array(jsonb_build_object('item',n(5),'qty',6)),' Cho Coc ')$$)='OK' and (select x->>'supplier' from jsonb_array_elements(bl(4)) x where x->>'id'=n(404)::text)='Cho Coc');
+select t('the item learned it, manager sees the last amount', x->>'supplier'='Cho Coc' and (x->>'last_in')::numeric=6) from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(5)::text;
+select t('staff do not see the last amount', x->>'last_in' is null) from jsonb_array_elements(v(6,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(5)::text;
 -- Suppliers and order sizes (67). Own items, so the counts above stay as they are.
 reset role;
 insert into stock_items(id,store_id,name,kind,unit,level_qty,supplier,order_min,created_by) values

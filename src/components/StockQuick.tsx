@@ -14,6 +14,7 @@ import {
   amount,
   num,
   parseQty,
+  plain,
   WASTE,
   type Item,
   type LogInput,
@@ -67,6 +68,8 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
   const [open, setOpen] = useState<Open>(null);
   const [typing, setTyping] = useState<Item | null>(null);
   const made = d.items.filter((i) => i.kind === "made" && i.is_active);
+  // What Quản lý took in from a bill is on their own page; here the bill itself is enough.
+  const own = d.moves.filter((m) => !m.by_bill);
   const off = d.must_punch || log.pending;
   const make = (i: Item, qty: number) => log.run({ item: i.id, action: "make", qty });
   return (
@@ -89,8 +92,17 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
         />
       ))}
       <OperationError error={log.error || finish.error} />
+      <section aria-label="Hàng về">
+        <h2 className="mb-2 font-semibold">1. Hàng về</h2>
+        <BigButton
+          title="Nhận hàng, chụp bill"
+          sub="chụp bill là xong"
+          disabled={off}
+          onClick={() => setOpen({ kind: "in" })}
+        />
+      </section>
       <section aria-label="Vừa làm xong">
-        <h2 className="mb-2 font-semibold">Vừa làm xong</h2>
+        <h2 className="mb-2 font-semibold">2. Vừa làm xong</h2>
         <div className="grid grid-cols-2 gap-3">
           {made.map((i) =>
             i.tap === "pick" ? (
@@ -131,39 +143,38 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
           </p>
         )}
       </section>
-      <section aria-label="Việc khác">
-        <h2 className="mb-2 font-semibold">Việc khác</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <BigButton
-            title="Hàng về"
-            sub={"chụp bill là xong"}
-            disabled={off}
-            onClick={() => setOpen({ kind: "in" })}
-          />
-          <BigButton
-            title="Đổ bỏ"
-            sub="hỏng, hết hạn"
-            disabled={off}
-            onClick={() => setOpen({ kind: "waste" })}
-          />
-          <BigButton
-            title="Mở chai cuối"
-            sub="gói cuối, hộp cuối"
-            disabled={off}
-            onClick={() => setOpen({ kind: "last" })}
-          />
-          <BigButton
-            title="Chuyển quán"
-            sub="đưa sang quán kia"
-            disabled={off}
-            onClick={() => setOpen({ kind: "out" })}
-          />
-        </div>
+      <section aria-label="Đồ hỏng">
+        <h2 className="mb-2 font-semibold">3. Đồ hỏng</h2>
+        <BigButton
+          title="Ghi đồ hỏng, đổ bỏ"
+          sub="kem hỏng, hết hạn, làm sai"
+          disabled={off}
+          onClick={() => setOpen({ kind: "waste" })}
+        />
+        <details className="mt-2">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm text-primary">
+            Việc ít gặp: mở chai cuối, chuyển quán
+          </summary>
+          <div className="grid grid-cols-2 gap-3">
+            <BigButton
+              title="Mở chai cuối"
+              sub="gói cuối, hộp cuối"
+              disabled={off}
+              onClick={() => setOpen({ kind: "last" })}
+            />
+            <BigButton
+              title="Chuyển quán"
+              sub="đưa sang quán kia"
+              disabled={off}
+              onClick={() => setOpen({ kind: "out" })}
+            />
+          </div>
+        </details>
       </section>
       <section aria-label="Đã ghi hôm nay">
-        <h2 className="mb-2 font-semibold">Đã ghi hôm nay ({d.moves.length + d.bills.length})</h2>
+        <h2 className="mb-2 font-semibold">Đã ghi hôm nay ({own.length + d.bills.length})</h2>
         <BillsSent bills={d.bills} />
-        {(d.moves.length > 0 || !d.bills.length) && <MoveList moves={d.moves} />}
+        {(own.length > 0 || !d.bills.length) && <MoveList moves={own} />}
       </section>
       {typing && (
         <TypeAmount store={store} item={typing} action="make" onClose={() => setTyping(null)} />
@@ -198,7 +209,7 @@ function BigButton({
   return (
     <button
       type="button"
-      className="min-h-20 rounded-xl border bg-card p-4 text-left hover:bg-muted active:bg-muted disabled:opacity-50"
+      className="min-h-20 w-full rounded-xl border bg-card p-4 text-left hover:bg-muted active:bg-muted disabled:opacity-50"
       disabled={disabled}
       onClick={onClick}
     >
@@ -444,13 +455,6 @@ export function ItemPicker({
     </div>
   );
 }
-const plain = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[đĐ]/g, "d")
-    .toLowerCase()
-    .trim();
 
 function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: () => void }) {
   const [typing, setTyping] = useState(false);
