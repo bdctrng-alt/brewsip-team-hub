@@ -39,7 +39,7 @@ export const NAV_ITEMS = [
     title: "Checklist ca",
     url: "/checklist-ca",
     icon: ClipboardCheck,
-    desc: "Checklist mở ca, giao ca, đóng ca",
+    desc: "Việc của ca sáng, chiều, tối và việc tồn đọng",
   },
   {
     title: "Vi phạm",

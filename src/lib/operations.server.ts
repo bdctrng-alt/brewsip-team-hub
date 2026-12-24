@@ -30,10 +30,8 @@ function failure(
     throw new Error(
       error.code === "23505"
         ? "Bản ghi đã tồn tại; vui lòng tải lại."
-        : // Approval rules raised by the database carry a Vietnamese message for the user.
-          (error.code === "P0001" && /duyệt/i.test(error.message ?? "")) ||
-            // On-shift rule (SQL 18): tell the person to check in at the counter first.
-            (error.code === "42501" && /Vào ca/.test(error.message ?? ""))
+        : // Rules raised by the database carry a Vietnamese message for the user.
+          (error.code === "P0001" || error.code === "42501") && /[À-ỹ]/.test(error.message ?? "")
           ? error.message!
           : message,
     );
@@ -401,14 +399,26 @@ export async function finishRun(id: string) {
 }
 export async function uploadFile(data: FormData) {
   const { supabase, access } = await caller();
-  const kind = data.get("kind") as "materials" | "runs";
+  const kind = data.get("kind") as "materials" | "runs" | "initiative";
   const id = String(data.get("id"));
   const file = data.get("file");
   if (!(file instanceof File) || file.size === 0 || file.size > 50 * 1024 * 1024)
     throw new Error("Chọn tệp có dung lượng tối đa 50 MB.");
   const ext = fileExtension(file.type);
-  if (!ext || (kind === "runs" && !file.type.startsWith("image/")))
+  if (!ext || (kind !== "materials" && !file.type.startsWith("image/")))
     throw new Error("Chỉ nhận PDF, JPG, PNG, WebP, MP4 hoặc WebM; bằng chứng chỉ nhận ảnh.");
+  if (kind === "initiative") {
+    // No record yet: the photo waits under the id the points will be saved with (SQL 61). Quản lý and above only.
+    const store = String(data.get("store"));
+    if (!can(access, "employees.read", store))
+      throw new Error("Không có quyền tải ảnh ở cửa hàng này.");
+    const path = `${store}/initiative/${id}/${crypto.randomUUID()}.${ext}`;
+    const saved = await supabase.storage
+      .from("brewsip-checklists")
+      .upload(path, file, { contentType: file.type, upsert: false });
+    failure(saved.error, "Không tải được ảnh. Thử lại.");
+    return { path };
+  }
   const r = await supabase
     .from(kind === "materials" ? "training_materials" : "checklist_shift_runs")
     .select("store_id,status")
@@ -416,10 +426,8 @@ export async function uploadFile(data: FormData) {
     .single();
   failure(r.error);
   if (!r.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
-  if (
-    !can(access, kind === "materials" ? "content.manage" : "checklist.perform", r.data.store_id) ||
-    (kind === "runs" && r.data.status !== "open")
-  )
+  // A closed list may still hold tasks taken over by the next shift; the Storage rule decides (SQL 61).
+  if (!can(access, kind === "materials" ? "content.manage" : "checklist.perform", r.data.store_id))
     throw new Error("Không có quyền tải tệp cho bản ghi này.");
   const path = `${r.data.store_id}/${kind}/${id}/${crypto.randomUUID()}.${ext}`;
   const upload = await supabase.storage

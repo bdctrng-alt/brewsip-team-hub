@@ -5,7 +5,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { CalendarDays, ChevronRight, ClipboardCheck, QrCode, Wallet } from "lucide-react";
 import { getMyAttendance } from "@/lib/attendance.functions";
 import { vnTime } from "@/lib/attendance";
-import { getOperationalProgress, listChecklists } from "@/lib/operations.functions";
+import { isOpen, SLOTS, staffLists } from "@/lib/checklist";
+import { getOperationalProgress } from "@/lib/operations.functions";
 import { getMyPayMonth } from "@/lib/payroll.functions";
 import { localDate } from "@/lib/performance";
 import { formatVnd } from "@/lib/raise";
@@ -15,7 +16,7 @@ import { nextPunch, todayLines, type TodayLine } from "@/lib/staff-home";
 import { PageHeader } from "@/components/AppShell";
 import { ApprovalInbox } from "@/components/ApprovalInbox";
 import { useAuth } from "@/components/AuthProvider";
-import { ShiftDetails } from "@/components/ChecklistForms";
+import { useChecklistDay } from "@/components/ChecklistDay";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { LoadError } from "@/components/LoadError";
 import { MyKpiCard } from "@/components/MyKpiCard";
@@ -146,7 +147,7 @@ export function StaffHome() {
           </div>
         </section>
       )}
-      <TodayChecklists today={today} />
+      <TodayChecklists />
       <PaySoFar month={today.slice(0, 7)} />
       <MyKpiCard compact />
       <TrainingLeft />
@@ -154,63 +155,55 @@ export function StaffHome() {
   );
 }
 
-function TodayChecklists({ today }: { today: string }) {
+function TodayChecklists() {
   const { access } = useAuth();
-  const fetch = useServerFn(listChecklists);
-  const [open, setOpen] = useState<string | null>(null);
-  const data = { date: today, page: 1 };
-  const q = useQuery({
-    queryKey: ["v1-checklists", access?.userId, data],
-    queryFn: () => fetch({ data }),
-    enabled: !!access,
-    retry: false,
-  });
-  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
-  const runs = q.data?.runs ?? [];
-  const manyStores = new Set(runs.map((r) => r.store_id)).size > 1;
+  const { store } = useStore();
+  // "Tất cả cửa hàng" is no single counter: show each store the person works at.
+  const stores =
+    store === "all" ? (access?.stores ?? []) : (access?.stores ?? []).filter((s) => s.id === store);
   return (
     <section className={CARD} aria-label="Checklist hôm nay">
       <h2 className="mb-2 flex items-center gap-2 font-semibold">
         <ClipboardCheck className="size-5" /> Checklist hôm nay
       </h2>
-      {q.isPending ? (
-        <p className="text-sm text-muted-foreground">Đang tải…</p>
-      ) : runs.length === 0 ? (
-        <p className="text-sm">Chưa có checklist nào được mở hôm nay.</p>
-      ) : (
-        <ul className="divide-y overflow-hidden rounded-lg border">
-          {runs.map((r) => (
-            <li key={r.id}>
-              <button
-                type="button"
-                onClick={() => setOpen(r.id)}
-                className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent focus-visible:outline-2"
-              >
-                <span className="flex-1 font-medium">
-                  {r.template_snapshot.name}
-                  {r.shift && r.shift !== r.template_snapshot.name ? ` · ${r.shift}` : ""}
-                  {manyStores && (
-                    <span className="block text-xs font-normal text-muted-foreground">
-                      {access?.stores.find((s) => s.id === r.store_id)?.store_name}
-                    </span>
-                  )}
-                </span>
-                <span
-                  className={`text-sm ${r.status === "completed" ? "text-green-700" : "text-amber-700"}`}
-                >
-                  {r.status === "completed" ? "Đã xong" : "Đang làm"}
-                </span>
-                <ChevronRight className="size-4 text-muted-foreground" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {stores.map((s) => (
+        <StoreChecklist key={s.id} store={s.id} name={stores.length > 1 ? s.store_name : ""} />
+      ))}
       <Link to="/checklist-ca" className={`${MORE} mt-1`}>
-        Mở trang Checklist ca
+        Mở checklist
       </Link>
-      {open && <ShiftDetails id={open} onClose={() => setOpen(null)} />}
     </section>
+  );
+}
+
+function StoreChecklist({ store, name }: { store: string; name: string }) {
+  const q = useChecklistDay(store);
+  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
+  if (q.isPending) return <p className="text-sm text-muted-foreground">Đang tải…</p>;
+  const l = staffLists(q.data);
+  const left = l.own.filter(isOpen).length;
+  return (
+    <div className="mb-2 space-y-1 text-sm">
+      {name && <h3 className="font-medium text-muted-foreground">{name}</h3>}
+      {l.own.length > 0 ? (
+        <p>
+          {l.slots.map((x) => SLOTS[x]).join(" + ")}:{" "}
+          {left ? (
+            <b className="text-amber-700">
+              còn {left} trong {l.own.length} việc
+            </b>
+          ) : (
+            <b className="text-green-700">đã xong hết</b>
+          )}
+        </p>
+      ) : (
+        <p>Ca này không có việc nào trong checklist.</p>
+      )}
+      {l.backlog.length > 0 && (
+        <p className="text-amber-700">Ca trước để lại {l.backlog.length} việc chưa xong</p>
+      )}
+      {l.ahead.length > 0 && <p>Có {l.ahead.length} việc của ca sau làm trước được</p>}
+    </div>
   );
 }
 

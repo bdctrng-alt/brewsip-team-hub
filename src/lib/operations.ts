@@ -57,7 +57,7 @@ export const pathSchema = z
   .string()
   .max(500)
   .regex(
-    /^[a-f0-9-]{36}\/(materials|runs)\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.(pdf|jpg|png|webp|mp4|webm)$/,
+    /^[a-f0-9-]{36}\/(materials|runs|initiative)\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.(pdf|jpg|png|webp|mp4|webm)$/,
   );
 export const materialInput = z.object({
   id: z.uuid().optional(),
@@ -116,6 +116,17 @@ export const itemSchema = z.object({
   weekdays: z.array(z.number().int().min(1).max(7)).max(7).optional(),
   /** KPI weight set by the Owner: 1 đơn giản, 2 thông thường (default), 3 quan trọng. */
   weight: z.number().int().min(1).max(3).optional(),
+  // SQL 61: checklist theo ca.
+  guide: z.string().trim().max(2000).optional(),
+  category: z.string().trim().max(60).optional(),
+  priority: z.enum(["low", "normal", "high"]).optional(),
+  /** false = must be done in its own shift (chốt két, đóng cửa); missing = may be handed over. */
+  transferable: z.boolean().optional(),
+  assignee: z.uuid().optional(),
+  /** Uses ingredients: whoever does it confirms standard and SOP, and the expiry is recorded. */
+  food: z.boolean().optional(),
+  standard: z.string().trim().max(1000).optional(),
+  shelf_hours: z.number().min(0.5).max(2000).optional(),
 });
 export type ChecklistItem = z.infer<typeof itemSchema>;
 export const templateInput = z.object({
@@ -124,6 +135,7 @@ export const templateInput = z.object({
   store_id: z.uuid(),
   name: z.string().trim().min(1).max(200),
   kind: z.enum(["shift", "opening", "handover", "closing"]),
+  slot: z.enum(["morning", "afternoon", "evening"]).nullish(),
   is_active: z.boolean(),
   items: z
     .array(itemSchema)

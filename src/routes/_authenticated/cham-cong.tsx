@@ -11,8 +11,10 @@ import {
   hoursText,
   outIsEarly,
   outNeedsNote,
+  reasonMissing,
   saveTicket,
   type AttendanceRecord,
+  type LeavingReasons,
 } from "@/lib/attendance";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,6 +23,7 @@ import { localDate } from "@/lib/performance";
 import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
+import { LeavingTasks } from "@/components/LeavingTasks";
 import { OtNoteBox } from "@/components/OtNoteBox";
 
 export const Route = createFileRoute("/_authenticated/cham-cong")({
@@ -112,7 +115,7 @@ function CheckIn() {
   const today = localDate();
   const [done, setDone] = useState<{
     action: "in" | "out";
-    r: AttendanceRecord & { checklists_opened?: number };
+    r: AttendanceRecord & { checklists_opened?: number; handed_over?: number };
   } | null>(null);
   const status = useQuery({
     queryKey: ["v1-attendance-scan", access?.userId, c],
@@ -130,19 +133,31 @@ function CheckIn() {
     enabled: !!access,
     retry: false,
   });
+  const leaving = status.data?.leaving ?? { slot: null, tasks: [] };
   const [error, setError] = useState("");
   const [outNote, setOutNote] = useState("");
+  const [why, setWhy] = useState<LeavingReasons>({});
   const m = useMutation({
     mutationFn: async (action: "in" | "out") => {
       try {
         const note = action === "out" && outNote.trim() ? outNote.trim() : undefined;
-        const r = await punchFn({ data: { code: codeToSend(c), action, note } });
+        const reasons =
+          action === "out"
+            ? leaving.tasks.map((t) => ({
+                task: t.id,
+                reason: why[t.id]!.reason!,
+                note: why[t.id]!.note,
+              }))
+            : undefined;
+        const r = await punchFn({ data: { code: codeToSend(c), action, note, reasons } });
         setDone({ action, r });
         setError("");
         // The code is single-use from here on: drop it from the address bar.
         void navigate({ search: { c: "" }, replace: true });
       } catch (e) {
         setError(e instanceof Error ? e.message : "Không chấm công được.");
+        // Work left can change while this page is open (a colleague leaves, a shift ends).
+        if (action === "out") void status.refetch();
       }
     },
   });
@@ -172,6 +187,9 @@ function CheckIn() {
               Về sớm {done.r.early_minutes} phút. Lý do bạn đã ghi: {done.r.early_note ?? "—"} · chờ
               quản lý xem.
             </p>
+          )}
+          {done.action === "out" && !!done.r.handed_over && (
+            <p className="mt-2">Đã chuyển {done.r.handed_over} việc chưa xong sang ca sau.</p>
           )}
           {done.action === "out" && <OtNoteBox r={done.r} />}
           {done.action === "in" && (
@@ -230,6 +248,7 @@ function CheckIn() {
                     Bạn đang trong ca <b>{s.open.shift_name ?? "ngoài lịch"}</b>, vào lúc{" "}
                     {hm(s.open.check_in)}.
                   </p>
+                  <LeavingTasks leaving={leaving} value={why} onChange={setWhy} />
                   {outNeedsNote(s) && (
                     <div className="mb-3 space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
                       {outIsEarly(s) ? (
@@ -267,7 +286,11 @@ function CheckIn() {
                   <Button
                     size="lg"
                     className="w-full"
-                    disabled={m.isPending || (outNeedsNote(s) && !outNote.trim())}
+                    disabled={
+                      m.isPending ||
+                      (outNeedsNote(s) && !outNote.trim()) ||
+                      leaving.tasks.some((t) => reasonMissing(why[t.id]))
+                    }
                     onClick={() => m.mutate("out")}
                   >
                     Ra ca

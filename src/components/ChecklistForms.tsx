@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   saveTemplate,
-  startShift,
   getShift,
   saveResponse,
   completeShift,
@@ -26,6 +25,9 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dial
 import { ShiftKpiPanel } from "./ShiftKpiPanel";
 import { weightLabel } from "@/lib/bonus-sheet";
 import { Input } from "./ui/input";
+import { Textarea } from "./ui/textarea";
+import { useChecklistDay } from "./ChecklistDay";
+import { PRIORITY, SLOTS, slotOf, type Slot } from "@/lib/checklist";
 import { Button } from "./ui/button";
 import { FileUpload, OperationError, PrivateFile, useOperationalWrite } from "./OperationalUI";
 import { useAuth } from "./AuthProvider";
@@ -46,6 +48,15 @@ export function TemplateForm({
       : { store_id: storeId, name: "", kind: "shift", is_active: true, items: [] },
   );
   const [validation, setValidation] = useState("");
+  const day = useChecklistDay(form.store_id);
+  const staff = day.data?.staff ?? [];
+  const groups = [
+    ...new Set(
+      ["Vệ sinh", "Nguyên liệu", "Quầy bar", "Thu ngân", "Kiểm tra thiết bị"].concat(
+        form.items.flatMap((i) => i.category ?? []),
+      ),
+    ),
+  ];
   const save = useServerFn(saveTemplate);
   const mutation = useOperationalWrite((data: TemplateInput) => save({ data }), onClose);
   function update(id: string, patch: Partial<ChecklistItem>) {
@@ -71,7 +82,8 @@ export function TemplateForm({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogTitle>{template ? "Sửa mẫu checklist" : "Thêm mẫu checklist"}</DialogTitle>
         <DialogDescription>
-          Sửa mẫu chỉ áp dụng cho các ca sau. Các ca đã làm vẫn giữ nguyên.
+          Nếu hôm nay chưa ai động vào checklist này thì áp dụng ngay hôm nay, còn không thì từ ngày
+          mai. Các ngày đã làm vẫn giữ nguyên.
         </DialogDescription>
         <form
           className="space-y-4"
@@ -79,10 +91,10 @@ export function TemplateForm({
             e.preventDefault();
             const parsed = templateInput.safeParse(form);
             if (!parsed.success) {
-              setValidation("Nhập tên mẫu và ít nhất một việc.");
+              setValidation("Nhập tên mẫu và ít nhất một việc, việc nào cũng cần có tên.");
               return;
             }
-            mutation.mutate(parsed.data);
+            mutation.mutate({ ...parsed.data, slot: slotOf(parsed.data) });
           }}
         >
           <label className="block space-y-1">
@@ -94,18 +106,21 @@ export function TemplateForm({
             />
           </label>
           <label className="block space-y-1">
-            <span>Loại checklist</span>
+            <span>Checklist của ca nào</span>
             <select
               className={selectClass}
-              value={form.kind}
-              onChange={(e) => setForm({ ...form, kind: e.target.value as TemplateInput["kind"] })}
+              value={slotOf(form)}
+              onChange={(e) => setForm({ ...form, slot: e.target.value as Slot })}
             >
-              {Object.entries(kinds).map(([k, v]) => (
+              {Object.entries(SLOTS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
                 </option>
               ))}
             </select>
+            <span className="block text-xs text-muted-foreground">
+              Đang dùng thì checklist tự mở mỗi ngày cho ca này.
+            </span>
           </label>
           <label className="flex gap-2">
             <input
@@ -124,15 +139,133 @@ export function TemplateForm({
                 required
                 onChange={(e) => update(item.id, { label: e.target.value })}
               />
-              <label className="block space-y-1 text-sm">
-                <span>Làm lúc mấy giờ (không bắt buộc, ví dụ 15h30)</span>
-                <Input
-                  aria-label={`Giờ làm việc ${index + 1}`}
-                  maxLength={20}
-                  value={item.time ?? ""}
-                  onChange={(e) => update(item.id, { time: e.target.value || undefined })}
+              <Textarea
+                aria-label={`Hướng dẫn việc ${index + 1}`}
+                placeholder="Hướng dẫn cách làm (không bắt buộc)"
+                maxLength={2000}
+                value={item.guide ?? ""}
+                onChange={(e) => update(item.id, { guide: e.target.value || undefined })}
+              />
+              <div className="grid gap-3 text-sm sm:grid-cols-2">
+                <label className="space-y-1">
+                  <span>Nhóm việc</span>
+                  <Input
+                    aria-label={`Nhóm việc ${index + 1}`}
+                    list="checklist-groups"
+                    maxLength={60}
+                    placeholder="Ví dụ: Vệ sinh"
+                    value={item.category ?? ""}
+                    onChange={(e) => update(item.id, { category: e.target.value || undefined })}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span>Phải xong trước mấy giờ</span>
+                  <Input
+                    aria-label={`Hạn xong việc ${index + 1}`}
+                    maxLength={20}
+                    placeholder="Bỏ trống = cuối ca, ví dụ 15h30"
+                    value={item.time ?? ""}
+                    onChange={(e) => update(item.id, { time: e.target.value || undefined })}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span>Mức ưu tiên</span>
+                  <select
+                    aria-label={`Mức ưu tiên việc ${index + 1}`}
+                    className={selectClass}
+                    value={item.priority ?? "normal"}
+                    onChange={(e) =>
+                      update(item.id, { priority: e.target.value as keyof typeof PRIORITY })
+                    }
+                  >
+                    {Object.entries(PRIORITY).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span>Người phụ trách</span>
+                  <select
+                    aria-label={`Người phụ trách việc ${index + 1}`}
+                    className={selectClass}
+                    value={item.assignee ?? ""}
+                    onChange={(e) => update(item.id, { assignee: e.target.value || undefined })}
+                  >
+                    <option value="">Cả ca</option>
+                    {item.assignee && !staff.some((s) => s.id === item.assignee) && (
+                      <option value={item.assignee}>
+                        {day.isPending ? "Đang tải…" : "Người đã nghỉ, hãy chọn lại"}
+                      </option>
+                    )}
+                    {staff.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-5 shrink-0"
+                  checked={item.transferable ?? true}
+                  onChange={(e) => update(item.id, { transferable: e.target.checked })}
                 />
+                <span>
+                  Cho chuyển sang ca sau nếu chưa xong
+                  <span className="block text-xs text-muted-foreground">
+                    Bỏ tick với việc phải xong trong ca như chốt két, đóng cửa.
+                  </span>
+                </span>
               </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-5 shrink-0"
+                  checked={item.food ?? false}
+                  onChange={(e) => update(item.id, { food: e.target.checked || undefined })}
+                />
+                <span>
+                  Việc liên quan nguyên liệu
+                  <span className="block text-xs text-muted-foreground">
+                    Người làm phải xác nhận đúng định mức, SOP và hạn dùng.
+                  </span>
+                </span>
+              </label>
+              {item.food && (
+                <div className="grid gap-3 text-sm sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span>Định mức, SOP</span>
+                    <Input
+                      aria-label={`Định mức việc ${index + 1}`}
+                      maxLength={1000}
+                      placeholder="Ví dụ: 500 g trà, 5 lít nước"
+                      value={item.standard ?? ""}
+                      onChange={(e) => update(item.id, { standard: e.target.value || undefined })}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span>Dùng được trong mấy giờ</span>
+                    <Input
+                      aria-label={`Số giờ dùng được việc ${index + 1}`}
+                      type="number"
+                      min={0.5}
+                      max={2000}
+                      step={0.5}
+                      placeholder="Ví dụ: 24"
+                      value={item.shelf_hours ?? ""}
+                      onChange={(e) =>
+                        update(item.id, {
+                          shelf_hours: e.target.value ? Number(e.target.value) : undefined,
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              )}
               <div className="space-y-1 text-sm">
                 <span>Chỉ làm vào thứ (bỏ trống = ngày nào cũng làm)</span>
                 <div className="flex flex-wrap gap-3">
@@ -217,6 +350,11 @@ export function TemplateForm({
               </div>
             </fieldset>
           ))}
+          <datalist id="checklist-groups">
+            {groups.map((g) => (
+              <option key={g} value={g} />
+            ))}
+          </datalist>
           <Button
             type="button"
             variant="outline"
@@ -238,63 +376,6 @@ export function TemplateForm({
               {mutation.isPending ? "Đang lưu…" : "Lưu mẫu checklist"}
             </Button>
           </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-export function StartShiftForm({
-  template,
-  date,
-  onClose,
-  onStarted,
-}: {
-  template: Template;
-  date: string;
-  onClose: () => void;
-  onStarted: (id: string) => void;
-}) {
-  const [shift, setShift] = useState(template.kind === "shift" ? template.name : "Ca 1");
-  const [runDate, setDate] = useState(date);
-  const start = useServerFn(startShift);
-  const mutation = useOperationalWrite(
-    (data: { template_id: string; run_date: string; shift: string }) => start({ data }),
-    (r) => onStarted(r.id),
-  );
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => {
-        if (!o && !mutation.isPending) onClose();
-      }}
-    >
-      <DialogContent>
-        <DialogTitle>Vào ca</DialogTitle>
-        <DialogDescription>
-          {template.name} · {kinds[template.kind]}. Mọi người cùng ca dùng chung một checklist.
-        </DialogDescription>
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            mutation.mutate({ template_id: template.id, run_date: runDate, shift });
-          }}
-        >
-          <label className="block space-y-1">
-            <span>Ngày</span>
-            <Input type="date" required value={runDate} onChange={(e) => setDate(e.target.value)} />
-          </label>
-          <label className="block space-y-1">
-            <span>Tên ca</span>
-            <Input
-              required
-              maxLength={80}
-              value={shift}
-              onChange={(e) => setShift(e.target.value)}
-            />
-          </label>
-          <OperationError error={mutation.error} />
-          <Button disabled={mutation.isPending}>Mở checklist ca</Button>
         </form>
       </DialogContent>
     </Dialog>

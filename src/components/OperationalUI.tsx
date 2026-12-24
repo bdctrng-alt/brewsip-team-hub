@@ -31,9 +31,14 @@ export function useOperationalWrite<T, R>(
       }
       setError("");
       await Promise.all(
-        ["v1-training", "v1-checklists", "v1-shift", "v1-dashboard", "v1-progress"].map((key) =>
-          client.invalidateQueries({ queryKey: [key] }),
-        ),
+        [
+          "v1-training",
+          "v1-checklists",
+          "v1-shift",
+          "v1-dashboard",
+          "v1-progress",
+          "v1-checklist-day",
+        ].map((key) => client.invalidateQueries({ queryKey: [key] })),
       );
       onSaved?.(result.result);
     },
@@ -43,10 +48,13 @@ export function useOperationalWrite<T, R>(
 export function FileUpload({
   kind,
   id,
+  store,
   onUploaded,
 }: {
-  kind: "materials" | "runs";
+  kind: "materials" | "runs" | "initiative";
   id: string;
+  /** Only for "initiative", which has no record yet. */
+  store?: string;
   onUploaded: (path: string) => void;
 }) {
   const upload = useServerFn(uploadOperationalFile);
@@ -73,13 +81,14 @@ export function FileUpload({
             data.set("file", file);
             data.set("kind", kind);
             data.set("id", id);
+            if (store) data.set("store", store);
             mutation.mutate(data);
           }
           e.target.value = "";
         }}
       />
       <p className="text-xs text-muted-foreground">
-        {kind === "runs"
+        {kind !== "materials"
           ? "Ảnh tự lưu sau khi tải xong."
           : "Tệp tối đa 50 MB. Tải xong nhớ bấm Lưu."}
       </p>
