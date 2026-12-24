@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
 import { LoadError } from "./LoadError";
+import { OperationError } from "./OperationalUI";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { getChecklistReport } from "@/lib/checklist.functions";
+import { getChecklistReport, saveCrew } from "@/lib/checklist.functions";
 import {
   dm,
   GRADED,
@@ -15,6 +16,7 @@ import {
   reasonText,
   SLOTS,
   type Counts,
+  type Report,
   type ReportInput,
   type Slot,
 } from "@/lib/checklist";
@@ -175,11 +177,14 @@ export function ChecklistReport({ store }: { store: string }) {
             title="Theo ca"
             rows={r.slots.map((s) => ({ ...s, label: SLOTS[s.key as Slot] }))}
           />
+          <NoCrew r={r} />
           <section className="mb-5" aria-label="Theo nhân viên">
             <h2 className="mb-1 font-semibold">Theo nhân viên</h2>
             <p className="mb-2 text-xs text-muted-foreground">
               Việc giao riêng thì tính cho người đó. Việc giao cả ca thì tính cho từng người trong
               ca, nên cộng các dòng có thể lớn hơn Tổng số việc.
+              {r.nobody > 0 &&
+                ` Bảng này không gồm ${r.nobody} việc chưa rõ ai phụ trách (ca chưa có người, hoặc chưa ghi ai làm).`}
             </p>
             <Table
               head={[
@@ -202,9 +207,6 @@ export function ChecklistReport({ store }: { store: string }) {
                   p.rescued,
                   p.points,
                 ]),
-                ...(r.nobody
-                  ? [["Chưa rõ ai làm ca đó", ...COLS.map(([, v]) => v(r.nobody!)), "", "", "", ""]]
-                  : []),
               ]}
             />
           </section>
@@ -238,6 +240,122 @@ export function ChecklistReport({ store }: { store: string }) {
         </div>
       )}
     </>
+  );
+}
+
+/** Work of shifts nobody is known for is a gap in the data, not somebody's result: it is fixed here, not shown as a person. */
+function NoCrew({ r }: { r: Report }) {
+  const [all, setAll] = useState(false);
+  if (!r.no_crew.length) return null;
+  const tasks = r.no_crew.reduce((n, x) => n + x.tasks, 0);
+  const shown = all ? r.no_crew : r.no_crew.slice(0, 5);
+  return (
+    <section
+      className="mb-5 rounded-xl border border-amber-400 bg-amber-50 p-3"
+      aria-label="Ca chưa ghi người làm"
+    >
+      <h2 className="font-semibold">
+        Ca chưa ghi người làm ({r.no_crew.length} ca, {tasks} việc)
+      </h2>
+      <p className="mb-3 text-sm">
+        Các ca này không có chấm công, không có lịch làm và việc không giao riêng ai. Chọn người đã
+        làm ca để việc được tính đúng người.
+      </p>
+      <div className="space-y-2">
+        {shown.map((x) => (
+          <CrewForm
+            key={`${x.store}${x.date}${x.slot}`}
+            x={x}
+            staff={r.crew.filter((c) => c.store === x.store)}
+            showStore={r.stores.length > 1}
+          />
+        ))}
+      </div>
+      {r.no_crew.length > 5 && (
+        <Button variant="outline" className="mt-2 min-h-11 w-full" onClick={() => setAll(!all)}>
+          {all ? "Thu gọn" : `Xem thêm ${r.no_crew.length - 5} ca`}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function CrewForm({
+  x,
+  staff,
+  showStore,
+}: {
+  x: Report["no_crew"][number];
+  staff: Report["crew"];
+  showStore: boolean;
+}) {
+  const client = useQueryClient();
+  const save = useServerFn(saveCrew);
+  const [open, setOpen] = useState(false);
+  const [who, setWho] = useState<string[]>([]);
+  const m = useMutation({
+    meta: { quiet: true },
+    mutationFn: () => save({ data: { store: x.store, date: x.date, slot: x.slot, staff: who } }),
+    onSuccess: () =>
+      Promise.all(
+        ["v1-checklist-report", "v1-run-kpi", "v1-bonus"].map((k) =>
+          client.invalidateQueries({ queryKey: [k] }),
+        ),
+      ),
+  });
+  const title = `${SLOTS[x.slot]} ${dm(x.date)}`;
+  return (
+    <div className="rounded-lg border bg-card p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p>
+          <b>{title}</b>
+          {showStore ? ` · ${x.store_name}` : ""} · {x.tasks} việc
+        </p>
+        {x.can_fill && !open && (
+          <Button
+            variant="outline"
+            className="min-h-11"
+            aria-label={`Chọn người làm ${title}`}
+            onClick={() => setOpen(true)}
+          >
+            Chọn người làm
+          </Button>
+        )}
+      </div>
+      {open && (
+        <div className="mt-2 space-y-2">
+          <fieldset className="grid gap-1 sm:grid-cols-2">
+            <legend className="mb-1">Ai đã làm ca này?</legend>
+            {staff.map((s) => (
+              <label key={s.id} className="flex min-h-11 items-center gap-3 rounded-md border px-3">
+                <input
+                  type="checkbox"
+                  className="size-5 accent-primary"
+                  checked={who.includes(s.id)}
+                  onChange={(e) =>
+                    setWho(e.target.checked ? [...who, s.id] : who.filter((i) => i !== s.id))
+                  }
+                />
+                {s.name}
+              </label>
+            ))}
+          </fieldset>
+          <OperationError error={m.error?.message ?? ""} />
+          <div className="flex gap-2">
+            <Button
+              className="min-h-11 flex-1"
+              disabled={!who.length || m.isPending}
+              onClick={() => m.mutate()}
+            >
+              {m.isPending ? "Đang lưu…" : "Lưu"}
+            </Button>
+            <Button variant="outline" className="min-h-11" onClick={() => setOpen(false)}>
+              Đóng
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

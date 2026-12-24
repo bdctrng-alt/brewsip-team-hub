@@ -4,6 +4,7 @@ import { attachSession } from "./v1.functions";
 import {
   actInput,
   backlogInput,
+  crewInput,
   dayInput,
   initiativeInput,
   initiativeListInput,
@@ -32,6 +33,10 @@ export const getChecklistReport = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(reportInput)
   .handler(async ({ data }) => (await load()).readReport(data));
+export const saveCrew = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(crewInput)
+  .handler(async ({ data }) => (await load()).saveCrew(data));
 export const getInitiative = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(initiativeListInput)

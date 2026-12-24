@@ -65,7 +65,7 @@ CREATE OR REPLACE FUNCTION public.brewsip_checklist_contract() RETURNS integer L
 DO $do$ DECLARE r record; BEGIN
   FOR r IN SELECT p.oid::regprocedure AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE (n.nspname = 'private' AND p.proname LIKE 'v1\_cl\_%')
-       OR (n.nspname = 'public' AND p.proname IN ('brewsip_checklist_day','brewsip_checklist_task_history','brewsip_checklist_act','brewsip_checklist_backlog','brewsip_checklist_report',
+       OR (n.nspname = 'public' AND p.proname IN ('brewsip_checklist_day','brewsip_checklist_task_history','brewsip_checklist_act','brewsip_checklist_backlog','brewsip_checklist_report','brewsip_checklist_crew_save',
          'brewsip_initiative_award','brewsip_initiative_list','brewsip_initiative_revoke')) LOOP
     EXECUTE format('DROP FUNCTION %s', r.f);
   END LOOP;

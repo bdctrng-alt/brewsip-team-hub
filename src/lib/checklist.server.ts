@@ -5,6 +5,7 @@ import type {
   ActInput,
   Backlog,
   ChecklistDay,
+  CrewInput,
   InitiativeData,
   InitiativeInput,
   Report,
@@ -57,6 +58,14 @@ export const readReport = (d: ReportInput) =>
     },
     "Không tải được báo cáo.",
   );
+export async function saveCrew(d: CrewInput) {
+  await call(
+    "brewsip_checklist_crew_save",
+    { _store: d.store, _date: d.date, _slot: d.slot, _staff: d.staff },
+    "Không lưu được.",
+  );
+  return { ok: true };
+}
 export const readInitiative = (d: { store: string; month: string }) =>
   call<InitiativeData>(
     "brewsip_initiative_list",

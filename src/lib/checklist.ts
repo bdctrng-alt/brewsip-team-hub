@@ -312,6 +312,13 @@ export const reportInput = z.object({
   category: z.string().max(60).optional(),
   reason: z.string().max(20).optional(),
 });
+export const crewInput = z.object({
+  store: z.uuid(),
+  date: z.iso.date(),
+  slot: slotSchema,
+  staff: z.array(z.uuid()).min(1, "Chọn ít nhất một người.").max(30),
+});
+export type CrewInput = z.infer<typeof crewInput>;
 export type ReportInput = z.infer<typeof reportInput>;
 /** assigned = on_time + early + forgot + objective + subjective + waiting + open. The others count some of the same tasks. */
 export type Counts = {
@@ -337,8 +344,18 @@ export type Report = {
   categories: (Counts & { key: string })[];
   tasks: (Counts & { key: string; name: string })[];
   reasons: (Counts & { key: string })[];
-  /** Tasks of shifts where nobody is known to have worked. */
-  nobody: Counts | null;
+  /** Tasks nobody can be named for: kept out of "people". */
+  nobody: number;
+  /** The same tasks, once their shift is over, by shift: a manager says who worked it. */
+  no_crew: {
+    store: string;
+    store_name: string;
+    date: string;
+    slot: Slot;
+    tasks: number;
+    can_fill: boolean;
+  }[];
+  crew: { store: string; id: string; name: string }[];
   people: (Counts & {
     id: string;
     name: string;

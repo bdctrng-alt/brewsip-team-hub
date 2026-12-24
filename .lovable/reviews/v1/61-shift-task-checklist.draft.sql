@@ -732,13 +732,26 @@ BEGIN
       AND a.check_in_at < private.v1_cl_end(hrs.h, a.work_date, z.slot) - interval '30 minutes'
       AND coalesce(a.check_out_at, private.v1_vn_ts(a.work_date, coalesce(a.sched_end, hrs.h[4]))) > private.v1_cl_start(hrs.h, a.work_date, z.slot) + interval '30 minutes'
     GROUP BY 1, 2, 3),
+  -- Nobody punched in: people on the published schedule for that shift.
+  rostered AS MATERIALIZED (
+    SELECT a.store_id, a.work_date, z.slot, array_agg(DISTINCT a.employee_id) AS people
+    FROM public.schedule_assignments a JOIN public.schedule_weeks w ON w.id = a.week_id AND w.status = 'published' JOIN hrs ON hrs.store_id = a.store_id JOIN public.employees e ON e.id = a.employee_id
+    CROSS JOIN (VALUES ('morning',1),('afternoon',2),('evening',3)) z(slot, i)
+    WHERE a.work_date BETWEEN _from AND _to AND a.leave_reason IS NULL AND private.v1_role_rank(private.v1_user_role_at(e.user_id, a.store_id)) < 30
+      AND least(a.end_time, hrs.h[z.i + 1]) - greatest(a.start_time, hrs.h[z.i]) >= interval '30 minutes'
+    GROUP BY 1, 2, 3),
   -- One row per task whatever number of shifts it went through. "outcome" puts it in exactly one column, so every table adds up to the total.
   base AS MATERIALIZED (
     SELECT z.*, z.verdict IN ('objective','subjective','pending') AS missed,
       CASE z.verdict WHEN 'objective' THEN 'objective' WHEN 'subjective' THEN 'subjective' WHEN 'pending' THEN 'waiting' WHEN 'done' THEN 'forgot'
         ELSE CASE z.status WHEN 'completed' THEN 'on_time' WHEN 'completed_early' THEN 'early' ELSE 'open' END END AS outcome
     FROM (SELECT c.*, (SELECT e.id FROM public.employees e WHERE e.user_id = c.done_by LIMIT 1) AS doer,
-        CASE WHEN q.assigned_to IS NOT NULL THEN ARRAY[q.assigned_to] WHEN cardinality(sd.staff_ids) > 0 THEN sd.staff_ids ELSE coalesce(th.people, '{}') END AS people,
+        CASE WHEN q.assigned_to IS NOT NULL THEN ARRAY[q.assigned_to] WHEN cardinality(sd.staff_ids) > 0 THEN sd.staff_ids
+          WHEN th.people IS NOT NULL THEN th.people WHEN ro.people IS NOT NULL THEN ro.people
+          -- Still nobody: a task ticked in its own shift belongs to whoever ticked it. A missed one is never pinned on somebody by guessing.
+          WHEN c.done_date = c.origin_date AND c.done_slot = c.origin_slot THEN ARRAY(SELECT e.id FROM public.employees e WHERE e.user_id = c.done_by
+            AND private.v1_role_rank(private.v1_user_role_at(c.done_by, c.store_id)) < 30) ELSE '{}' END AS people,
+        private.v1_cl_end(hrs.h, c.origin_date, c.origin_slot) <= now() AS over,
         CASE WHEN c.review_status <> 'none' THEN c.review_status WHEN q.result IN ('failed','missed') THEN 'subjective' WHEN q.result = 'exempt' THEN 'objective' ELSE 'none' END AS verdict,
         private.v1_cl_stuck(c) AS undone, coalesce(m.reason, CASE WHEN m.id IS NOT NULL THEN 'none' ELSE coalesce(c.block_reason, 'graded') END) AS miss_reason,
         c.review_status NOT IN ('none','done') AND EXISTS (SELECT 1 FROM public.checklist_task_transfers y WHERE y.task_id = c.id AND y.to_slot IS NOT NULL) AS moved
@@ -746,6 +759,7 @@ BEGIN
       LEFT JOIN public.checklist_task_results q ON q.run_id = c.run_id AND q.item_id = c.item_id
       LEFT JOIN public.shift_run_details sd ON sd.run_id = c.run_id
       LEFT JOIN there th ON th.store_id = c.store_id AND th.work_date = c.origin_date AND th.slot = c.origin_slot
+      LEFT JOIN rostered ro ON ro.store_id = c.store_id AND ro.work_date = c.origin_date AND ro.slot = c.origin_slot
       LEFT JOIN public.checklist_task_transfers m ON m.task_id = c.id AND m.seq = 1
       -- Cancelled after its shift missed it: the miss still counts.
       WHERE c.origin_date BETWEEN _from AND _to AND (c.status <> 'cancelled' OR c.review_status <> 'none') AND (_slot IS NULL OR c.origin_slot = _slot) AND (_category IS NULL OR c.category = _category)) z),
@@ -759,8 +773,8 @@ BEGIN
     UNION ALL SELECT 'task', k.store_id || ':' || k.item_id, k.label, k.* FROM k
     UNION ALL SELECT 'category', k.category, NULL, k.* FROM k
     UNION ALL SELECT 'reason', k.miss_reason, NULL, k.* FROM k WHERE k.missed
-    -- Work of the whole shift is on the line of each person there; no key = nobody known for that shift.
-    UNION ALL SELECT 'person', p::text, NULL, k.* FROM k CROSS JOIN LATERAL unnest(CASE WHEN cardinality(k.people) > 0 THEN k.people ELSE ARRAY[NULL]::uuid[] END) p
+    -- Work of the whole shift is on the line of each person there. Work nobody is known for is listed apart ("no_crew").
+    UNION ALL SELECT 'person', p::text, NULL, k.* FROM k CROSS JOIN LATERAL unnest(k.people) p
       WHERE _employee IS NULL OR p = _employee),
   agg AS (SELECT dim, key, max(name) AS name, jsonb_build_object('assigned', count(*), 'on_time', count(*) FILTER (WHERE outcome = 'on_time'), 'early', count(*) FILTER (WHERE outcome = 'early'), 'forgot', count(*) FILTER (WHERE outcome = 'forgot'), 'objective', count(*) FILTER (WHERE outcome = 'objective'),
       'subjective', count(*) FILTER (WHERE outcome = 'subjective'), 'waiting', count(*) FILTER (WHERE outcome = 'waiting'), 'open', count(*) FILTER (WHERE outcome = 'open'),
@@ -778,7 +792,13 @@ BEGIN
     'tasks', (SELECT coalesce(jsonb_agg(n || jsonb_build_object('key', key, 'name', name) ORDER BY (n->>'missed')::int DESC, name), '[]')
       FROM (SELECT * FROM agg WHERE dim = 'task' AND (n->>'missed')::int > 0 ORDER BY (n->>'missed')::int DESC, name LIMIT 20) z),
     'reasons', (SELECT coalesce(jsonb_agg(n || jsonb_build_object('key', key) ORDER BY (n->>'missed')::int DESC, key), '[]') FROM agg WHERE dim = 'reason'),
-    'nobody', (SELECT n FROM agg WHERE dim = 'person' AND key IS NULL),
+    'nobody', (SELECT count(*) FROM k WHERE cardinality(people) = 0),
+    'no_crew', (SELECT coalesce(jsonb_agg(jsonb_build_object('store', z.store_id, 'store_name', s.store_name, 'date', z.origin_date, 'slot', z.origin_slot, 'tasks', z.n,
+        'can_fill', private.has_store_role(z.store_id, ARRAY['manager']::public.app_role[]) AND NOT private.v1_month_locked(z.store_id, z.origin_date))
+        ORDER BY z.origin_date DESC, private.v1_cl_idx(z.origin_slot), s.store_name), '[]')
+      FROM (SELECT store_id, origin_date, origin_slot, count(*) AS n FROM k WHERE over AND cardinality(people) = 0 GROUP BY 1, 2, 3) z JOIN public.stores s ON s.id = z.store_id),
+    'crew', (SELECT coalesce(jsonb_agg(jsonb_build_object('store', x, 'id', e.id, 'name', e.full_name) ORDER BY e.full_name), '[]') FROM unnest(ids) x JOIN public.employees e
+        ON private.v1_works_at(e.id, x) AND private.v1_role_rank(private.v1_user_role_at(e.user_id, x)) < 30),
     'people', (SELECT coalesce(jsonb_agg(coalesce(p.n, zero.n) || jsonb_build_object('id', e.id, 'name', e.full_name, 'done', coalesce(d.done, 0), 'ahead', coalesce(d.ahead, 0),
         'rescued', coalesce(d.rescued, 0), 'points', coalesce(i.points, 0)) ORDER BY coalesce((p.n->>'subjective')::int, 0) DESC, e.full_name), '[]')
       FROM public.employees e CROSS JOIN zero LEFT JOIN agg p ON p.dim = 'person' AND p.key = e.id::text LEFT JOIN doers d ON d.id = e.id LEFT JOIN points i ON i.id = e.id WHERE coalesce(p.key::uuid, d.id, i.id) IS NOT NULL),
@@ -787,6 +807,25 @@ BEGIN
         WHERE EXISTS (SELECT 1 FROM unnest(ids) x WHERE private.v1_at_store(e.id, x))),
       'categories', (SELECT coalesce(jsonb_agg(DISTINCT c.category), '[]') FROM public.checklist_tasks c WHERE c.store_id = ANY(ids) AND c.origin_date BETWEEN _from AND _to AND c.category <> ''))) INTO out;
   RETURN out;
+END $$;
+
+-- Who worked a shift, when neither QR nor the schedule says so. Fills only what is empty; the shift's revenue stays.
+CREATE FUNCTION public.brewsip_checklist_crew_save(_store uuid, _date date, _slot text, _staff uuid[]) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE who uuid[] := (SELECT array_agg(DISTINCT x) FROM unnest(_staff) x WHERE x IS NOT NULL);
+BEGIN
+  PERFORM private.v1_cl_require(_store);
+  IF NOT private.has_store_role(_store, ARRAY['manager']::public.app_role[]) THEN RAISE EXCEPTION 'Chỉ Quản lý trở lên được ghi người làm ca' USING ERRCODE = '42501'; END IF;
+  IF who IS NULL THEN RAISE EXCEPTION 'Chọn ít nhất một người'; END IF;
+  IF _slot IS NULL OR _slot NOT IN ('morning','afternoon','evening') OR _date IS NULL OR private.v1_cl_end(private.v1_cl_hours(_store), _date, _slot) > now() THEN
+    RAISE EXCEPTION 'Ca này chưa kết thúc'; END IF;
+  PERFORM private.v1_require_open(_store, _date);
+  IF EXISTS (SELECT 1 FROM unnest(who) x WHERE NOT private.v1_at_store(x, _store)
+      OR private.v1_role_rank(private.v1_user_role_at((SELECT e.user_id FROM public.employees e WHERE e.id = x), _store)) >= 30) THEN
+    RAISE EXCEPTION 'Chọn Nhân viên hoặc Trưởng ca của cửa hàng này'; END IF;
+  INSERT INTO public.shift_run_details AS d (run_id, store_id, staff_ids, entered_by)
+    SELECT DISTINCT c.run_id, _store, who, auth.uid() FROM public.checklist_tasks c WHERE c.store_id = _store AND c.origin_date = _date AND c.origin_slot = _slot
+    ON CONFLICT (run_id) DO UPDATE SET staff_ids = EXCLUDED.staff_ids, entered_by = EXCLUDED.entered_by, updated_at = now() WHERE cardinality(d.staff_ids) = 0;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Ca này đã có người làm ca. Sửa ở tab Chấm điểm ca.'; END IF;
 END $$;
 
 -- ---------------------------------------------------------------- điểm chủ động
@@ -861,7 +900,7 @@ CREATE OR REPLACE FUNCTION public.brewsip_checklist_contract() RETURNS integer L
 DO $do$ DECLARE r record; BEGIN
   FOR r IN SELECT p.oid::regprocedure AS f, n.nspname, p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE (n.nspname = 'private' AND p.proname LIKE 'v1\_cl\_%')
-       OR (n.nspname = 'public' AND p.proname IN ('brewsip_checklist_day','brewsip_checklist_task_history','brewsip_checklist_act','brewsip_checklist_backlog','brewsip_checklist_report',
+       OR (n.nspname = 'public' AND p.proname IN ('brewsip_checklist_day','brewsip_checklist_task_history','brewsip_checklist_act','brewsip_checklist_backlog','brewsip_checklist_report','brewsip_checklist_crew_save',
          'brewsip_initiative_award','brewsip_initiative_list','brewsip_initiative_revoke')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.f);
     IF r.nspname = 'public' OR r.proname = 'v1_cl_run_done' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', r.f); END IF;

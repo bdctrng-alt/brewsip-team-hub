@@ -142,6 +142,24 @@ select t('no reason is shown, not dropped', (select sum((x->>'missed')::int) fro
 select t('case 9: người làm hộ', jsonb_path_exists(j,'$.people[*] ? (@.name=="N9" && @.rescued==2)') and jsonb_path_exists(j,'$.people[*] ? (@.name=="N6" && @.ahead==1)')) from rd;
 select t('còn tồn: list = card', (j#>>'{total,undone}')::int=(select count(*) from checklist_tasks c where c.store_id=u(904) and private.v1_cl_stuck(c))) from rd;
 
+-- Work nobody is known for (Owner 2026-12-24): apart from the people, and a manager can fill it in
+update shift_run_details set staff_ids='{}' where store_id=u(904);
+create temp table nc as select report_d() j;
+select t('people table holds only people', not jsonb_path_exists(j,'$.people[*] ? (@.id==null)') and (j->>'nobody')::int>0) from nc;
+select t('listed by shift, adds up', (select sum((x->>'tasks')::int) from jsonb_array_elements(j->'no_crew') x)=(j->>'nobody')::int and jsonb_path_exists(j,'$.no_crew[*] ? (@.slot=="morning" && @.can_fill==true)')) from nc;
+select t('done in its own shift: the doer is known, a missed one is not guessed', not exists(select 1 from jsonb_array_elements(j->'people') x where x->>'name'='N6' and (x->>'waiting')::int>0)) from nc;
+create temp table ncd as select (x->>'date')::date d, x->>'slot' s, (x->>'tasks')::int n from nc, jsonb_array_elements(j->'no_crew') x where x->>'slot'='afternoon';
+create function crew(p int, who uuid[]) returns text language plpgsql as $$ begin perform public.act(p); perform public.brewsip_checklist_crew_save(public.u(904),(select d from pg_temp.ncd),(select s from pg_temp.ncd),who); return 'OK'; exception when others then return sqlerrm; end $$;
+select t('staff, trưởng ca, other store cannot fill', crew(6,array[u(106)]) like '%Quản lý%' and crew(11,array[u(106)]) like '%Quản lý%' and crew(4,array[u(106)]) like '%quyền%');
+select t('needs somebody, of this store', crew(12,'{}') like '%ít nhất%' and crew(12,array[u(107)]) like '%của cửa hàng này%' and crew(12,array[u(112)]) like '%của cửa hàng này%');
+select t('future shift refused', (select e like '%chưa kết thúc%' from (select act(12)) a, err($$select brewsip_checklist_crew_save(u(904),'2026-12-30','morning',array[u(106)])$$) e));
+insert into shift_run_details(run_id,store_id,shift_revenue,entered_by) select distinct c.run_id,u(904),1234000,u(12) from checklist_tasks c, ncd where c.store_id=u(904) and c.origin_date=ncd.d and c.origin_slot=ncd.s;
+select t('filled '||e, e='OK') from crew(12,array[u(106),u(109)]) e;
+select act(12); select t('…now on both people, off the list', (report_d()->>'nobody')::int=(select (j->>'nobody')::int from nc)-(select n from ncd) and not exists(select 1 from ncd, jsonb_array_elements(report_d()->'no_crew') x where x->>'date'=d::text and x->>'slot'=s));
+select t('…revenue kept', (select shift_revenue=1234000 and staff_ids=array[u(106),u(109)] from shift_run_details where run_id=(td('D việc chiều')).run_id));
+select t('…not twice', crew(12,array[u(106)]) like '%đã có người%');
+select act(12); select t('…total unchanged', report_d()->'total'=(select j->'total' from nc));
+
 -- 10. Two stores
 create temp table seen as select (td('D chốt két')).id;
 select t('case 10: manager of C cannot open D '||a||' / '||b||' / '||c, a like '%quyền%' and b like '%quyền%' and c like '%Quản lý%') from (select act(4)) x, err($$select brewsip_checklist_day(u(904))$$) a, err($$select brewsip_checklist_backlog(u(904),'2026-12-01','2026-12-31')$$) b, err($$select brewsip_checklist_report('2026-12-01','2026-12-31',u(904))$$) c;
