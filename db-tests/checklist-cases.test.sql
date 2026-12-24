@@ -115,6 +115,21 @@ update checklist_task_results set result=null where store_id=u(904) and item_id=
 select t('failed needs a reason '||e, e like '%Ghi lý do%') from err($$select brewsip_task_result_save((td('D chấm tay')).run_id,u(92009),null,'failed',null)$$) e;
 select t('failed with a reason '||e, e='NO ERROR') from err($$select brewsip_task_result_save((td('D chấm tay')).run_id,u(92009),null,'failed','Làm ẩu')$$) e;
 
+-- A reason given after "chủ quan" is a new matter: the old decision must not stand beside it (Owner 2026-12-24)
+select hours_d('07:00','12:00','18:00','23:00');
+select t('reason after a rejected tick', gd(6,'D chấm tay','undo')='OK' and gd(6,'D chấm tay','done')='OK' and gd(12,'D chấm tay','reject','{"note":"Ảnh mờ"}')='OK');
+select t('…rejected = chủ quan', (td('D chấm tay')).review_status='subjective');
+select t('…then the machine breaks', gd(6,'D chấm tay','block','{"reason":"equipment"}')='OK');
+select t('…waits for the manager again, not a fault meanwhile', k.review_status='pending' and k.block_reason='equipment' and private.v1_cl_result(k)='pending') from td('D chấm tay') k;
+select act(12); select t('…reported under its own reason', jsonb_path_exists(report_d(),'$.reasons[*] ? (@.key=="equipment" && @.waiting==1)'));
+select t('…chủ quan against a reason must say why', gd(12,'D chấm tay','review','{"decision":"subjective"}') like '%Ghi lý do%');
+select t('…khách quan needs nothing more', gd(12,'D chấm tay','review','{"decision":"objective"}')='OK');
+select t('…reason and decision both kept', k.review_status='objective' and k.block_reason='equipment') from td('D chấm tay') k;
+select t('…ticking afterwards does not wipe a decision', gd(6,'D chấm tay','done')='OK');
+select t('…still there', k.review_status='objective' and k.status='completed') from td('D chấm tay') k;
+select t('back to a plain "không đạt"', gd(6,'D chấm tay','undo')='OK' and gd(6,'D chấm tay','done')='OK' and gd(12,'D chấm tay','review','{"decision":"subjective","note":"Làm ẩu"}')='OK');
+select hours_d('05:00','06:00','07:00','08:00');
+
 -- 9. The month
 create temp table rd as select report_d() j;
 select t('case 9: ten tasks, each counted once', (j#>>'{total,assigned}')::int=10 and (select count(*)=10 from dids)) from rd;

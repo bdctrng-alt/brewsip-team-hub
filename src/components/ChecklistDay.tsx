@@ -503,6 +503,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
           )}
           {t.status === "blocked" && (
             <p className="mt-1 text-sm">
+              <span className="text-muted-foreground">Lý do nhân viên báo: </span>
               {reasonText(t.block_reason)}
               {t.block_note ? `: ${t.block_note}` : ""}
               {t.blocked_name ? ` (${t.blocked_name})` : ""}
@@ -510,15 +511,23 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
           )}
           {isOpen(t) && first && (
             <p className="mt-1 text-sm">
-              {SLOTS[first.from_slot]} {dm(first.from_date)} chưa xong: {reasonText(first.reason)}
+              {SLOTS[first.from_slot]} {dm(first.from_date)} chưa xong.{" "}
+              <span className="text-muted-foreground">
+                {first.by_manager ? "Lý do quản lý ghi: " : "Lý do nhân viên báo: "}
+              </span>
+              {reasonText(first.reason)}
               {first.note ? ` (${first.note})` : ""}
               {open ? ` · đã chuyển ${moved} lần · tồn ${age(first.at)}` : ""}
             </p>
           )}
           {t.review_status !== "none" && (
-            <span className={`${CHIP} mt-1 inline-block ${REVIEW[t.review_status].tone}`}>
-              {REVIEW[t.review_status].label}
-            </span>
+            <p className="mt-1 text-sm">
+              <span className="text-muted-foreground">Quản lý kết luận: </span>
+              <span className={`${CHIP} inline-block ${REVIEW[t.review_status].tone}`}>
+                {REVIEW[t.review_status].label}
+              </span>
+              {t.review_status !== "pending" && t.review_note ? ` ${t.review_note}` : ""}
+            </p>
           )}
         </div>
       </div>

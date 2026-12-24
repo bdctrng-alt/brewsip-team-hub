@@ -162,7 +162,7 @@ export const EVENT: Record<string, string> = {
   explain: "bổ sung lý do",
   assign: "đổi người phụ trách",
   cancel: "hủy việc",
-  review: "xác nhận nguyên nhân",
+  review: "kết luận trách nhiệm",
   reject: "chấm không đạt, mở lại việc",
 };
 
@@ -183,6 +183,9 @@ export const isOld = (t: Task, now = Date.now()) =>
 /** The first hand-over nobody explained. Once a manager has decided, the shift it belonged to is not asked again. */
 export const unexplained = (t: Pick<Task, "moves" | "review_status">) =>
   t.moves.find((m) => !m.reason && (m.seq > 1 || t.review_status === "pending"));
+/** Decided before, but staff gave a new reason since: the old decision was about something else. */
+export const reviewAgain = (t: Pick<Task, "review_status" | "reviewed_at">) =>
+  t.review_status === "pending" && !!t.reviewed_at;
 /** Colour of a card: a person must see at a glance what kind of task it is. */
 export function cardTone(t: Task, ahead = false) {
   if (t.status === "cancelled") return "border-l-slate-300 bg-card opacity-75";

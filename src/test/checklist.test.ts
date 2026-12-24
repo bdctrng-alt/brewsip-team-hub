@@ -7,6 +7,7 @@ import {
   isLate,
   isStuck,
   period,
+  reviewAgain,
   slotOf,
   staffLists,
   unexplained,
@@ -154,6 +155,12 @@ describe("checklist theo ca", () => {
     expect(
       unexplained({ review_status: "pending", moves: [move(1, "busy"), move(2, null)] })?.seq,
     ).toBe(2);
+  });
+  it("asks for a new decision when a reason came after the old one", () => {
+    const at = "2026-12-24T06:09:25Z";
+    expect(reviewAgain({ review_status: "pending", reviewed_at: at })).toBe(true);
+    expect(reviewAgain({ review_status: "pending", reviewed_at: null })).toBe(false);
+    expect(reviewAgain({ review_status: "subjective", reviewed_at: at })).toBe(false);
   });
   it("lets staff undo their own tick for 30 minutes, a manager always", () => {
     const t = task("a", { status: "completed", mine: true, done_at: "2026-12-24T03:00:00Z" });

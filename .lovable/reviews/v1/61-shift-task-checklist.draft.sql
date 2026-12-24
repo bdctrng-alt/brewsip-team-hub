@@ -525,7 +525,7 @@ BEGIN
   on_time := at.d = k.origin_date AND at.s = k.origin_slot AND (at.grace OR now() < private.v1_cl_end(h, k.origin_date, k.origin_slot));
   UPDATE public.checklist_tasks SET status = CASE WHEN early THEN 'completed_early' ELSE 'completed' END, done_by = auth.uid(), done_at = now(), done_date = at.d, done_slot = at.s,
     done_note = note, evidence_paths = paths, expires_at = until, first_by = coalesce(first_by, auth.uid()),
-    review_status = CASE WHEN on_time AND review_status = 'pending' THEN 'none' ELSE review_status END
+    review_status = CASE WHEN on_time AND review_status = 'pending' AND reviewed_at IS NULL THEN 'none' ELSE review_status END
     WHERE id = k.id RETURNING * INTO k;
   PERFORM private.v1_cl_event(k, 'done', jsonb_build_object('date', at.d, 'slot', at.s, 'early', early, 'note', nullif(note,''), 'photos', nullif(cardinality(paths),0), 'expires_at', until));
 END $$;
@@ -593,7 +593,9 @@ BEGIN
     IF _action = 'block' THEN
       IF NOT private.v1_cl_open(k.status) OR (k.stopped_at IS NOT NULL AND NOT k.transferable) THEN RAISE EXCEPTION 'Việc này không còn mở'; END IF;
       UPDATE public.checklist_tasks SET status = 'blocked', block_reason = why, block_note = txt, block_paths = paths, blocked_by = uid, blocked_at = now(),
-        first_by = coalesce(first_by, uid) WHERE id = k.id;
+        first_by = coalesce(first_by, uid),
+        -- An earlier "chủ quan" was about something else (e.g. a tick that was not good enough): the manager looks at the new reason.
+        review_status = CASE WHEN carry_count = 0 AND review_status = 'subjective' THEN 'pending' ELSE review_status END WHERE id = k.id;
     ELSE
       -- The first hand-over is what a manager judges; later ones only complete the record.
       n := coalesce((_data->>'seq')::int, 1);
@@ -625,7 +627,7 @@ BEGIN
     IF k.review_status = 'none' THEN RAISE EXCEPTION 'Việc này chưa cần xác nhận'; END IF;
     IF k.review_status = was THEN RAISE EXCEPTION 'Việc này đang được xác nhận như vậy rồi'; END IF;
     SELECT * INTO m FROM public.checklist_task_transfers x WHERE x.task_id = k.id AND x.seq = 1;
-    IF own OR (NOT private.is_owner() AND m.reported_by = uid AND NOT m.reason_by_manager) THEN
+    IF own OR (NOT private.is_owner() AND ((m.reported_by = uid AND NOT m.reason_by_manager) OR (m.id IS NULL AND k.blocked_by = uid))) THEN
       RAISE EXCEPTION 'Không tự xác nhận lý do của chính mình' USING ERRCODE = '42501'; END IF;
     IF was = 'subjective' AND txt = '' THEN RAISE EXCEPTION 'Ghi lý do vì sao là chủ quan'; END IF;
     PERFORM private.v1_require_open(k.store_id, k.origin_date);
@@ -638,7 +640,7 @@ BEGIN
         UPDATE public.checklist_task_transfers SET reason = why, note = CASE WHEN why = 'other' THEN txt ELSE '' END, reported_by = uid, reported_at = now(), reason_by_manager = true WHERE id = m.id;
       ELSIF was = 'objective' AND m.reason IS NULL THEN RAISE EXCEPTION 'Chưa có ai ghi lý do. Chọn nguyên nhân khách quan.'; END IF;
     ELSE why := NULL; END IF;
-    IF was = 'objective' AND m.id IS NULL AND txt = '' THEN RAISE EXCEPTION 'Ghi nguyên nhân khách quan'; END IF;
+    IF was = 'objective' AND m.id IS NULL AND k.block_reason IS NULL AND txt = '' THEN RAISE EXCEPTION 'Ghi nguyên nhân khách quan'; END IF;
     pre := k.review_status;
     IF was = 'done' THEN
       IF NOT private.v1_cl_open(k.status) THEN RAISE EXCEPTION 'Việc này đã được làm xong hoặc đã hủy'; END IF;
@@ -738,7 +740,7 @@ BEGIN
     FROM (SELECT c.*, (SELECT e.id FROM public.employees e WHERE e.user_id = c.done_by LIMIT 1) AS doer,
         CASE WHEN q.assigned_to IS NOT NULL THEN ARRAY[q.assigned_to] WHEN cardinality(sd.staff_ids) > 0 THEN sd.staff_ids ELSE coalesce(th.people, '{}') END AS people,
         CASE WHEN c.review_status <> 'none' THEN c.review_status WHEN q.result IN ('failed','missed') THEN 'subjective' WHEN q.result = 'exempt' THEN 'objective' ELSE 'none' END AS verdict,
-        private.v1_cl_stuck(c) AS undone, coalesce(m.reason, CASE WHEN m.id IS NULL THEN 'graded' ELSE 'none' END) AS miss_reason,
+        private.v1_cl_stuck(c) AS undone, coalesce(m.reason, CASE WHEN m.id IS NOT NULL THEN 'none' ELSE coalesce(c.block_reason, 'graded') END) AS miss_reason,
         c.review_status NOT IN ('none','done') AND EXISTS (SELECT 1 FROM public.checklist_task_transfers y WHERE y.task_id = c.id AND y.to_slot IS NOT NULL) AS moved
       FROM public.checklist_tasks c JOIN hrs ON hrs.store_id = c.store_id
       LEFT JOIN public.checklist_task_results q ON q.run_id = c.run_id AND q.item_id = c.item_id

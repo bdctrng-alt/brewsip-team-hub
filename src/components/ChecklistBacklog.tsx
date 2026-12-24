@@ -23,6 +23,7 @@ import {
   REASONS,
   reasonText,
   REVIEW,
+  reviewAgain,
   SLOTS,
   STATUS,
   type Reason,
@@ -211,32 +212,53 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
               : age(missed.at, isDone(t) ? Date.parse(t.done_at!) : Date.now())}
           </Field>
         )}
-        <Field label="Xác nhận">
-          {t.review_status !== "none" ? (
-            <span
-              className={`inline-block rounded-full px-2 py-0.5 text-xs ${REVIEW[t.review_status].tone}`}
-            >
-              {REVIEW[t.review_status].label}
-            </span>
-          ) : (
-            "Không cần"
-          )}
-        </Field>
-        <div className="col-span-2">
-          <Field label="Lý do ca gốc chưa xong">
+      </dl>
+      <dl className="space-y-2">
+        <div className="rounded-lg border bg-card p-3">
+          <Field label={missed?.by_manager ? "Lý do (quản lý ghi)" : "Lý do nhân viên báo"}>
             {missed ? (
               <>
                 {reasonText(missed.reason)}
                 {missed.note ? ` (${missed.note})` : ""}
                 {missed.reported_by && (
-                  <span className="font-normal">
-                    {" "}
-                    · {missed.by_manager ? "quản lý ghi" : "người báo"}: {missed.reported_by}
-                  </span>
+                  <span className="block font-normal">Người ghi: {missed.reported_by}</span>
+                )}
+              </>
+            ) : t.block_reason ? (
+              <>
+                {reasonText(t.block_reason)}
+                {t.block_note ? ` (${t.block_note})` : ""}
+                {t.blocked_name && (
+                  <span className="block font-normal">Người ghi: {t.blocked_name}</span>
                 )}
               </>
             ) : (
-              "Đã tick nhưng quản lý chấm không đạt"
+              "Không có. Nhân viên đã tick nhưng quản lý chấm không đạt."
+            )}
+          </Field>
+        </div>
+        <div className="rounded-lg border bg-card p-3">
+          <Field label="Quản lý kết luận trách nhiệm">
+            {t.review_status === "none" ? (
+              "Không cần"
+            ) : (
+              <span
+                className={`inline-block rounded-full px-2 py-0.5 text-xs ${REVIEW[t.review_status].tone}`}
+              >
+                {REVIEW[t.review_status].label}
+              </span>
+            )}
+            {t.reviewed_at && !waiting && (
+              <span className="block font-normal">
+                {t.review_note ? `Vì: ${t.review_note}. ` : ""}
+                {t.reviewed_name}, {dmhm(t.reviewed_at)}
+              </span>
+            )}
+            {reviewAgain(t) && (
+              <span className="block font-normal">
+                Cần xem lại vì có thay đổi sau lần kết luận trước
+                {t.review_note ? ` (“${t.review_note}”)` : ""}.
+              </span>
             )}
           </Field>
         </div>
@@ -257,12 +279,6 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
         {t.shift_busy ? " · có báo khách đông" : ""}
         {t.shift_note ? ` · ghi chú: ${t.shift_note}` : ""}
       </p>
-      {t.reviewed_at && (
-        <p className="text-muted-foreground">
-          {t.reviewed_name} xác nhận lúc {dmhm(t.reviewed_at)}
-          {t.review_note ? ` · ${t.review_note}` : ""}
-        </p>
-      )}
       {t.review_status === "subjective" && (
         <p>
           Muốn trừ điểm thì{" "}
@@ -274,7 +290,7 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
       )}
       {canManage && !waiting && t.review_status !== "none" && !again && (
         <Button variant="outline" className="min-h-11" onClick={() => setAgain(true)}>
-          Sửa xác nhận
+          Sửa kết luận
         </Button>
       )}
       {canManage && (waiting || again) && (
@@ -312,6 +328,8 @@ function ReviewForm({
       note,
       ...(askReason && reason && decision !== "done" ? { reason } : {}),
     });
+  // The reason on record; "chủ quan" against it is allowed, but must be explained.
+  const said = (askReason ? reason : missed ? missed.reason : t.block_reason) || null;
   const other = reason === "other" && needsNote;
   return (
     <div className="space-y-2 rounded-lg border bg-card p-3">
@@ -337,18 +355,26 @@ function ReviewForm({
       <Textarea
         aria-label="Ghi chú xác nhận"
         placeholder={
-          missed ? "Ghi chú (bắt buộc khi chọn Chủ quan hoặc Lý do khác)" : "Ghi chú (bắt buộc)"
+          said || missed
+            ? "Vì sao kết luận như vậy (bắt buộc khi chọn Chủ quan)"
+            : "Ghi chú (bắt buộc)"
         }
         maxLength={1000}
         value={note}
         onChange={(e) => setNote(e.target.value)}
       />
+      {said && now !== "subjective" && (
+        <p className="text-xs text-muted-foreground">
+          Lý do đang ghi là “{reasonText(said)}”. Nếu vẫn chọn Chủ quan, hãy ghi rõ vì sao, ví dụ:
+          có thể báo sớm hơn, thiết bị vẫn dùng được.
+        </p>
+      )}
       <OperationError error={error} />
       <div className="grid gap-2 sm:grid-cols-3">
         {now !== "objective" && (
           <Button
             className="min-h-11"
-            disabled={pending || other || (askReason ? !reason : !missed && needsNote)}
+            disabled={pending || other || (askReason ? !reason : !missed && !said && needsNote)}
             onClick={() => review("objective")}
           >
             Khách quan, không trừ

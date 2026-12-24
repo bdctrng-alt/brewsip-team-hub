@@ -213,7 +213,10 @@ export function ChecklistReport({ store }: { store: string }) {
             rows={r.categories.map((c) => ({ ...c, label: c.key || "Chưa xếp nhóm" }))}
           />
           <section className="mb-5" aria-label="Lý do chưa xong">
-            <h2 className="mb-2 font-semibold">Lý do chưa xong</h2>
+            <h2 className="mb-1 font-semibold">Lý do chưa xong</h2>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Cột đầu là lý do được ghi. Khách quan hay chủ quan là kết luận riêng của quản lý.
+            </p>
             <Table
               head={["Lý do", "Số việc", "Khách quan", "Chủ quan", "Chờ xác nhận"]}
               rows={r.reasons.map((x) => [
