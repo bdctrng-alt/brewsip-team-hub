@@ -43,8 +43,8 @@ export const STATUS: Record<TaskStatus, { label: string; tone: string }> = {
 export type ReviewStatus = "none" | "pending" | "objective" | "subjective" | "done";
 export const REVIEW: Record<Exclude<ReviewStatus, "none">, { label: string; tone: string }> = {
   pending: { label: "Chờ xác nhận", tone: "bg-violet-100 text-violet-900" },
-  objective: { label: "Khách quan, không trừ điểm", tone: "bg-green-100 text-green-900" },
-  subjective: { label: "Chủ quan", tone: "bg-orange-100 text-orange-950" },
+  objective: { label: "Không tính lỗi", tone: "bg-green-100 text-green-900" },
+  subjective: { label: "Tính lỗi", tone: "bg-orange-100 text-orange-950" },
   done: { label: "Đã làm nhưng quên tick", tone: "bg-green-100 text-green-900" },
 };
 export const PRIORITY = {

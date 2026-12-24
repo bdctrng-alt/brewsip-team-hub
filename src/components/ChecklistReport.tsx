@@ -29,8 +29,8 @@ const KINDS: [string, (c: Counts) => number][] = [
   ["Đúng ca", (c) => c.on_time],
   ["Làm trước cho ca khác", (c) => c.early],
   ["Đã làm nhưng quên tick", (c) => c.forgot],
-  ["Khách quan", (c) => c.objective],
-  ["Chủ quan", (c) => c.subjective],
+  ["Không tính lỗi", (c) => c.objective],
+  ["Tính lỗi", (c) => c.subjective],
   ["Chờ xác nhận", (c) => c.waiting],
   ["Chưa hết ca", (c) => c.open],
 ];
@@ -217,10 +217,10 @@ export function ChecklistReport({ store }: { store: string }) {
           <section className="mb-5" aria-label="Lý do chưa xong">
             <h2 className="mb-1 font-semibold">Lý do chưa xong</h2>
             <p className="mb-2 text-xs text-muted-foreground">
-              Cột đầu là lý do được ghi. Khách quan hay chủ quan là kết luận riêng của quản lý.
+              Cột đầu là lý do được ghi. Tính lỗi hay không là kết luận riêng của quản lý.
             </p>
             <Table
-              head={["Lý do", "Số việc", "Khách quan", "Chủ quan", "Chờ xác nhận"]}
+              head={["Lý do", "Số việc", "Không tính lỗi", "Tính lỗi", "Chờ xác nhận"]}
               rows={r.reasons.map((x) => [
                 reasonText(x.key),
                 x.missed,

@@ -34,7 +34,7 @@ $a$),
     ('public.brewsip_task_result_save(uuid,uuid,uuid,text,text)', $a$  INSERT INTO public.checklist_task_results(run_id, store_id$a$, $a$  -- 61: one place to decide about work a shift did not finish
   IF _result IS DISTINCT FROM (SELECT t.result FROM public.checklist_task_results t WHERE t.run_id=_run AND t.item_id=_item) THEN
     IF EXISTS (SELECT 1 FROM public.checklist_tasks c WHERE c.run_id=_run AND c.item_id=_item AND c.review_status<>'none') THEN
-      RAISE EXCEPTION 'Ca này chưa làm xong việc đó. Hãy xác nhận khách quan hay chủ quan ở tab Việc tồn đọng.'; END IF;
+      RAISE EXCEPTION 'Ca này chưa làm xong việc đó. Hãy chọn Tính lỗi hay Không tính lỗi ở tab Việc tồn đọng.'; END IF;
     IF _result IN ('failed','missed') AND reason IS NULL THEN RAISE EXCEPTION 'Ghi lý do không đạt hoặc không làm'; END IF;
   END IF;
   INSERT INTO public.checklist_task_results(run_id, store_id$a$),

@@ -909,7 +909,7 @@ function TaskDialog({
                 </Button>
                 <p className="text-xs text-muted-foreground">
                   Dùng khi đã tick nhưng thực tế chưa làm hoặc chưa đạt. Nếu do chính ca đó tick thì
-                  tính là chủ quan, sửa lại được ở tab “Việc tồn đọng”.
+                  bị tính lỗi, sửa lại được ở tab “Việc tồn đọng”.
                 </p>
               </>
             ) : (

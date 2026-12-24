@@ -328,7 +328,7 @@ function ReviewForm({
       note,
       ...(askReason && reason && decision !== "done" ? { reason } : {}),
     });
-  // The reason on record; "chủ quan" against it is allowed, but must be explained.
+  // The reason on record; "tính lỗi" against it is allowed, but must be explained.
   const said = (askReason ? reason : missed ? missed.reason : t.block_reason) || null;
   const other = reason === "other" && needsNote;
   return (
@@ -356,7 +356,7 @@ function ReviewForm({
         aria-label="Ghi chú xác nhận"
         placeholder={
           said || missed
-            ? "Vì sao kết luận như vậy (bắt buộc khi chọn Chủ quan)"
+            ? "Vì sao kết luận như vậy (bắt buộc khi chọn Tính lỗi)"
             : "Ghi chú (bắt buộc)"
         }
         maxLength={1000}
@@ -365,7 +365,7 @@ function ReviewForm({
       />
       {said && now !== "subjective" && (
         <p className="text-xs text-muted-foreground">
-          Lý do đang ghi là “{reasonText(said)}”. Nếu vẫn chọn Chủ quan, hãy ghi rõ vì sao, ví dụ:
+          Lý do đang ghi là “{reasonText(said)}”. Nếu vẫn chọn Tính lỗi, hãy ghi rõ vì sao, ví dụ:
           có thể báo sớm hơn, thiết bị vẫn dùng được.
         </p>
       )}
@@ -377,7 +377,7 @@ function ReviewForm({
             disabled={pending || other || (askReason ? !reason : !missed && !said && needsNote)}
             onClick={() => review("objective")}
           >
-            Khách quan, không trừ
+            Không tính lỗi
           </Button>
         )}
         {now !== "subjective" && (
@@ -387,7 +387,7 @@ function ReviewForm({
             disabled={pending || needsNote}
             onClick={() => review("subjective")}
           >
-            Chủ quan
+            Tính lỗi
           </Button>
         )}
         {isOpen(t) && (
@@ -403,7 +403,7 @@ function ReviewForm({
       </div>
       {askReason && !reason && now !== "objective" && (
         <p className="text-xs text-muted-foreground">
-          Chọn nguyên nhân thì mới xác nhận khách quan được.
+          Chọn nguyên nhân thì mới chọn Không tính lỗi được.
         </p>
       )}
     </div>

@@ -3,8 +3,8 @@
 --  * Templates get "slot" (Ca sáng / Ca chiều / Ca tối); tasks get guide, category, priority, transferable, assignee, food.
 --  * private.v1_cl_sync(store) opens today's checklists and moves unfinished tasks. It runs whenever anybody opens or uses
 --    the checklist, and dates every move at the end of the shift, so no background job is needed.
---  * KPI: a task that was not done no longer lowers anybody's score by itself. It waits for a manager: khách quan = not
---    counted, chủ quan = not done. Done early by another shift = not counted for the shift it belonged to.
+--  * KPI: a task that was not done no longer lowers anybody's score by itself. It waits for a manager: khách quan (shown as "Không tính lỗi") = not
+--    counted, chủ quan ("Tính lỗi") = not done. Done early by another shift = not counted for the shift it belonged to.
 --  * Điểm chủ động (initiative_points) are given by Quản lý and above only, never by a tick. Nhân viên and Trưởng ca are not
 --    told about them anywhere (Owner 2026-12-24). They are kept apart and never enter KPI or bonus.
 -- New tables have no client grants: the app only reaches them through the functions below.
@@ -372,7 +372,7 @@ $a$),
     ('public.brewsip_task_result_save(uuid,uuid,uuid,text,text)', $a$  INSERT INTO public.checklist_task_results(run_id, store_id$a$, $a$  -- 61: one place to decide about work a shift did not finish
   IF _result IS DISTINCT FROM (SELECT t.result FROM public.checklist_task_results t WHERE t.run_id=_run AND t.item_id=_item) THEN
     IF EXISTS (SELECT 1 FROM public.checklist_tasks c WHERE c.run_id=_run AND c.item_id=_item AND c.review_status<>'none') THEN
-      RAISE EXCEPTION 'Ca này chưa làm xong việc đó. Hãy xác nhận khách quan hay chủ quan ở tab Việc tồn đọng.'; END IF;
+      RAISE EXCEPTION 'Ca này chưa làm xong việc đó. Hãy chọn Tính lỗi hay Không tính lỗi ở tab Việc tồn đọng.'; END IF;
     IF _result IN ('failed','missed') AND reason IS NULL THEN RAISE EXCEPTION 'Ghi lý do không đạt hoặc không làm'; END IF;
   END IF;
   INSERT INTO public.checklist_task_results(run_id, store_id$a$),
@@ -623,13 +623,13 @@ BEGIN
     PERFORM private.v1_cl_event(k, 'cancel', jsonb_build_object('note', txt));
   ELSIF _action = 'review' THEN
     was := _data->>'decision';
-    IF was IS NULL OR was NOT IN ('objective','subjective','done') THEN RAISE EXCEPTION 'Chọn khách quan, chủ quan hoặc đã làm'; END IF;
+    IF was IS NULL OR was NOT IN ('objective','subjective','done') THEN RAISE EXCEPTION 'Chọn Không tính lỗi, Tính lỗi hoặc Đã làm'; END IF;
     IF k.review_status = 'none' THEN RAISE EXCEPTION 'Việc này chưa cần xác nhận'; END IF;
     IF k.review_status = was THEN RAISE EXCEPTION 'Việc này đang được xác nhận như vậy rồi'; END IF;
     SELECT * INTO m FROM public.checklist_task_transfers x WHERE x.task_id = k.id AND x.seq = 1;
     IF own OR (NOT private.is_owner() AND ((m.reported_by = uid AND NOT m.reason_by_manager) OR (m.id IS NULL AND k.blocked_by = uid))) THEN
       RAISE EXCEPTION 'Không tự xác nhận lý do của chính mình' USING ERRCODE = '42501'; END IF;
-    IF was = 'subjective' AND txt = '' THEN RAISE EXCEPTION 'Ghi lý do vì sao là chủ quan'; END IF;
+    IF was = 'subjective' AND txt = '' THEN RAISE EXCEPTION 'Ghi lý do vì sao tính lỗi'; END IF;
     PERFORM private.v1_require_open(k.store_id, k.origin_date);
     -- Nobody wrote why: the manager picks it. Never guessed, and khách quan needs a cause.
     why := _data->>'reason';
@@ -638,9 +638,9 @@ BEGIN
         IF why NOT IN ('busy','understaffed','no_stock','equipment','priority','untrained','other') THEN RAISE EXCEPTION 'Lý do không hợp lệ'; END IF;
         IF why = 'other' AND txt = '' THEN RAISE EXCEPTION 'Ghi rõ lý do khác là gì'; END IF;
         UPDATE public.checklist_task_transfers SET reason = why, note = CASE WHEN why = 'other' THEN txt ELSE '' END, reported_by = uid, reported_at = now(), reason_by_manager = true WHERE id = m.id;
-      ELSIF was = 'objective' AND m.reason IS NULL THEN RAISE EXCEPTION 'Chưa có ai ghi lý do. Chọn nguyên nhân khách quan.'; END IF;
+      ELSIF was = 'objective' AND m.reason IS NULL THEN RAISE EXCEPTION 'Chưa có ai ghi lý do. Chọn nguyên nhân trước.'; END IF;
     ELSE why := NULL; END IF;
-    IF was = 'objective' AND m.id IS NULL AND k.block_reason IS NULL AND txt = '' THEN RAISE EXCEPTION 'Ghi nguyên nhân khách quan'; END IF;
+    IF was = 'objective' AND m.id IS NULL AND k.block_reason IS NULL AND txt = '' THEN RAISE EXCEPTION 'Ghi nguyên nhân không tính lỗi'; END IF;
     pre := k.review_status;
     IF was = 'done' THEN
       IF NOT private.v1_cl_open(k.status) THEN RAISE EXCEPTION 'Việc này đã được làm xong hoặc đã hủy'; END IF;
@@ -651,7 +651,7 @@ BEGIN
     END IF;
     UPDATE public.checklist_tasks SET review_status = was, reviewed_by = uid, reviewed_at = now(), review_note = txt WHERE id = k.id;
     UPDATE public.checklist_task_results SET result = CASE was WHEN 'objective' THEN 'exempt' WHEN 'subjective' THEN 'missed' ELSE 'done' END,
-      result_reason = coalesce(nullif(txt,''), 'Lý do khách quan'), verified_by = uid, verified_at = now(), updated_at = now()
+      result_reason = coalesce(nullif(txt,''), 'Không tính lỗi'), verified_by = uid, verified_at = now(), updated_at = now()
       WHERE run_id = k.run_id AND item_id = k.item_id AND result IS NOT NULL;
     PERFORM private.v1_cl_event(k, 'review', jsonb_build_object('decision', was, 'from', nullif(pre, 'pending'), 'reason', why, 'note', nullif(txt,'')));
     PERFORM private.v1_cl_sync(k.store_id);
