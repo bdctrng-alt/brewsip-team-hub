@@ -398,7 +398,9 @@ export function TaskCard({ t, d }: { t: Task; d: Day }) {
           )}
           {isDone(t) && (
             <p className="mt-1 text-sm text-muted-foreground">
-              {t.done_name ?? "Quản lý xác nhận"} · {dmhm(t.done_at!)}
+              {t.done_name ?? "Quản lý xác nhận"} ·{" "}
+              {t.done_slot && away ? `${SLOTS[t.done_slot].toLowerCase()} · ` : ""}
+              {dmhm(t.done_at!)}
               {t.expires_at ? ` · dùng đến ${dmhm(t.expires_at)}` : ""}
             </p>
           )}

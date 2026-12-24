@@ -143,7 +143,9 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
         {isDone(t) && (
           <>
             {" "}
-            · Người hoàn thành: <b>{t.done_name ?? "quản lý xác nhận"}</b> ({dmhm(t.done_at!)})
+            · Người hoàn thành: <b>{t.done_name ?? "quản lý xác nhận"}</b> (
+            {t.done_slot ? `${SLOTS[t.done_slot].toLowerCase()}, ` : ""}
+            {dmhm(t.done_at!)})
           </>
         )}
       </p>
