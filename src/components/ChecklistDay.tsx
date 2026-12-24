@@ -426,17 +426,6 @@ export function TaskCard({ t, d }: { t: Task; d: Day }) {
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {d.can_perform && open && t.status !== "in_progress" && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="min-h-10 px-2.5"
-            disabled={pending}
-            onClick={() => act({ task: t.id, action: "start" })}
-          >
-            Nhận việc
-          </Button>
-        )}
         {d.can_perform && open && (
           <Button
             size="sm"
@@ -445,7 +434,7 @@ export function TaskCard({ t, d }: { t: Task; d: Day }) {
             disabled={pending}
             onClick={() => setPanel(panel === "block" ? null : "block")}
           >
-            Chưa làm được
+            Báo trở ngại
           </Button>
         )}
         {d.can_perform && needsReason && (
@@ -602,7 +591,7 @@ function ReasonPanel({
     <div className="mt-3 space-y-3 rounded-lg bg-muted/60 p-3 text-sm">
       <fieldset className="space-y-1">
         <legend className="mb-1 font-medium">
-          {action === "block" ? "Vì sao chưa làm được?" : "Vì sao ca đó chưa xong?"}
+          {action === "block" ? "Bạn gặp trở ngại gì?" : "Vì sao ca đó chưa xong?"}
         </legend>
         {Object.entries(REASONS).map(([k, v]) => (
           <label
@@ -637,7 +626,7 @@ function ReasonPanel({
           disabled={pending || !reason || (reason === "other" && !note.trim())}
           onClick={() => reason && onSave({ task: t.id, action, reason, note, paths })}
         >
-          {pending ? "Đang lưu…" : "Gửi lý do"}
+          {pending ? "Đang lưu…" : action === "block" ? "Gửi báo trở ngại" : "Gửi lý do"}
         </Button>
         <Button className="min-h-11" variant="outline" onClick={onCancel}>
           Đóng

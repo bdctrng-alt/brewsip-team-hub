@@ -32,7 +32,7 @@ export const STATUS: Record<TaskStatus, { label: string; tone: string }> = {
   in_progress: { label: "Đang làm", tone: "bg-blue-100 text-blue-900" },
   completed: { label: "Đã xong", tone: "bg-green-100 text-green-900" },
   completed_early: { label: "Ca khác làm trước", tone: "bg-teal-100 text-teal-900" },
-  blocked: { label: "Vướng, chưa làm được", tone: "bg-red-100 text-red-900" },
+  blocked: { label: "Có trở ngại", tone: "bg-red-100 text-red-900" },
   transferred: { label: "Ca trước chuyển sang", tone: "bg-amber-100 text-amber-950" },
   cancelled: { label: "Đã hủy", tone: "bg-slate-100 text-slate-600" },
 };
@@ -154,7 +154,7 @@ export const EVENT: Record<string, string> = {
   start: "bắt đầu làm",
   done: "đánh dấu xong",
   undo: "bỏ tick",
-  block: "báo chưa làm được",
+  block: "báo trở ngại",
   explain: "bổ sung lý do",
   assign: "đổi người phụ trách",
   cancel: "hủy việc",
@@ -249,17 +249,7 @@ export function age(from: string, now = Date.now()) {
 export const dayInput = z.object({ store: z.uuid(), date: z.iso.date().optional() });
 export const actInput = z.object({
   task: z.uuid(),
-  action: z.enum([
-    "start",
-    "done",
-    "undo",
-    "block",
-    "explain",
-    "assign",
-    "cancel",
-    "review",
-    "reject",
-  ]),
+  action: z.enum(["done", "undo", "block", "explain", "assign", "cancel", "review", "reject"]),
   note: z.string().max(1000).optional(),
   reason: z.enum(["busy", "understaffed", "no_stock", "equipment", "priority", "other"]).optional(),
   paths: z.array(pathSchema).max(10).optional(),
