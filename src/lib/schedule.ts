@@ -125,6 +125,22 @@ export function isoWeekday(d: string) {
 export function weekStartOf(d: string) {
   return addDays(d, 1 - isoWeekday(d));
 }
+export function nextWeekOf(d: string) {
+  return addDays(weekStartOf(d), 7);
+}
+/** Friday, the last day to register for next week: staff are reminded on Tổng quan. */
+export function isRegisterReminderDay(d: string) {
+  return isoWeekday(d) === 5;
+}
+/** The caller can still register for this week at this store and has not picked any shift. */
+export function needsRegistration(w: ScheduleWeek) {
+  return (
+    !!w.my_employee_id &&
+    w.registration_open &&
+    w.shift_types.some((t) => t.active) &&
+    !w.registrations.some((r) => r.employee_id === w.my_employee_id)
+  );
+}
 export function weekDays(week: string) {
   return Array.from({ length: 7 }, (_, i) => addDays(week, i));
 }
