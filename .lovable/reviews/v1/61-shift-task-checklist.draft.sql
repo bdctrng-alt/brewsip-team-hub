@@ -393,7 +393,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     -- 30 minutes late without a punch = did not come.
     WHERE p.b > now() - interval '30 minutes' AND (p.employee_id <> _me OR p.b > now()) AND NOT EXISTS (SELECT 1 FROM public.attendance_records r WHERE r.assignment_id = p.id)
       AND least(p.e, private.v1_cl_end(h, _date, _slot)) - greatest(p.b, now()) >= interval '30 minutes') $$;
--- What the caller has to explain before Ra ca: work given to them, and shared work of a shift that is over (nobody explained it yet) or that they are the last one of.
+-- What the caller has to explain before Ra ca: work given to them, and shared work they are the last one of the shift for (over or still running) that nobody explained yet.
 -- "slot" = the running shift that ends with them.
 CREATE FUNCTION private.v1_cl_leaving(o public.attendance_records) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE none jsonb := '{"slot": null, "tasks": []}'; h time[]; mine text[]; s text; j jsonb;
@@ -407,7 +407,10 @@ BEGIN
   FROM (SELECT t.*, m.id IS NOT NULL AS moved, coalesce(q.assigned_to = o.employee_id OR t.helper_id = o.employee_id, false) AS personal
     FROM public.checklist_tasks t LEFT JOIN public.checklist_task_results q ON q.run_id = t.run_id AND q.item_id = t.item_id
     LEFT JOIN public.checklist_task_transfers m ON m.task_id = t.id AND m.seq = 1 AND m.reason IS NULL AND t.review_status = 'pending' AND t.origin_date = o.work_date AND t.origin_slot = ANY(mine)
-      AND (q.assigned_to IS NULL OR q.assigned_to = o.employee_id)
+      -- Shared work is not asked from ca sáng while a Full sáng person is still in: they can finish it, and answer for it at their own Ra ca.
+      AND (q.assigned_to = o.employee_id OR (q.assigned_to IS NULL AND NOT EXISTS (SELECT 1 FROM public.attendance_records r JOIN public.employees e ON e.id = r.employee_id
+        WHERE r.store_id = o.store_id AND r.work_date = o.work_date AND r.employee_id <> o.employee_id AND r.check_in_at IS NOT NULL AND r.check_out_at IS NULL
+          AND private.v1_role_rank(private.v1_user_role_at(e.user_id, o.store_id)) BETWEEN 10 AND 20 AND private.v1_cl_stays(o.store_id, e.user_id, o.work_date, t.origin_slot) > now())))
     WHERE t.store_id = o.store_id AND t.status <> 'cancelled' AND (m.id IS NOT NULL
       OR (private.v1_cl_open(t.status) AND t.stopped_at IS NULL AND t.block_reason IS NULL AND t.holder_date = o.work_date AND t.holder_slot = ANY(mine)
         AND (t.helper_id = o.employee_id OR (t.carry_count = 0 AND (q.assigned_to = o.employee_id OR (q.assigned_to IS NULL AND t.holder_slot = s))))))) c;

@@ -85,13 +85,26 @@ select plan_e(6,'07:00','09:45','07:00'), plan_e(9,'07:00','14:30','07:00'), pla
 select hours_e('07:00','09:45','18:00','23:00'); select open_e();
 select t('C over: moved by itself, no reason yet', k.carry_count=1 and k.holder_slot='afternoon') from te('E lau quầy') k;
 select t('C ca chiều is not asked for ca sáng', asks(13)='-');
-select t('C ca sáng is asked', asks(6)='E lau quầy, E ủ trà, E chốt két' and out_e(6,'busy')='OK 0');
-select t('C reason on ca sáng', m.reason='busy' and m.reported_by=u(6)) from checklist_task_transfers m where task_id=(te('E lau quầy')).id;
-select t('C not asked twice; own work still is', asks(9)='E của N9');
+select t('C ca sáng is not asked while Full sáng is in', asks(6)='-' and out_e(6,null)='OK 0');
+select t('C Full sáng answers for it: '||a, a='E lau quầy, E ủ trà, E chốt két, E của N9') from asks(9) a;
 select t('C Full sáng finishes it', ge(9,'E lau quầy','done')='OK');
 select t('C …ca sáng did it in time', k.review_status='none' and k.done_slot='morning' and k.done_by=u(9)) from te('E lau quầy') k;
 select t('C ca chiều does it: still a miss of ca sáng', ge(13,'E ủ trà','done')='OK'); select t('C …as stored', k.review_status='pending' and k.done_slot='afternoon') from te('E ủ trà') k;
+select t('C done by ca chiều: Full sáng still says why', asks(9)='E ủ trà, E chốt két, E của N9');
+select t('C ca sáng may write it later without being asked', ge(6,'E ủ trà','explain','{"reason":"busy"}')='OK' and asks(9)='E chốt két, E của N9');
 select t('C own work left: reason, no hand-over (ca chiều is there)', out_e(9,'equipment')='OK 0' and (te('E chiều')).carry_count=0);
+rollback;
+-- no Full sáng: two of ca sáng leave one after the other, the first is asked, nobody twice
+begin;
+select plan_e(6,'07:00','09:45','07:00'), plan_e(14,'07:00','09:45','07:00'), plan_e(13,'09:45','18:00','09:45'); select open_e(); select hours_e('07:00','09:45','18:00','23:00');
+select t('C ca sáng only: asked', asks(6)='E lau quầy, E ủ trà, E chốt két' and out_e(6,'busy')='OK 0');
+select t('C reason on ca sáng', m.reason='busy' and m.reported_by=u(6)) from checklist_task_transfers m where task_id=(te('E lau quầy')).id;
+select t('C not asked twice', asks(14)='-');
+rollback;
+-- Full sáng already left, or never came
+begin;
+select plan_e(6,'07:00','09:45','07:00'), plan_e(9,'07:00','14:30'); select open_e(); select hours_e('07:00','09:45','18:00','23:00');
+select t('C Full sáng not in: ca sáng is asked', asks(6)='E lau quầy, E ủ trà, E chốt két');
 rollback;
 -- Full sáng an hour and more after the end; a ca sáng person at that time does not count
 begin;
