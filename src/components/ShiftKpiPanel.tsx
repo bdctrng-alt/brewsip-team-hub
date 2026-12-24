@@ -206,10 +206,10 @@ function TaskRow({
           </option>
         ))}
       </select>
-      {(result === "exempt" || result === "failed") && (
+      {["exempt", "failed", "missed"].includes(result) && (
         <Input
           aria-label={`Lý do ${item.label}`}
-          placeholder="Lý do"
+          placeholder="Lý do (bắt buộc)"
           className="h-8 w-48"
           value={reason}
           onChange={(e) => setReason(e.target.value)}

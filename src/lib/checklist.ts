@@ -10,14 +10,18 @@ export const slotSchema = z.enum(["morning", "afternoon", "evening"]);
 export const REASONS = {
   busy: "Khách đông, không đủ thời gian",
   understaffed: "Thiếu nhân sự",
-  no_stock: "Thiếu nguyên liệu",
-  equipment: "Thiết bị gặp sự cố",
-  priority: "Phát sinh việc ưu tiên khác",
+  no_stock: "Thiếu nguyên liệu, vật tư",
+  equipment: "Thiết bị hỏng hoặc gặp sự cố",
+  priority: "Phát sinh công việc ưu tiên khác",
+  untrained: "Chưa được hướng dẫn hoặc chưa rõ quy trình",
   other: "Lý do khác",
 } as const;
 export type Reason = keyof typeof REASONS;
+export const NO_REASON = "Chưa ghi lý do";
+/** Marked "Không đạt" or "Miễn" by a manager: the shift never reported it as unfinished, so there is no reason to ask for. */
+export const GRADED = "Quản lý chấm không đạt hoặc miễn";
 export const reasonText = (r: string | null | undefined) =>
-  r && r in REASONS ? REASONS[r as Reason] : "Chưa ghi lý do";
+  r && r in REASONS ? REASONS[r as Reason] : r === "graded" ? GRADED : NO_REASON;
 
 export type TaskStatus =
   | "pending"
@@ -31,17 +35,17 @@ export const STATUS: Record<TaskStatus, { label: string; tone: string }> = {
   pending: { label: "Chưa làm", tone: "bg-slate-100 text-slate-800" },
   in_progress: { label: "Đang làm", tone: "bg-blue-100 text-blue-900" },
   completed: { label: "Đã xong", tone: "bg-green-100 text-green-900" },
-  completed_early: { label: "Ca khác làm trước", tone: "bg-teal-100 text-teal-900" },
-  blocked: { label: "Có trở ngại", tone: "bg-red-100 text-red-900" },
+  completed_early: { label: "Ca khác đã làm trước", tone: "bg-teal-100 text-teal-900" },
+  blocked: { label: "Chưa làm được", tone: "bg-red-100 text-red-900" },
   transferred: { label: "Ca trước chuyển sang", tone: "bg-amber-100 text-amber-950" },
   cancelled: { label: "Đã hủy", tone: "bg-slate-100 text-slate-600" },
 };
 export type ReviewStatus = "none" | "pending" | "objective" | "subjective" | "done";
 export const REVIEW: Record<Exclude<ReviewStatus, "none">, { label: string; tone: string }> = {
-  pending: { label: "Chờ quản lý xác nhận", tone: "bg-violet-100 text-violet-900" },
+  pending: { label: "Chờ xác nhận", tone: "bg-violet-100 text-violet-900" },
   objective: { label: "Khách quan, không trừ điểm", tone: "bg-green-100 text-green-900" },
-  subjective: { label: "Chủ quan", tone: "bg-red-100 text-red-900" },
-  done: { label: "Quản lý xác nhận đã làm", tone: "bg-green-100 text-green-900" },
+  subjective: { label: "Chủ quan", tone: "bg-orange-100 text-orange-950" },
+  done: { label: "Đã làm nhưng quên tick", tone: "bg-green-100 text-green-900" },
 };
 export const PRIORITY = {
   high: "Ưu tiên cao",
@@ -59,6 +63,8 @@ export type Move = {
   note: string;
   paths: string[];
   reported_by: string | null;
+  /** Nobody of that shift wrote a reason, so the manager did when confirming. */
+  by_manager: boolean;
   started_by: string | null;
   assigned_to: string | null;
   at: string;
@@ -152,7 +158,7 @@ export const EVENT: Record<string, string> = {
   start: "bắt đầu làm",
   done: "đánh dấu xong",
   undo: "bỏ tick",
-  block: "báo trở ngại",
+  block: "báo chưa làm được",
   explain: "bổ sung lý do",
   assign: "đổi người phụ trách",
   cancel: "hủy việc",
@@ -164,6 +170,30 @@ export const isOpen = (t: Pick<Task, "status">) =>
   ["pending", "in_progress", "blocked", "transferred"].includes(t.status);
 export const isDone = (t: Pick<Task, "status">) =>
   t.status === "completed" || t.status === "completed_early";
+/** Can still be done now. A task that must stay in its own shift (chốt két) ends with that shift. */
+export const isLive = (t: Pick<Task, "status" | "stopped_at" | "transferable">) =>
+  isOpen(t) && (!t.stopped_at || t.transferable);
+/** "Còn tồn", same rule as private.v1_cl_stuck. */
+export const isStuck = (
+  t: Pick<Task, "status" | "carry_count" | "transferable" | "review_status">,
+) => isOpen(t) && t.carry_count > 0 && (t.transferable || t.review_status === "pending");
+/** Left for more than a day: somebody has to step in. Same rule as "checklist_stuck" on Tổng quan. */
+export const isOld = (t: Task, now = Date.now()) =>
+  isStuck(t) && t.transferable && !!t.moves[0] && now - Date.parse(t.moves[0].at) > 24 * 3_600_000;
+/** The first hand-over nobody explained. Once a manager has decided, the shift it belonged to is not asked again. */
+export const unexplained = (t: Pick<Task, "moves" | "review_status">) =>
+  t.moves.find((m) => !m.reason && (m.seq > 1 || t.review_status === "pending"));
+/** Colour of a card: a person must see at a glance what kind of task it is. */
+export function cardTone(t: Task, ahead = false) {
+  if (t.status === "cancelled") return "border-l-slate-300 bg-card opacity-75";
+  if (t.status === "completed_early") return "border-l-teal-500 bg-teal-50";
+  if (isDone(t) && t.review_status === "pending") return "border-l-violet-500 bg-violet-50";
+  if (isDone(t)) return "border-l-green-600 bg-green-50";
+  if (!isLive(t)) return "border-l-violet-500 bg-violet-50";
+  if (t.carry_count > 0) return "border-l-amber-500 bg-amber-50";
+  if (t.status === "blocked") return "border-l-red-500 bg-red-50";
+  return `bg-card ${ahead ? "border-l-teal-500" : "border-l-slate-400"}`;
+}
 const idx = (s: Slot) => slotKeys.indexOf(s);
 const rank = { high: 0, normal: 1, low: 2 };
 /** Open first, then by priority and deadline; finished ones go to the bottom. */
@@ -178,20 +208,22 @@ export function sortTasks(tasks: Task[]) {
 
 /**
  * The lists a person at the counter needs: own shift, what earlier shifts left, what can be done early for
- * later shifts today, and what this person already did for other shifts. A task is in one list only.
+ * later shifts today, and what this person already did for other shifts (early, or left by an earlier shift). A task is in one list only.
  */
 export function staffLists(d: ChecklistDay) {
   const mine = d.my_slots.length ? d.my_slots : [d.now_slot];
   const own: Task[] = [];
   const backlog: Task[] = [];
   const ahead: Task[] = [];
-  const helped: Task[] = [];
+  const early: Task[] = [];
+  const rescued: Task[] = [];
   for (const t of d.tasks) {
     const today = t.origin_date === d.today;
-    if (isOpen(t) && t.carry_count > 0 && !t.stopped_at) backlog.push(t);
+    if (isLive(t) && t.carry_count > 0) backlog.push(t);
     else if (today && mine.includes(t.origin_slot)) own.push(t);
-    else if (isDone(t) && t.mine && t.done_date === d.today) helped.push(t);
-    else if (today && isOpen(t) && !t.stopped_at) {
+    else if (isDone(t) && t.mine && t.done_date === d.today)
+      (t.status === "completed_early" ? early : rescued).push(t);
+    else if (today && isLive(t)) {
       // Chốt két, đóng cửa… only make sense in their own shift: never offered early.
       if (idx(t.origin_slot) <= idx(d.now_slot)) own.push(t);
       else if (t.transferable) ahead.push(t);
@@ -202,7 +234,8 @@ export function staffLists(d: ChecklistDay) {
     own: sortTasks(own),
     backlog: sortTasks(backlog),
     ahead: sortTasks(ahead),
-    helped,
+    early,
+    rescued,
   };
 }
 
@@ -213,7 +246,7 @@ export function dayTotals(d: Pick<ChecklistDay, "tasks" | "date">) {
     total: day.length,
     done: day.filter(isDone).length,
     open: day.filter(isOpen).length,
-    backlog: d.tasks.filter((t) => isOpen(t) && t.carry_count > 0).length,
+    backlog: d.tasks.filter(isStuck).length,
     early: day.filter((t) => t.status === "completed_early").length,
     review: d.tasks.filter((t) => t.review_status === "pending").length,
   };
@@ -237,16 +270,28 @@ export function age(from: string, now = Date.now()) {
 }
 
 export const dayInput = z.object({ store: z.uuid(), date: z.iso.date().optional() });
-export const actInput = z.object({
-  task: z.uuid(),
-  action: z.enum(["done", "undo", "block", "explain", "assign", "cancel", "review", "reject"]),
-  note: z.string().max(1000).optional(),
-  reason: z.enum(["busy", "understaffed", "no_stock", "equipment", "priority", "other"]).optional(),
-  paths: z.array(pathSchema).max(10).optional(),
-  sop_ok: z.boolean().optional(),
-  employee: z.uuid().nullable().optional(),
-  decision: z.enum(["objective", "subjective", "done"]).optional(),
-});
+export const reasonSchema = z.enum(Object.keys(REASONS) as [Reason, ...Reason[]]);
+export const actInput = z
+  .object({
+    task: z.uuid(),
+    action: z.enum(["done", "undo", "block", "explain", "assign", "cancel", "review", "reject"]),
+    note: z.string().max(1000).optional(),
+    reason: reasonSchema.optional(),
+    /** explain: which hand-over. */
+    seq: z.number().int().min(1).optional(),
+    paths: z.array(pathSchema).max(10).optional(),
+    sop_ok: z.boolean().optional(),
+    employee: z.uuid().nullable().optional(),
+    decision: z.enum(["objective", "subjective", "done"]).optional(),
+  })
+  .refine((d) => !["block", "explain"].includes(d.action) || !!d.reason, {
+    message: "Chọn lý do chưa làm được.",
+    path: ["reason"],
+  })
+  .refine((d) => d.reason !== "other" || !!d.note?.trim(), {
+    message: "Ghi rõ lý do khác là gì.",
+    path: ["note"],
+  });
 export type ActInput = z.infer<typeof actInput>;
 export const backlogInput = z.object({
   store: z.uuid(),
@@ -265,16 +310,19 @@ export const reportInput = z.object({
   reason: z.string().max(20).optional(),
 });
 export type ReportInput = z.infer<typeof reportInput>;
+/** assigned = on_time + early + forgot + objective + subjective + waiting + open. The others count some of the same tasks. */
 export type Counts = {
   assigned: number;
   on_time: number;
   early: number;
-  moved: number;
-  undone: number;
-  missed: number;
+  forgot: number;
   objective: number;
   subjective: number;
   waiting: number;
+  open: number;
+  moved: number;
+  undone: number;
+  missed: number;
   repeated: number;
 };
 export type Report = {
@@ -285,21 +333,17 @@ export type Report = {
   stores: (Counts & { key: string; name: string })[];
   categories: (Counts & { key: string })[];
   tasks: (Counts & { key: string; name: string })[];
-  reasons: { key: string; count: number }[];
-  people: {
+  reasons: (Counts & { key: string })[];
+  /** Tasks of shifts where nobody is known to have worked. */
+  nobody: Counts | null;
+  people: (Counts & {
     id: string;
     name: string;
-    assigned: number;
-    on_time: number;
-    missed: number;
-    objective: number;
-    subjective: number;
-    waiting: number;
     done: number;
-    early: number;
+    ahead: number;
     rescued: number;
     points: number;
-  }[];
+  })[];
   filters: { people: { id: string; name: string }[]; categories: string[] };
 };
 /** The shift a template belongs to; same rule as private.v1_cl_slot_of for templates made before SQL 61. */

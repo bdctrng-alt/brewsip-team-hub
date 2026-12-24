@@ -142,8 +142,9 @@ select t('waits again, then given again', jsonb_path_exists(brewsip_initiative_l
 -- Report and backlog
 select act(4);
 create temp table rp as select brewsip_checklist_report('2026-12-23','2026-12-23',u(903)) j;
-select t('report totals', (j#>>'{total,assigned}')::int=8 and (j#>>'{total,early}')::int=1 and (j#>>'{total,objective}')::int=1 and (j#>>'{total,subjective}')::int=2 and (j#>>'{total,points}')::int=2 and (j#>>'{total,on_time}')::int=1) from rp;
-select t('report parts add up', (select sum((x->>'assigned')::int) from jsonb_array_elements(j->'slots') x)=8 and jsonb_array_length(j->'stores')=1) from rp;
+-- Vệ sinh tủ mát was cancelled after its shift missed it: it still counts as waiting.
+select t('report totals', (j#>>'{total,assigned}')::int=9 and (j#>>'{total,early}')::int=1 and (j#>>'{total,forgot}')::int=1 and (j#>>'{total,objective}')::int=1 and (j#>>'{total,subjective}')::int=2 and (j#>>'{total,waiting}')::int=4 and (j#>>'{total,points}')::int=2) from rp;
+select t('report parts add up', (select sum((x->>'assigned')::int) from jsonb_array_elements(j->'slots') x)=9 and jsonb_array_length(j->'stores')=1) from rp;
 select t('report by reason', (brewsip_checklist_report('2026-12-23','2026-12-23',u(903),null,null,null,'busy')#>>'{total,assigned}')::int=1);
 select t('report by person', (brewsip_checklist_report('2026-12-23','2026-12-23',u(903),u(109))#>>'{people,0,name}')='N9');
 select t('backlog lists moved tasks', jsonb_path_exists(brewsip_checklist_backlog(u(903),'2026-12-23','2026-12-23'),'$.tasks[*] ? (@.label=="Rửa máy").moves[2]'));

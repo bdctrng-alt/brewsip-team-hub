@@ -13,6 +13,7 @@ import { actOnTask, getChecklistDay, getTaskHistory } from "@/lib/checklist.func
 import {
   age,
   canUndo,
+  cardTone,
   dayTotals,
   dm,
   dmhm,
@@ -20,6 +21,8 @@ import {
   hm,
   isDone,
   isLate,
+  isLive,
+  isOld,
   isOpen,
   PRIORITY,
   REASONS,
@@ -29,6 +32,7 @@ import {
   sortTasks,
   staffLists,
   STATUS,
+  unexplained,
   type ActInput,
   type ChecklistDay as Day,
   type Move,
@@ -119,7 +123,12 @@ export function ChecklistDay({ store, date }: { store: string; date?: string }) 
 function StaffDay({ d }: { d: Day }) {
   const l = staffLists(d);
   const todo = l.own.filter(isOpen);
-  const done = [...l.own.filter(isDone), ...l.helped];
+  const done = [
+    { title: "Việc của ca mình", list: l.own.filter(isDone) },
+    { title: "Bạn làm trước cho ca sau", list: l.early },
+    { title: "Bạn xử lý việc ca trước để lại", list: l.rescued },
+  ].filter((g) => g.list.length > 0);
+  const doneCount = done.reduce((n, g) => n + g.list.length, 0);
   const must = todo.length + l.backlog.length;
   const names = l.slots.map((s) => SLOTS[s].toLowerCase()).join(" + ");
   const hours = d.slots.filter((s) => l.slots.includes(s.slot));
@@ -171,7 +180,7 @@ function StaffDay({ d }: { d: Day }) {
         title={`Việc ${names} phải làm`}
         note={
           todo.length
-            ? "Bấm ô vuông khi làm xong. Không làm được thì bấm “Báo trở ngại”."
+            ? "Bấm ô vuông khi làm xong. Không làm được thì bấm “Chưa làm được” và chọn lý do."
             : l.own.length
               ? "Đã xong hết việc của ca. Cảm ơn bạn!"
               : "Ca này không có việc nào."
@@ -185,12 +194,10 @@ function StaffDay({ d }: { d: Day }) {
       {l.backlog.length > 0 && (
         <Section
           title={`Ca trước để lại, cần làm tiếp (${l.backlog.length})`}
-          note="Lỗi không tính sang ca bạn."
+          note="Làm xong thì bấm ô vuông. Lỗi không tính sang ca bạn."
           tone="border-amber-400 bg-amber-50/60"
         >
-          {l.backlog.map((t) => (
-            <TaskCard key={t.id} t={t} d={d} />
-          ))}
+          <ShortList tasks={l.backlog} d={d} />
         </Section>
       )}
       <Section
@@ -214,18 +221,41 @@ function StaffDay({ d }: { d: Day }) {
           </div>
         ))}
       </Section>
-      {done.length > 0 && (
+      {doneCount > 0 && (
         <details className="mb-5 rounded-xl border border-green-300 p-3">
           <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 font-semibold">
-            Đã xong hôm nay ({done.length})
+            Đã xong hôm nay ({doneCount})
             <ChevronDown className="size-5 shrink-0" aria-hidden />
           </summary>
-          <div className="mt-2 space-y-2">
-            {done.map((t) => (
-              <TaskCard key={t.id} t={t} d={d} />
-            ))}
-          </div>
+          {done.map((g) => (
+            <div key={g.title} className="mt-2 space-y-2">
+              <h3 className="pt-1 text-sm font-semibold">
+                {g.title} ({g.list.length})
+              </h3>
+              {g.list.map((t) => (
+                <TaskCard key={t.id} t={t} d={d} />
+              ))}
+            </div>
+          ))}
         </details>
+      )}
+    </>
+  );
+}
+
+/** Work left by earlier shifts must be seen, but not push the shift's own list off the screen. */
+function ShortList({ tasks, d }: { tasks: Task[]; d: Day }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? tasks : tasks.slice(0, 2);
+  return (
+    <>
+      {shown.map((t) => (
+        <TaskCard key={t.id} t={t} d={d} />
+      ))}
+      {tasks.length > 2 && (
+        <Button variant="outline" className="min-h-11 w-full" onClick={() => setAll(!all)}>
+          {all ? "Thu gọn" : `Xem thêm ${tasks.length - 2} việc`}
+        </Button>
       )}
     </>
   );
@@ -274,9 +304,7 @@ function ManagerDay({ d }: { d: Day }) {
           title={`Việc tồn từ hôm trước (${backlog.length})`}
           tone="border-amber-400 bg-amber-50/60"
         >
-          {backlog.map((t) => (
-            <TaskCard key={t.id} t={t} d={d} />
-          ))}
+          <ShortList tasks={backlog} d={d} />
         </Section>
       )}
       <BySlot d={d} />
@@ -384,17 +412,22 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
     setPanel(null);
     if (isDone(r)) toast.success("Đã xong.", { id: "saved", duration: 2000 });
   });
-  const open = isOpen(t) && !t.stopped_at;
+  const open = isLive(t);
   // Just after the shift: ticking something already done is still allowed.
   const grace = !!t.stopped_at && Date.now() < Date.parse(t.stopped_at) + 60 * 60_000;
   const canTick = d.can_perform && isOpen(t) && (open || grace) && t.origin_date <= d.today;
   const asks = t.evidence_required || t.food;
-  const away = t.origin_date !== d.today || t.carry_count > 0 || t.origin_slot !== d.now_slot;
-  const last = t.moves.at(-1);
-  const needsReason = t.review_status === "pending" && t.moves[0] && !t.moves[0].reason;
+  const away =
+    t.origin_date !== d.today ||
+    t.carry_count > 0 ||
+    t.origin_slot !== d.now_slot ||
+    (!!t.done_slot && t.done_slot !== t.origin_slot);
+  const first = t.moves[0];
+  const moved = t.moves.filter((m) => m.to_slot).length;
+  const missing = unexplained(t);
   return (
     <article
-      className={`rounded-lg border bg-card p-3 ${isDone(t) || t.status === "cancelled" ? "opacity-75" : ""} ${t.priority === "high" && isOpen(t) ? "border-l-4 border-l-red-500" : ""}`}
+      className={`rounded-lg border border-l-4 p-3 ${cardTone(t, ahead)}`}
       aria-label={t.label}
     >
       <div className="flex items-start gap-3">
@@ -418,10 +451,15 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
                 {t.status === "in_progress" && t.started_name ? `: ${t.started_name}` : ""}
               </span>
             )}
-            {t.stopped_at && isOpen(t) && (
-              <span className={`${CHIP} bg-red-100 text-red-900`}>Không xong trong ca</span>
+            {isOpen(t) && !open && (
+              <span className={`${CHIP} bg-red-100 text-red-900`}>
+                Không xong trong ca, không được chuyển
+              </span>
             )}
-            {away && !ahead && (
+            {isOld(t) && (
+              <span className={`${CHIP} bg-red-600 text-white`}>Tồn quá lâu, báo quản lý</span>
+            )}
+            {away && !ahead && !(isOpen(t) && first) && (
               <span className={`${CHIP} bg-muted`}>
                 Của {SLOTS[t.origin_slot].toLowerCase()}
                 {t.origin_date !== d.today ? ` ${dm(t.origin_date)}` : ""}
@@ -470,11 +508,11 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
               {t.blocked_name ? ` (${t.blocked_name})` : ""}
             </p>
           )}
-          {isOpen(t) && last && (
+          {isOpen(t) && first && (
             <p className="mt-1 text-sm">
-              {SLOTS[last.from_slot]} chưa xong: {reasonText(last.reason)}
-              {last.note ? ` (${last.note})` : ""}
-              {open ? ` · tồn ${age(t.moves[0]!.at)}` : ""}
+              {SLOTS[first.from_slot]} {dm(first.from_date)} chưa xong: {reasonText(first.reason)}
+              {first.note ? ` (${first.note})` : ""}
+              {open ? ` · đã chuyển ${moved} lần · tồn ${age(first.at)}` : ""}
             </p>
           )}
           {t.review_status !== "none" && (
@@ -489,18 +527,18 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
           <Button
             size="sm"
             variant="outline"
-            className="min-h-10 px-2.5"
+            className="min-h-11 px-3"
             disabled={pending}
             onClick={() => setPanel(panel === "block" ? null : "block")}
           >
-            Báo trở ngại
+            Chưa làm được
           </Button>
         )}
-        {d.can_perform && needsReason && (
+        {d.can_perform && missing && (
           <Button
             size="sm"
             variant="outline"
-            className="min-h-10 px-2.5"
+            className="min-h-11 px-3"
             disabled={pending}
             onClick={() => setPanel(panel === "explain" ? null : "explain")}
           >
@@ -510,7 +548,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
         <Button
           size="sm"
           variant="ghost"
-          className="min-h-10 px-2.5"
+          className="min-h-11 px-3"
           onClick={() => setPanel("detail")}
           aria-label={`Chi tiết: ${t.label}`}
         >
@@ -525,6 +563,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
         <ReasonPanel
           t={t}
           action={panel}
+          {...(panel === "explain" && missing ? { move: missing } : {})}
           pending={pending}
           onCancel={() => setPanel(null)}
           onSave={act}
@@ -620,12 +659,14 @@ function DonePanel({
 function ReasonPanel({
   t,
   action,
+  move,
   pending,
   onCancel,
   onSave,
 }: {
   t: Task;
   action: "block" | "explain";
+  move?: Move;
   pending: boolean;
   onCancel: () => void;
   onSave: Save;
@@ -637,7 +678,9 @@ function ReasonPanel({
     <div className="mt-3 space-y-3 rounded-lg bg-muted/60 p-3 text-sm">
       <fieldset className="space-y-1">
         <legend className="mb-1 font-medium">
-          {action === "block" ? "Bạn gặp trở ngại gì?" : "Vì sao ca đó chưa xong?"}
+          {move
+            ? `Vì sao ${SLOTS[move.from_slot].toLowerCase()} ${dm(move.from_date)} chưa xong?`
+            : "Vì sao chưa làm được?"}
         </legend>
         {Object.entries(REASONS).map(([k, v]) => (
           <label
@@ -657,7 +700,7 @@ function ReasonPanel({
       </fieldset>
       <Textarea
         aria-label="Ghi thêm"
-        placeholder={reason === "other" ? "Ghi rõ lý do" : "Ghi thêm (không bắt buộc)"}
+        placeholder={reason === "other" ? "Ghi rõ lý do (bắt buộc)" : "Ghi thêm (không bắt buộc)"}
         maxLength={1000}
         value={note}
         onChange={(e) => setNote(e.target.value)}
@@ -670,9 +713,19 @@ function ReasonPanel({
         <Button
           className="min-h-11 flex-1"
           disabled={pending || !reason || (reason === "other" && !note.trim())}
-          onClick={() => reason && onSave({ task: t.id, action, reason, note, paths })}
+          onClick={() =>
+            reason &&
+            onSave({
+              task: t.id,
+              action,
+              reason,
+              note,
+              paths,
+              ...(move ? { seq: move.seq } : {}),
+            })
+          }
         >
-          {pending ? "Đang lưu…" : action === "block" ? "Gửi báo trở ngại" : "Gửi lý do"}
+          {pending ? "Đang lưu…" : "Gửi lý do"}
         </Button>
         <Button className="min-h-11" variant="outline" onClick={onCancel}>
           Đóng
@@ -690,11 +743,11 @@ function MoveLine({ m }: { m: Move }) {
       </b>{" "}
       {m.to_slot
         ? `chưa xong, chuyển sang ${SLOTS[m.to_slot].toLowerCase()} ${dm(m.to_date!)} (${dmhm(m.at)})`
-        : `chưa xong, dừng tại đây (${dmhm(m.at)})`}
+        : `chưa xong, không chuyển tiếp (${dmhm(m.at)})`}
       <br />
       Lý do: {reasonText(m.reason)}
       {m.note ? ` (${m.note})` : ""}
-      {m.reported_by ? ` · báo bởi ${m.reported_by}` : ""}
+      {m.reported_by ? ` · ${m.by_manager ? "quản lý ghi" : "người báo"}: ${m.reported_by}` : ""}
       {m.started_by ? ` · đang làm: ${m.started_by}` : ""}
       {m.paths.map((p) => (
         <PrivateFile key={p} path={p} />
@@ -881,7 +934,7 @@ function TaskDialog({
                     {dmhm(e.at)} · <b>{e.by}</b> {EVENT[e.action] ?? e.action}
                     {e.action === "assign" ? `: ${e.detail["to"] ?? "cả ca"}` : ""}
                     {e.action === "review" && e.detail["decision"]
-                      ? `: ${REVIEW[e.detail["decision"] as "done"]?.label ?? ""}`
+                      ? `: ${e.detail["from"] ? `đổi từ “${REVIEW[e.detail["from"] as "done"]?.label ?? ""}” thành ` : ""}“${REVIEW[e.detail["decision"] as "done"]?.label ?? ""}”`
                       : ""}
                     {e.detail["reason"] ? `: ${reasonText(String(e.detail["reason"]))}` : ""}
                     {e.detail["done_by"] ? ` (người đã tick: ${e.detail["done_by"]})` : ""}

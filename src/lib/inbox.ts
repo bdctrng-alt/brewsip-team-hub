@@ -12,6 +12,7 @@ export type InboxKind =
   | "raise"
   | "training"
   | "checklist_review"
+  | "checklist_stuck"
   | "initiative";
 export type InboxItem = {
   kind: InboxKind;
@@ -38,6 +39,7 @@ export const INBOX: Record<InboxKind, { label: string; href: string }> = {
     label: "Việc checklist chưa xong, chờ xác nhận lý do",
     href: "/checklist-ca?tab=ton-dong",
   },
+  checklist_stuck: { label: "Việc checklist tồn quá 1 ngày", href: "/checklist-ca?tab=ton-dong" },
   initiative: {
     label: "Việc nhân viên làm giúp ca khác, chờ xét điểm chủ động",
     href: "/checklist-ca?tab=chu-dong",

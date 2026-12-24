@@ -8,6 +8,8 @@ import { Input } from "./ui/input";
 import { getChecklistReport } from "@/lib/checklist.functions";
 import {
   dm,
+  GRADED,
+  NO_REASON,
   period,
   REASONS,
   reasonText,
@@ -20,16 +22,21 @@ import { localDate } from "@/lib/performance";
 
 const SELECT = "h-11 w-full rounded-md border bg-background px-3";
 const PERIODS = { day: "Ngày", week: "Tuần", month: "Tháng" } as const;
-const COLS: [string, (c: Counts) => ReactNode][] = [
-  ["Tổng", (c) => c.assigned],
+/** The first group adds up to "Tổng"; the second counts some of the same tasks again. */
+const KINDS: [string, (c: Counts) => number][] = [
   ["Đúng ca", (c) => c.on_time],
-  ["Ca khác làm trước", (c) => c.early],
-  ["Chuyển ca", (c) => c.moved],
-  ["Còn tồn", (c) => c.undone],
+  ["Làm trước cho ca khác", (c) => c.early],
+  ["Đã làm nhưng quên tick", (c) => c.forgot],
   ["Khách quan", (c) => c.objective],
   ["Chủ quan", (c) => c.subjective],
   ["Chờ xác nhận", (c) => c.waiting],
+  ["Chưa hết ca", (c) => c.open],
 ];
+const WITHIN: [string, (c: Counts) => number][] = [
+  ["Chuyển ca", (c) => c.moved],
+  ["Còn tồn", (c) => c.undone],
+];
+const COLS: [string, (c: Counts) => number][] = [["Tổng", (c) => c.assigned], ...KINDS, ...WITHIN];
 const share = (n: number, total: number) => (total ? `${Math.round((n / total) * 100)}%` : "—");
 
 /** store "all" adds up every store the person manages. */
@@ -128,7 +135,8 @@ export function ChecklistReport({ store }: { store: string }) {
               {v}
             </option>
           ))}
-          <option value="none">Chưa ghi lý do</option>
+          <option value="none">{NO_REASON}</option>
+          <option value="graded">{GRADED}</option>
         </select>
       </div>
       {q.error ? (
@@ -137,32 +145,32 @@ export function ChecklistReport({ store }: { store: string }) {
         <p role="status">Đang tải báo cáo…</p>
       ) : (
         <div className={q.isPlaceholderData ? "opacity-60" : ""}>
-          <section className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Tổng hợp">
-            {(
-              [
-                ["Tổng số việc", r.total.assigned, ""],
-                ["Đúng ca", r.total.on_time, share(r.total.on_time, r.total.assigned)],
-                ["Ca khác làm trước", r.total.early, share(r.total.early, r.total.assigned)],
-                ["Phải chuyển ca", r.total.moved, share(r.total.moved, r.total.assigned)],
-                ["Khách quan", r.total.objective, "không trừ điểm"],
-                ["Chủ quan", r.total.subjective, "đã xác nhận"],
-                ["Chờ xác nhận", r.total.waiting, ""],
-                ["Điểm chủ động", r.total.points, "Quản lý đã cộng"],
-              ] as const
-            ).map(([label, value, note]) => (
-              <div key={label} className="rounded-xl border bg-card p-3">
-                <p className="text-xs text-muted-foreground">{label}</p>
-                <p className="text-2xl font-bold tabular-nums">{value}</p>
-                {note && <p className="text-xs text-muted-foreground">{note}</p>}
-              </div>
-            ))}
+          <section className="mb-5" aria-label="Tổng hợp">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Stat label="Tổng số việc" value={r.total.assigned} note="mỗi việc tính một lần" />
+              {KINDS.map(([h, v]) => (
+                <Stat
+                  key={h}
+                  label={h}
+                  value={v(r.total)}
+                  note={share(v(r.total), r.total.assigned)}
+                />
+              ))}
+            </div>
+            <p className="my-2 text-xs text-muted-foreground">
+              Bảy ô sau cộng lại bằng Tổng số việc. Trong đó:
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Stat
+                label="Chuyển ca"
+                value={r.total.moved}
+                note="chuyển nhiều lần vẫn tính một việc"
+              />
+              <Stat label="Còn tồn" value={r.total.undone} note="đến giờ vẫn chưa xong" />
+              <Stat label="Điểm chủ động" value={r.total.points} note="Quản lý đã cộng" />
+            </div>
           </section>
-          {store === "all" && (
-            <CountTable
-              title="Theo cửa hàng"
-              rows={r.stores.map((s) => ({ ...s, label: s.name }))}
-            />
-          )}
+          <CountTable title="Theo cửa hàng" rows={r.stores.map((s) => ({ ...s, label: s.name }))} />
           <CountTable
             title="Theo ca"
             rows={r.slots.map((s) => ({ ...s, label: SLOTS[s.key as Slot] }))}
@@ -170,33 +178,34 @@ export function ChecklistReport({ store }: { store: string }) {
           <section className="mb-5" aria-label="Theo nhân viên">
             <h2 className="mb-1 font-semibold">Theo nhân viên</h2>
             <p className="mb-2 text-xs text-muted-foreground">
-              “Việc của ca mình” tính cho người được giao, hoặc cả ca nếu không giao riêng ai.
+              Việc giao riêng thì tính cho người đó. Việc giao cả ca thì tính cho từng người trong
+              ca, nên cộng các dòng có thể lớn hơn Tổng số việc.
             </p>
             <Table
               head={[
                 "Nhân viên",
                 "Việc của ca mình",
-                "Đúng ca",
-                "Chưa xong",
-                "Khách quan",
-                "Chủ quan",
+                ...[...KINDS, ...WITHIN].map(([h]) =>
+                  h === "Làm trước cho ca khác" ? "Ca khác làm trước giúp" : h,
+                ),
                 "Tự tay làm xong",
                 "Làm trước cho ca khác",
                 "Xử lý việc tồn",
                 "Điểm chủ động",
               ]}
-              rows={r.people.map((p) => [
-                p.name,
-                p.assigned,
-                p.assigned ? `${p.on_time} (${share(p.on_time, p.assigned)})` : 0,
-                p.missed,
-                p.objective,
-                p.subjective,
-                p.done,
-                p.early,
-                p.rescued,
-                p.points,
-              ])}
+              rows={[
+                ...r.people.map((p) => [
+                  p.name,
+                  ...COLS.map(([, v]) => v(p)),
+                  p.done,
+                  p.ahead,
+                  p.rescued,
+                  p.points,
+                ]),
+                ...(r.nobody
+                  ? [["Chưa rõ ai làm ca đó", ...COLS.map(([, v]) => v(r.nobody!)), "", "", "", ""]]
+                  : []),
+              ]}
             />
           </section>
           <CountTable
@@ -206,8 +215,14 @@ export function ChecklistReport({ store }: { store: string }) {
           <section className="mb-5" aria-label="Lý do chưa xong">
             <h2 className="mb-2 font-semibold">Lý do chưa xong</h2>
             <Table
-              head={["Lý do", "Số lần"]}
-              rows={r.reasons.map((x) => [reasonText(x.key), x.count])}
+              head={["Lý do", "Số việc", "Khách quan", "Chủ quan", "Chờ xác nhận"]}
+              rows={r.reasons.map((x) => [
+                reasonText(x.key),
+                x.missed,
+                x.objective,
+                x.subjective,
+                x.waiting,
+              ])}
             />
           </section>
           <section className="mb-5" aria-label="Việc hay bị tồn">
@@ -220,6 +235,16 @@ export function ChecklistReport({ store }: { store: string }) {
         </div>
       )}
     </>
+  );
+}
+
+function Stat({ label, value, note }: { label: string; value: number; note: string }) {
+  return (
+    <div className="rounded-xl border bg-card p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-2xl font-bold tabular-nums">{value}</p>
+      <p className="text-xs text-muted-foreground">{note}</p>
+    </div>
   );
 }
 

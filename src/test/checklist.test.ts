@@ -5,10 +5,13 @@ import {
   dayTotals,
   initiativeInput,
   isLate,
+  isStuck,
   period,
   slotOf,
   staffLists,
+  unexplained,
   type ChecklistDay,
+  type Move,
   type Task,
 } from "@/lib/checklist";
 import { itemSchema } from "@/lib/operations";
@@ -94,13 +97,27 @@ describe("checklist theo ca", () => {
           mine: true,
           done_date: "2026-12-24",
         }),
+        task("rescued", {
+          status: "completed",
+          carry_count: 1,
+          mine: true,
+          done_date: "2026-12-24",
+        }),
+        // Moved for three days: still to be done.
+        task("old", {
+          origin_date: "2026-12-20",
+          status: "transferred",
+          carry_count: 9,
+          stopped_at: "2026-12-23T16:00:00Z",
+        }),
         task("stopped", { stopped_at: "2026-12-24T05:00:00Z", transferable: false }),
       ]),
     );
     expect(ids(l.own)).toEqual(["urgent", "own"]);
-    expect(ids(l.backlog)).toEqual(["left"]);
+    expect(ids(l.backlog)).toEqual(["left", "old"]);
     expect(ids(l.ahead)).toEqual(["next"]);
-    expect(ids(l.helped)).toEqual(["helped"]);
+    expect(ids(l.early)).toEqual(["helped"]);
+    expect(ids(l.rescued)).toEqual(["rescued"]);
   });
   it("shows the shift running now to someone without a shift in the schedule", () => {
     const l = staffLists(day([task("a", { origin_slot: "afternoon" })], { my_slots: [] }));
@@ -118,6 +135,25 @@ describe("checklist theo ca", () => {
       ]),
     );
     expect(n).toEqual({ total: 3, done: 2, open: 1, backlog: 2, early: 1, review: 1 });
+  });
+  it("counts work that may not change shift as left only until a manager decides", () => {
+    const closing = task("a", {
+      transferable: false,
+      carry_count: 1,
+      stopped_at: "2026-12-24T05:00:00Z",
+      review_status: "pending",
+    });
+    expect(isStuck(closing)).toBe(true);
+    expect(isStuck({ ...closing, review_status: "subjective" })).toBe(false);
+    expect(isStuck({ ...closing, transferable: true, review_status: "subjective" })).toBe(true);
+  });
+  it("asks for the first hand-over without a reason, not for one a manager has decided", () => {
+    const move = (seq: number, reason: Move["reason"]) => ({ seq, reason }) as Move;
+    expect(unexplained({ review_status: "pending", moves: [move(1, null)] })?.seq).toBe(1);
+    expect(unexplained({ review_status: "objective", moves: [move(1, null)] })).toBeUndefined();
+    expect(
+      unexplained({ review_status: "pending", moves: [move(1, "busy"), move(2, null)] })?.seq,
+    ).toBe(2);
   });
   it("lets staff undo their own tick for 30 minutes, a manager always", () => {
     const t = task("a", { status: "completed", mine: true, done_at: "2026-12-24T03:00:00Z" });
@@ -149,6 +185,13 @@ describe("checklist theo ca", () => {
     const id = "11111111-1111-4111-8111-111111111111";
     expect(actInput.safeParse({ task: id, action: "delete" }).success).toBe(false);
     expect(actInput.safeParse({ task: id, action: "block", reason: "lazy" }).success).toBe(false);
+    expect(actInput.safeParse({ task: id, action: "block" }).success).toBe(false);
+    expect(actInput.safeParse({ task: id, action: "block", reason: "untrained" }).success).toBe(
+      true,
+    );
+    const other = { task: id, action: "explain", reason: "other" };
+    expect(actInput.safeParse({ ...other, note: " " }).success).toBe(false);
+    expect(actInput.safeParse({ ...other, note: "Mất điện" }).success).toBe(true);
     const base = {
       id,
       store: id,

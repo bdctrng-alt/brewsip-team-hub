@@ -19,6 +19,7 @@ DO $do$ DECLARE r record; BEGIN
     ('private.v1_kpi_people(uuid,text,uuid)','6dd002cf0a6f57c04d21f08d26c9b8ba'),
     ('public.brewsip_performance(uuid,uuid,date,date,integer)','b0113d663f7c33ae6251aac8242acd38'),
     ('public.brewsip_store_overview(text)','21cae7b9dc355de03e2d9e50ccd43b34'),
+    ('public.brewsip_task_result_save(uuid,uuid,uuid,text,text)','8cd361bf4c8fc645be5dcc2588191f53'),
     ('public.brewsip_approval_inbox()','77fa03b621c2775102b2f63f73fe7822')) v(f, h) LOOP
     IF md5(regexp_replace(pg_get_functiondef(r.f::regprocedure), '\s+', '', 'g')) <> r.h THEN RAISE EXCEPTION '61: % is not the expected version', r.f; END IF;
   END LOOP;
@@ -58,7 +59,7 @@ CREATE TABLE public.checklist_tasks (
   first_by uuid REFERENCES public.profiles(id) ON DELETE RESTRICT,
   started_by uuid REFERENCES public.profiles(id) ON DELETE RESTRICT,
   started_at timestamptz,
-  block_reason text CHECK (block_reason IN ('busy','understaffed','no_stock','equipment','priority','other')),
+  block_reason text CHECK (block_reason IN ('busy','understaffed','no_stock','equipment','priority','untrained','other')),
   block_note text NOT NULL DEFAULT '',
   block_paths text[] NOT NULL DEFAULT '{}',
   blocked_by uuid REFERENCES public.profiles(id) ON DELETE RESTRICT,
@@ -79,7 +80,8 @@ CREATE TABLE public.checklist_tasks (
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (run_id, item_id),
   CHECK ((status IN ('completed','completed_early')) = (done_at IS NOT NULL)),
-  CHECK (status <> 'blocked' OR block_reason IS NOT NULL)
+  CHECK (status <> 'blocked' OR block_reason IS NOT NULL),
+  CONSTRAINT checklist_tasks_other_note CHECK (block_reason IS DISTINCT FROM 'other' OR btrim(block_note) <> '')
 );
 CREATE INDEX checklist_tasks_day ON public.checklist_tasks(store_id, origin_date);
 CREATE INDEX checklist_tasks_open ON public.checklist_tasks(store_id, holder_date) WHERE stopped_at IS NULL AND status IN ('pending','in_progress','blocked','transferred');
@@ -97,16 +99,18 @@ CREATE TABLE public.checklist_task_transfers (
   from_slot text NOT NULL,
   to_date date,
   to_slot text,
-  reason text CHECK (reason IN ('busy','understaffed','no_stock','equipment','priority','other')),
+  reason text CHECK (reason IN ('busy','understaffed','no_stock','equipment','priority','untrained','other')),
   note text NOT NULL DEFAULT '',
   evidence_paths text[] NOT NULL DEFAULT '{}',
   reported_by uuid REFERENCES public.profiles(id) ON DELETE RESTRICT,
   reported_at timestamptz,
+  reason_by_manager boolean NOT NULL DEFAULT false,
   started_by uuid REFERENCES public.profiles(id) ON DELETE RESTRICT,
   assigned_to uuid REFERENCES public.employees(id) ON DELETE RESTRICT,
   transferred_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (task_id, seq)
+  UNIQUE (task_id, seq),
+  CONSTRAINT checklist_task_transfers_other_note CHECK (reason IS DISTINCT FROM 'other' OR btrim(note) <> '')
 );
 CREATE INDEX checklist_task_transfers_store ON public.checklist_task_transfers(store_id, from_date);
 
@@ -169,7 +173,8 @@ CREATE FUNCTION private.v1_cl_idx(_slot text) RETURNS integer
 LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT CASE _slot WHEN 'morning' THEN 1 WHEN 'afternoon' THEN 2 ELSE 3 END $$;
 CREATE FUNCTION private.v1_cl_ord(_date date, _slot text) RETURNS integer
 LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT (_date - date '2020-01-01') * 3 + private.v1_cl_idx(_slot) $$;
--- How many days an unfinished task keeps moving before it stops and waits for a manager.
+-- How many days an unfinished task keeps moving. After that it stays where it is, still to be done, until somebody does it
+-- or a manager cancels it: it never drops off the list.
 CREATE FUNCTION private.v1_cl_max_days() RETURNS integer
 LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT 3 $$;
 -- Start of sáng, chiều, tối and the end of tối, from the store's own Khung ca ("Ca Sáng…", "Ca Chiều…", "Ca Tối…").
@@ -246,6 +251,9 @@ CREATE TRIGGER v1_make_tasks AFTER INSERT ON public.checklist_shift_runs FOR EAC
 
 CREATE FUNCTION private.v1_cl_open(_status text) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT _status IN ('pending','in_progress','blocked','transferred') $$;
+-- Still to be done after its own shift. A task that may not change shift (chốt két) counts until a manager has decided.
+CREATE FUNCTION private.v1_cl_stuck(k public.checklist_tasks) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT private.v1_cl_open(k.status) AND k.carry_count > 0 AND (k.transferable OR k.review_status = 'pending') $$;
 
 -- Opens the day's lists, then hands over what each ended shift left unfinished.
 CREATE FUNCTION private.v1_cl_sync(_store uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -313,6 +321,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- KPI
+-- What a manager decided about an unfinished task always wins over a mark given in "Chấm điểm ca", so KPI and the report agree.
 -- done / missed / exempt count as before; pending = waits for a manager, open = its shift is not over yet.
 CREATE FUNCTION private.v1_cl_result(k public.checklist_tasks) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
@@ -350,7 +359,7 @@ $a$),
  END IF;
  RETURN false;$a$),
     ('private.v1_kpi_people(uuid,text,uuid)', $a$coalesce(tr.result, CASE WHEN q.completed THEN 'done' WHEN run.status='completed' THEN 'missed' END) AS result$a$,
-      $a$coalesce(tr.result, CASE WHEN ct.id IS NOT NULL THEN nullif(nullif(private.v1_cl_result(ct), 'open'), 'pending') WHEN q.completed THEN 'done' WHEN run.status='completed' THEN 'missed' END) AS result$a$),
+      $a$coalesce(CASE WHEN ct.review_status='none' OR ct.id IS NULL THEN tr.result END, CASE WHEN ct.id IS NOT NULL THEN nullif(nullif(private.v1_cl_result(ct), 'open'), 'pending') WHEN q.completed THEN 'done' WHEN run.status='completed' THEN 'missed' END) AS result$a$),
     ('private.v1_kpi_people(uuid,text,uuid)', $a$    CROSS JOIN LATERAL unnest(CASE WHEN tr.assigned_to$a$,
       $a$    LEFT JOIN public.checklist_tasks ct ON ct.run_id=run.id AND ct.item_id=(x->>'id')::uuid
     CROSS JOIN LATERAL unnest(CASE WHEN tr.assigned_to$a$),
@@ -359,7 +368,14 @@ $a$),
         LEFT JOIN public.checklist_tasks ct ON ct.run_id=run.id AND ct.item_id=(x->>'id')::uuid
         WHERE$a$),
     ('private.v1_bonus_compute(uuid,text)', $a$coalesce(tr.result, CASE WHEN q.completed THEN 'done' ELSE 'missed' END) NOT IN ('done','exempt')$a$,
-      $a$coalesce(tr.result, CASE WHEN ct.id IS NOT NULL THEN private.v1_cl_result(ct) WHEN q.completed THEN 'done' ELSE 'missed' END) NOT IN ('done','exempt','pending')$a$),
+      $a$coalesce(CASE WHEN ct.review_status='none' OR ct.id IS NULL THEN tr.result END, CASE WHEN ct.id IS NOT NULL THEN private.v1_cl_result(ct) WHEN q.completed THEN 'done' ELSE 'missed' END) NOT IN ('done','exempt','pending')$a$),
+    ('public.brewsip_task_result_save(uuid,uuid,uuid,text,text)', $a$  INSERT INTO public.checklist_task_results(run_id, store_id$a$, $a$  -- 61: one place to decide about work a shift did not finish
+  IF _result IS DISTINCT FROM (SELECT t.result FROM public.checklist_task_results t WHERE t.run_id=_run AND t.item_id=_item) THEN
+    IF EXISTS (SELECT 1 FROM public.checklist_tasks c WHERE c.run_id=_run AND c.item_id=_item AND c.review_status<>'none') THEN
+      RAISE EXCEPTION 'Ca này chưa làm xong việc đó. Hãy xác nhận khách quan hay chủ quan ở tab Việc tồn đọng.'; END IF;
+    IF _result IN ('failed','missed') AND reason IS NULL THEN RAISE EXCEPTION 'Ghi lý do không đạt hoặc không làm'; END IF;
+  END IF;
+  INSERT INTO public.checklist_task_results(run_id, store_id$a$),
     ('public.brewsip_operational_progress(uuid)', $a$r.status='completed'$a$, $a$private.v1_cl_run_done(r.id, r.status)$a$),
     ('public.brewsip_performance(uuid,uuid,date,date,integer)', $a$r.status='completed'$a$, $a$private.v1_cl_run_done(r.id, r.status)$a$),
     ('public.brewsip_store_overview(text)', $a$FILTER (WHERE r.status = 'completed') AS done$a$, $a$FILTER (WHERE private.v1_cl_run_done(r.id, r.status)) AS done$a$),
@@ -370,6 +386,9 @@ $a$, $a$    -- 61: checklist
       IF n > 0 THEN out := out || jsonb_build_object('kind','checklist_review','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
     END IF;
     IF private.v1_sched_admin(s.id) THEN
+      SELECT count(*) INTO n FROM public.checklist_tasks c WHERE c.store_id = s.id AND private.v1_cl_stuck(c) AND c.transferable
+        AND EXISTS (SELECT 1 FROM public.checklist_task_transfers m WHERE m.task_id = c.id AND m.seq = 1 AND m.transferred_at < now() - interval '24 hours');
+      IF n > 0 THEN out := out || jsonb_build_object('kind','checklist_stuck','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
       SELECT count(*) INTO n FROM private.v1_cl_helped(s.id, private.v1_now_vn()::date - 6, private.v1_now_vn()::date) c;
       IF n > 0 THEN out := out || jsonb_build_object('kind','initiative','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
     END IF;
@@ -385,7 +404,7 @@ END $do$;
 CREATE FUNCTION private.v1_cl_moves(_task uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_object('seq', m.seq, 'from_date', m.from_date, 'from_slot', m.from_slot, 'to_date', m.to_date, 'to_slot', m.to_slot,
-    'reason', m.reason, 'note', m.note, 'paths', m.evidence_paths, 'reported_by', private.v1_person_label(m.reported_by), 'started_by', private.v1_person_label(m.started_by),
+    'reason', m.reason, 'note', m.note, 'paths', m.evidence_paths, 'reported_by', private.v1_person_label(m.reported_by), 'by_manager', m.reason_by_manager, 'started_by', private.v1_person_label(m.started_by),
     'assigned_to', (SELECT e.full_name FROM public.employees e WHERE e.id = m.assigned_to), 'at', m.transferred_at) ORDER BY m.seq), '[]'::jsonb)
   FROM public.checklist_task_transfers m WHERE m.task_id = _task $$;
 CREATE FUNCTION private.v1_cl_json(k public.checklist_tasks) RETURNS jsonb
@@ -436,7 +455,7 @@ BEGIN
     'staff', CASE WHEN lead THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id', e.id, 'name', e.full_name) ORDER BY e.full_name) FROM public.employees e
         WHERE private.v1_works_at(e.id, _store) AND private.v1_role_rank(private.v1_user_role_at(e.user_id, _store)) < 40), '[]'::jsonb) ELSE '[]'::jsonb END,
     'tasks', coalesce((SELECT jsonb_agg(private.v1_cl_json(c) ORDER BY private.v1_cl_ord(c.origin_date, c.origin_slot), c.run_id, c.sort_order) FROM public.checklist_tasks c
-      WHERE c.store_id = _store AND (c.origin_date = _date OR c.done_date = _date OR (_date = today AND c.stopped_at IS NULL AND private.v1_cl_open(c.status) AND c.origin_date < today))), '[]'::jsonb));
+      WHERE c.store_id = _store AND (c.origin_date = _date OR c.done_date = _date OR (_date = today AND c.origin_date < today AND (c.review_status = 'pending' OR (c.transferable AND private.v1_cl_open(c.status)))))), '[]'::jsonb));
 END $$;
 
 CREATE FUNCTION public.brewsip_checklist_task_history(_task uuid) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -490,7 +509,7 @@ BEGIN
     RAISE EXCEPTION 'Việc này đã được % làm xong lúc %', coalesce(private.v1_person_label(k.done_by), 'quản lý xác nhận'), to_char(k.done_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'HH24:MI DD/MM'); END IF;
   IF k.status = 'cancelled' THEN RAISE EXCEPTION 'Quản lý đã hủy việc này'; END IF;
   IF k.origin_date > private.v1_now_vn()::date THEN RAISE EXCEPTION 'Chưa tới ngày làm việc này'; END IF;
-  IF k.stopped_at IS NOT NULL AND now() > k.stopped_at + interval '60 minutes' THEN
+  IF NOT k.transferable AND k.stopped_at IS NOT NULL AND now() > k.stopped_at + interval '60 minutes' THEN
     RAISE EXCEPTION 'Ca này đã kết thúc nên không tick được nữa. Nếu đã làm mà quên tick, báo quản lý xác nhận.' USING ERRCODE = '42501'; END IF;
   PERFORM private.v1_cl_check_paths(k.store_id, 'runs', k.run_id, paths);
   IF k.evidence_required AND cardinality(paths) = 0 THEN RAISE EXCEPTION 'Cần chụp ảnh trước khi đánh dấu xong'; END IF;
@@ -518,7 +537,7 @@ BEGIN
       THEN 'Việc này đã được cộng điểm chủ động. Hãy thu hồi điểm ở mục Điểm chủ động trước.' ELSE 'Quản lý đã xem việc này. Hãy nhờ Quản lý mở lại.' END; END IF;
   -- Done again later, maybe by somebody else: the manager looks again.
   DELETE FROM public.initiative_points WHERE task_id = k.id AND status = 'skipped';
-  UPDATE public.checklist_tasks SET status = CASE WHEN carry_count > 0 AND stopped_at IS NULL THEN 'transferred' ELSE 'pending' END,
+  UPDATE public.checklist_tasks SET status = CASE WHEN carry_count > 0 AND transferable THEN 'transferred' ELSE 'pending' END,
     done_by = NULL, done_at = NULL, done_date = NULL, done_slot = NULL, done_note = '', evidence_paths = '{}', expires_at = NULL,
     block_reason = NULL, block_note = '', block_paths = '{}', blocked_by = NULL, blocked_at = NULL, started_by = NULL, started_at = NULL,
     review_status = CASE WHEN review_status = 'done' OR (review_status = 'none' AND carry_count > 0) THEN 'pending' ELSE review_status END
@@ -528,7 +547,7 @@ END $$;
 
 CREATE FUNCTION public.brewsip_checklist_act(_task uuid, _action text, _data jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE k public.checklist_tasks; uid uuid := auth.uid(); mgr boolean; lead boolean; who uuid; why text; txt text := left(btrim(coalesce(_data->>'note','')), 1000);
-  paths text[] := coalesce((SELECT array_agg(x) FROM jsonb_array_elements_text(_data->'paths') x), '{}'); own boolean; was text;
+  paths text[] := coalesce((SELECT array_agg(x) FROM jsonb_array_elements_text(_data->'paths') x), '{}'); own boolean; was text; pre text; n integer; m public.checklist_task_transfers;
 BEGIN
   SELECT * INTO k FROM public.checklist_tasks WHERE id = _task;
   PERFORM private.v1_cl_require(k.store_id);
@@ -548,7 +567,7 @@ BEGIN
   own := NOT private.is_owner() AND EXISTS (SELECT 1 FROM public.employees e WHERE e.id = who AND e.user_id = uid);
 
   IF _action = 'start' THEN
-    IF NOT private.v1_cl_open(k.status) OR k.stopped_at IS NOT NULL THEN RAISE EXCEPTION 'Việc này không còn mở'; END IF;
+    IF NOT private.v1_cl_open(k.status) OR (k.stopped_at IS NOT NULL AND NOT k.transferable) THEN RAISE EXCEPTION 'Việc này không còn mở'; END IF;
     IF k.status = 'in_progress' THEN RAISE EXCEPTION '% đang làm việc này', private.v1_person_label(k.started_by); END IF;
     UPDATE public.checklist_tasks SET status = 'in_progress', started_by = uid, started_at = now(), first_by = coalesce(first_by, uid),
       block_reason = NULL, block_note = '', block_paths = '{}', blocked_by = NULL, blocked_at = NULL WHERE id = k.id;
@@ -568,20 +587,22 @@ BEGIN
     PERFORM private.v1_cl_sync(k.store_id);
   ELSIF _action IN ('block','explain') THEN
     why := _data->>'reason';
-    IF why IS NULL OR why NOT IN ('busy','understaffed','no_stock','equipment','priority','other') THEN RAISE EXCEPTION 'Chọn lý do chưa làm được'; END IF;
+    IF why IS NULL OR why NOT IN ('busy','understaffed','no_stock','equipment','priority','untrained','other') THEN RAISE EXCEPTION 'Chọn lý do chưa làm được'; END IF;
     IF why = 'other' AND txt = '' THEN RAISE EXCEPTION 'Ghi rõ lý do khác là gì'; END IF;
     PERFORM private.v1_cl_check_paths(k.store_id, 'runs', k.run_id, paths);
     IF _action = 'block' THEN
-      IF NOT private.v1_cl_open(k.status) OR k.stopped_at IS NOT NULL THEN RAISE EXCEPTION 'Việc này không còn mở'; END IF;
+      IF NOT private.v1_cl_open(k.status) OR (k.stopped_at IS NOT NULL AND NOT k.transferable) THEN RAISE EXCEPTION 'Việc này không còn mở'; END IF;
       UPDATE public.checklist_tasks SET status = 'blocked', block_reason = why, block_note = txt, block_paths = paths, blocked_by = uid, blocked_at = now(),
         first_by = coalesce(first_by, uid) WHERE id = k.id;
     ELSE
-      IF k.review_status <> 'pending' THEN RAISE EXCEPTION 'Quản lý đã xác nhận việc này rồi'; END IF;
+      -- The first hand-over is what a manager judges; later ones only complete the record.
+      n := coalesce((_data->>'seq')::int, 1);
+      IF n = 1 AND k.review_status <> 'pending' THEN RAISE EXCEPTION 'Quản lý đã xác nhận việc này rồi'; END IF;
       UPDATE public.checklist_task_transfers SET reason = why, note = txt, evidence_paths = paths, reported_by = uid, reported_at = now()
-        WHERE task_id = k.id AND seq = 1 AND reason IS NULL;
-      IF NOT FOUND THEN RAISE EXCEPTION 'Việc này đã có lý do'; END IF;
+        WHERE task_id = k.id AND seq = n AND reason IS NULL;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Lần chuyển này đã có lý do'; END IF;
     END IF;
-    PERFORM private.v1_cl_event(k, _action, jsonb_build_object('reason', why, 'note', nullif(txt,''), 'photos', nullif(cardinality(paths),0)));
+    PERFORM private.v1_cl_event(k, _action, jsonb_build_object('reason', why, 'seq', n, 'note', nullif(txt,''), 'photos', nullif(cardinality(paths),0)));
   ELSIF _action = 'assign' THEN
     PERFORM private.v1_require_open(k.store_id, k.origin_date);
     who := nullif(_data->>'employee','')::uuid;
@@ -602,21 +623,36 @@ BEGIN
     was := _data->>'decision';
     IF was IS NULL OR was NOT IN ('objective','subjective','done') THEN RAISE EXCEPTION 'Chọn khách quan, chủ quan hoặc đã làm'; END IF;
     IF k.review_status = 'none' THEN RAISE EXCEPTION 'Việc này chưa cần xác nhận'; END IF;
-    IF k.review_status = 'done' THEN RAISE EXCEPTION 'Đã xác nhận là làm xong. Bấm Bỏ tick trước nếu muốn đổi.'; END IF;
-    IF own OR (NOT private.is_owner() AND EXISTS (SELECT 1 FROM public.checklist_task_transfers m WHERE m.task_id = k.id AND m.seq = 1 AND m.reported_by = uid)) THEN
+    IF k.review_status = was THEN RAISE EXCEPTION 'Việc này đang được xác nhận như vậy rồi'; END IF;
+    SELECT * INTO m FROM public.checklist_task_transfers x WHERE x.task_id = k.id AND x.seq = 1;
+    IF own OR (NOT private.is_owner() AND m.reported_by = uid AND NOT m.reason_by_manager) THEN
       RAISE EXCEPTION 'Không tự xác nhận lý do của chính mình' USING ERRCODE = '42501'; END IF;
     IF was = 'subjective' AND txt = '' THEN RAISE EXCEPTION 'Ghi lý do vì sao là chủ quan'; END IF;
     PERFORM private.v1_require_open(k.store_id, k.origin_date);
+    -- Nobody wrote why: the manager picks it. Never guessed, and khách quan needs a cause.
+    why := _data->>'reason';
+    IF was <> 'done' AND m.id IS NOT NULL AND (m.reason IS NULL OR m.reason_by_manager) THEN
+      IF why IS DISTINCT FROM m.reason AND why IS NOT NULL THEN
+        IF why NOT IN ('busy','understaffed','no_stock','equipment','priority','untrained','other') THEN RAISE EXCEPTION 'Lý do không hợp lệ'; END IF;
+        IF why = 'other' AND txt = '' THEN RAISE EXCEPTION 'Ghi rõ lý do khác là gì'; END IF;
+        UPDATE public.checklist_task_transfers SET reason = why, note = CASE WHEN why = 'other' THEN txt ELSE '' END, reported_by = uid, reported_at = now(), reason_by_manager = true WHERE id = m.id;
+      ELSIF was = 'objective' AND m.reason IS NULL THEN RAISE EXCEPTION 'Chưa có ai ghi lý do. Chọn nguyên nhân khách quan.'; END IF;
+    ELSE why := NULL; END IF;
+    IF was = 'objective' AND m.id IS NULL AND txt = '' THEN RAISE EXCEPTION 'Ghi nguyên nhân khách quan'; END IF;
+    pre := k.review_status;
     IF was = 'done' THEN
       IF NOT private.v1_cl_open(k.status) THEN RAISE EXCEPTION 'Việc này đã được làm xong hoặc đã hủy'; END IF;
       UPDATE public.checklist_tasks SET status = 'completed', done_at = now(), done_date = origin_date, done_slot = origin_slot, done_note = txt WHERE id = k.id;
+    ELSIF pre = 'done' THEN
+      -- Not done after all: the task is open again where it was.
+      k := private.v1_cl_reopen(k);
     END IF;
     UPDATE public.checklist_tasks SET review_status = was, reviewed_by = uid, reviewed_at = now(), review_note = txt WHERE id = k.id;
-    -- A mark given earlier in "Chấm điểm ca" follows the new decision.
     UPDATE public.checklist_task_results SET result = CASE was WHEN 'objective' THEN 'exempt' WHEN 'subjective' THEN 'missed' ELSE 'done' END,
       result_reason = coalesce(nullif(txt,''), 'Lý do khách quan'), verified_by = uid, verified_at = now(), updated_at = now()
       WHERE run_id = k.run_id AND item_id = k.item_id AND result IS NOT NULL;
-    PERFORM private.v1_cl_event(k, 'review', jsonb_build_object('decision', was, 'note', nullif(txt,'')));
+    PERFORM private.v1_cl_event(k, 'review', jsonb_build_object('decision', was, 'from', nullif(pre, 'pending'), 'reason', why, 'note', nullif(txt,'')));
+    PERFORM private.v1_cl_sync(k.store_id);
   ELSIF _action = 'reject' THEN
     IF k.status NOT IN ('completed','completed_early') THEN RAISE EXCEPTION 'Việc này chưa được đánh dấu xong'; END IF;
     IF txt = '' THEN RAISE EXCEPTION 'Ghi lý do không đạt'; END IF;
@@ -672,8 +708,8 @@ BEGIN
         'shift_revenue', (SELECT sd.shift_revenue FROM public.shift_run_details sd WHERE sd.run_id = c.run_id),
         'shift_busy', (SELECT n.busy FROM public.checklist_shift_runs n WHERE n.id = c.run_id),
         'shift_note', (SELECT n.note FROM public.checklist_shift_runs n WHERE n.id = c.run_id)) ORDER BY c.review_status = 'pending' DESC, private.v1_cl_open(c.status) DESC, c.origin_date DESC, private.v1_cl_idx(c.origin_slot), c.sort_order)
-      FROM (SELECT * FROM public.checklist_tasks c WHERE c.store_id = _store AND (c.review_status = 'pending' OR (c.origin_date BETWEEN _from AND _to AND (c.carry_count > 0 OR c.review_status <> 'none')))
-        ORDER BY c.review_status = 'pending' DESC, c.origin_date DESC, c.id LIMIT 400) c), '[]'::jsonb));
+      FROM (SELECT * FROM public.checklist_tasks c WHERE c.store_id = _store AND (c.review_status = 'pending' OR private.v1_cl_stuck(c) OR (c.origin_date BETWEEN _from AND _to AND (c.carry_count > 0 OR c.review_status <> 'none')))
+        ORDER BY c.review_status = 'pending' OR private.v1_cl_stuck(c) DESC, c.origin_date DESC, c.id LIMIT 400) c), '[]'::jsonb));
 END $$;
 
 CREATE FUNCTION public.brewsip_checklist_report(_from date, _to date, _store uuid DEFAULT NULL, _employee uuid DEFAULT NULL, _slot text DEFAULT NULL,
@@ -684,6 +720,7 @@ BEGIN
   FOR s IN SELECT id FROM public.stores WHERE (_store IS NULL OR id = _store) AND private.v1_sched_admin(id) LOOP ids := ids || s; PERFORM private.v1_cl_sync(s); END LOOP;
   IF cardinality(ids) = 0 THEN RAISE EXCEPTION 'Chỉ Quản lý trở lên xem được báo cáo checklist' USING ERRCODE = '42501'; END IF;
   WITH hrs AS MATERIALIZED (SELECT x AS store_id, private.v1_cl_hours(x) AS h FROM unnest(ids) x),
+  zero AS (SELECT jsonb_build_object('assigned',0,'on_time',0,'early',0,'forgot',0,'objective',0,'subjective',0,'waiting',0,'open',0,'moved',0,'undone',0,'missed',0,'repeated',0) AS n),
   -- Who was there: people who punched in during that shift, below Quản lý.
   there AS MATERIALIZED (
     SELECT a.store_id, a.work_date, z.slot, array_agg(DISTINCT a.employee_id) AS people
@@ -693,52 +730,56 @@ BEGIN
       AND a.check_in_at < private.v1_cl_end(hrs.h, a.work_date, z.slot) - interval '30 minutes'
       AND coalesce(a.check_out_at, private.v1_vn_ts(a.work_date, coalesce(a.sched_end, hrs.h[4]))) > private.v1_cl_start(hrs.h, a.work_date, z.slot) + interval '30 minutes'
     GROUP BY 1, 2, 3),
+  -- One row per task whatever number of shifts it went through. "outcome" puts it in exactly one column, so every table adds up to the total.
   base AS MATERIALIZED (
-    SELECT c.*, m.reason AS miss_reason, (SELECT e.id FROM public.employees e WHERE e.user_id = c.done_by LIMIT 1) AS doer,
-      CASE WHEN q.assigned_to IS NOT NULL THEN ARRAY[q.assigned_to] WHEN cardinality(sd.staff_ids) > 0 THEN sd.staff_ids ELSE coalesce(th.people, '{}') END AS people,
-      c.status = 'completed' AND c.review_status IN ('none','done') AS on_time, c.status = 'completed_early' AS early,
-      private.v1_cl_open(c.status) AND c.carry_count > 0 AS undone,
-      c.review_status <> 'none' AND c.review_status <> 'done' AS missed,
-      EXISTS (SELECT 1 FROM public.checklist_task_transfers y WHERE y.task_id = c.id AND y.to_slot IS NOT NULL) AND c.review_status NOT IN ('none','done') AS moved
-    FROM public.checklist_tasks c JOIN hrs ON hrs.store_id = c.store_id
-    LEFT JOIN public.checklist_task_results q ON q.run_id = c.run_id AND q.item_id = c.item_id
-    LEFT JOIN public.shift_run_details sd ON sd.run_id = c.run_id
-    LEFT JOIN there th ON th.store_id = c.store_id AND th.work_date = c.origin_date AND th.slot = c.origin_slot
-    LEFT JOIN public.checklist_task_transfers m ON m.task_id = c.id AND m.seq = 1
-    WHERE c.origin_date BETWEEN _from AND _to AND c.status <> 'cancelled' AND (_slot IS NULL OR c.origin_slot = _slot) AND (_category IS NULL OR c.category = _category)),
-  k AS MATERIALIZED (SELECT * FROM base WHERE (_employee IS NULL OR _employee = ANY(people) OR doer = _employee)
-    AND (_reason IS NULL OR (missed AND coalesce(miss_reason, 'none') = _reason))),
+    SELECT z.*, z.verdict IN ('objective','subjective','pending') AS missed,
+      CASE z.verdict WHEN 'objective' THEN 'objective' WHEN 'subjective' THEN 'subjective' WHEN 'pending' THEN 'waiting' WHEN 'done' THEN 'forgot'
+        ELSE CASE z.status WHEN 'completed' THEN 'on_time' WHEN 'completed_early' THEN 'early' ELSE 'open' END END AS outcome
+    FROM (SELECT c.*, (SELECT e.id FROM public.employees e WHERE e.user_id = c.done_by LIMIT 1) AS doer,
+        CASE WHEN q.assigned_to IS NOT NULL THEN ARRAY[q.assigned_to] WHEN cardinality(sd.staff_ids) > 0 THEN sd.staff_ids ELSE coalesce(th.people, '{}') END AS people,
+        CASE WHEN c.review_status <> 'none' THEN c.review_status WHEN q.result IN ('failed','missed') THEN 'subjective' WHEN q.result = 'exempt' THEN 'objective' ELSE 'none' END AS verdict,
+        private.v1_cl_stuck(c) AS undone, coalesce(m.reason, CASE WHEN m.id IS NULL THEN 'graded' ELSE 'none' END) AS miss_reason,
+        c.review_status NOT IN ('none','done') AND EXISTS (SELECT 1 FROM public.checklist_task_transfers y WHERE y.task_id = c.id AND y.to_slot IS NOT NULL) AS moved
+      FROM public.checklist_tasks c JOIN hrs ON hrs.store_id = c.store_id
+      LEFT JOIN public.checklist_task_results q ON q.run_id = c.run_id AND q.item_id = c.item_id
+      LEFT JOIN public.shift_run_details sd ON sd.run_id = c.run_id
+      LEFT JOIN there th ON th.store_id = c.store_id AND th.work_date = c.origin_date AND th.slot = c.origin_slot
+      LEFT JOIN public.checklist_task_transfers m ON m.task_id = c.id AND m.seq = 1
+      -- Cancelled after its shift missed it: the miss still counts.
+      WHERE c.origin_date BETWEEN _from AND _to AND (c.status <> 'cancelled' OR c.review_status <> 'none') AND (_slot IS NULL OR c.origin_slot = _slot) AND (_category IS NULL OR c.category = _category)) z),
+  f AS MATERIALIZED (SELECT * FROM base WHERE _reason IS NULL OR (missed AND miss_reason = _reason)),
+  k AS MATERIALIZED (SELECT * FROM f WHERE _employee IS NULL OR _employee = ANY(people)),
   pts AS MATERIALIZED (SELECT p.* FROM public.initiative_points p WHERE p.store_id = ANY(ids) AND p.status = 'approved' AND p.work_date BETWEEN _from AND _to
     AND (_employee IS NULL OR p.employee_id = _employee) AND (_slot IS NULL OR p.slot = _slot)),
   sums AS (SELECT 'total' AS dim, NULL::text AS key, NULL::text AS name, k.* FROM k
     UNION ALL SELECT 'slot', k.origin_slot, NULL, k.* FROM k
     UNION ALL SELECT 'store', k.store_id::text, (SELECT x.store_name FROM public.stores x WHERE x.id = k.store_id), k.* FROM k
     UNION ALL SELECT 'task', k.store_id || ':' || k.item_id, k.label, k.* FROM k
-    UNION ALL SELECT 'category', k.category, NULL, k.* FROM k),
-  agg AS (SELECT dim, key, max(name) AS name, jsonb_build_object('assigned', count(*), 'on_time', count(*) FILTER (WHERE on_time), 'early', count(*) FILTER (WHERE early),
-      'moved', count(*) FILTER (WHERE moved), 'undone', count(*) FILTER (WHERE undone), 'missed', count(*) FILTER (WHERE missed),
-      'objective', count(*) FILTER (WHERE review_status = 'objective'), 'subjective', count(*) FILTER (WHERE review_status = 'subjective'),
-      'waiting', count(*) FILTER (WHERE review_status = 'pending'), 'repeated', count(*) FILTER (WHERE carry_count > 1)) AS n
+    UNION ALL SELECT 'category', k.category, NULL, k.* FROM k
+    UNION ALL SELECT 'reason', k.miss_reason, NULL, k.* FROM k WHERE k.missed
+    -- Work of the whole shift is on the line of each person there; no key = nobody known for that shift.
+    UNION ALL SELECT 'person', p::text, NULL, k.* FROM k CROSS JOIN LATERAL unnest(CASE WHEN cardinality(k.people) > 0 THEN k.people ELSE ARRAY[NULL]::uuid[] END) p
+      WHERE _employee IS NULL OR p = _employee),
+  agg AS (SELECT dim, key, max(name) AS name, jsonb_build_object('assigned', count(*), 'on_time', count(*) FILTER (WHERE outcome = 'on_time'), 'early', count(*) FILTER (WHERE outcome = 'early'), 'forgot', count(*) FILTER (WHERE outcome = 'forgot'), 'objective', count(*) FILTER (WHERE outcome = 'objective'),
+      'subjective', count(*) FILTER (WHERE outcome = 'subjective'), 'waiting', count(*) FILTER (WHERE outcome = 'waiting'), 'open', count(*) FILTER (WHERE outcome = 'open'),
+      'moved', count(*) FILTER (WHERE moved), 'undone', count(*) FILTER (WHERE undone), 'missed', count(*) FILTER (WHERE missed), 'repeated', count(*) FILTER (WHERE missed AND carry_count > 1)) AS n
     FROM sums GROUP BY dim, key),
-  persons AS (SELECT p AS id, count(*) AS assigned, count(*) FILTER (WHERE on_time) AS on_time, count(*) FILTER (WHERE missed) AS missed,
-      count(*) FILTER (WHERE review_status = 'objective') AS objective, count(*) FILTER (WHERE review_status = 'subjective') AS subjective, count(*) FILTER (WHERE review_status = 'pending') AS waiting
-    FROM k CROSS JOIN LATERAL unnest(people) p WHERE _employee IS NULL OR p = _employee GROUP BY p),
-  doers AS (SELECT doer AS id, count(*) AS done, count(*) FILTER (WHERE early) AS early, count(*) FILTER (WHERE carry_count > 0 AND NOT on_time) AS rescued
-    FROM k WHERE doer IS NOT NULL AND (_employee IS NULL OR doer = _employee) GROUP BY doer),
+  doers AS (SELECT doer AS id, count(*) AS done, count(*) FILTER (WHERE status = 'completed_early') AS ahead, count(*) FILTER (WHERE carry_count > 0 AND missed) AS rescued
+    FROM f WHERE doer IS NOT NULL AND (_employee IS NULL OR doer = _employee) GROUP BY doer),
   points AS (SELECT employee_id AS id, sum(points) AS points FROM pts GROUP BY employee_id)
   SELECT jsonb_build_object('from', _from, 'to', _to,
-    'total', coalesce((SELECT n FROM agg WHERE dim = 'total'), jsonb_build_object('assigned',0,'on_time',0,'early',0,'moved',0,'undone',0,'missed',0,'objective',0,'subjective',0,'waiting',0,'repeated',0))
+    'total', coalesce((SELECT n FROM agg WHERE dim = 'total'), (SELECT n FROM zero))
       || jsonb_build_object('points', (SELECT coalesce(sum(points), 0) FROM pts)),
     'slots', (SELECT coalesce(jsonb_agg(n || jsonb_build_object('key', key) ORDER BY private.v1_cl_idx(key)), '[]') FROM agg WHERE dim = 'slot'),
     'stores', (SELECT coalesce(jsonb_agg(n || jsonb_build_object('key', key, 'name', name) ORDER BY name), '[]') FROM agg WHERE dim = 'store'),
     'categories', (SELECT coalesce(jsonb_agg(n || jsonb_build_object('key', key) ORDER BY key), '[]') FROM agg WHERE dim = 'category'),
     'tasks', (SELECT coalesce(jsonb_agg(n || jsonb_build_object('key', key, 'name', name) ORDER BY (n->>'missed')::int DESC, name), '[]')
       FROM (SELECT * FROM agg WHERE dim = 'task' AND (n->>'missed')::int > 0 ORDER BY (n->>'missed')::int DESC, name LIMIT 20) z),
-    'reasons', (SELECT coalesce(jsonb_agg(jsonb_build_object('key', r, 'count', c) ORDER BY c DESC, r), '[]') FROM (SELECT coalesce(miss_reason, 'none') r, count(*) c FROM k WHERE missed GROUP BY 1) z),
-    'people', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'name', e.full_name, 'assigned', coalesce(p.assigned, 0), 'on_time', coalesce(p.on_time, 0), 'missed', coalesce(p.missed, 0),
-        'objective', coalesce(p.objective, 0), 'subjective', coalesce(p.subjective, 0), 'waiting', coalesce(p.waiting, 0), 'done', coalesce(d.done, 0), 'early', coalesce(d.early, 0),
-        'rescued', coalesce(d.rescued, 0), 'points', coalesce(i.points, 0)) ORDER BY coalesce(p.subjective, 0) DESC, e.full_name), '[]')
-      FROM public.employees e LEFT JOIN persons p ON p.id = e.id LEFT JOIN doers d ON d.id = e.id LEFT JOIN points i ON i.id = e.id WHERE coalesce(p.id, d.id, i.id) IS NOT NULL),
+    'reasons', (SELECT coalesce(jsonb_agg(n || jsonb_build_object('key', key) ORDER BY (n->>'missed')::int DESC, key), '[]') FROM agg WHERE dim = 'reason'),
+    'nobody', (SELECT n FROM agg WHERE dim = 'person' AND key IS NULL),
+    'people', (SELECT coalesce(jsonb_agg(coalesce(p.n, zero.n) || jsonb_build_object('id', e.id, 'name', e.full_name, 'done', coalesce(d.done, 0), 'ahead', coalesce(d.ahead, 0),
+        'rescued', coalesce(d.rescued, 0), 'points', coalesce(i.points, 0)) ORDER BY coalesce((p.n->>'subjective')::int, 0) DESC, e.full_name), '[]')
+      FROM public.employees e CROSS JOIN zero LEFT JOIN agg p ON p.dim = 'person' AND p.key = e.id::text LEFT JOIN doers d ON d.id = e.id LEFT JOIN points i ON i.id = e.id WHERE coalesce(p.key::uuid, d.id, i.id) IS NOT NULL),
     'filters', jsonb_build_object(
       'people', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'name', e.full_name) ORDER BY e.full_name), '[]') FROM public.employees e
         WHERE EXISTS (SELECT 1 FROM unnest(ids) x WHERE private.v1_at_store(e.id, x))),

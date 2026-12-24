@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
@@ -10,12 +10,38 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 import { getChecklistBacklog } from "@/lib/checklist.functions";
-import { age, dm, dmhm, isDone, isOpen, REVIEW, SLOTS, STATUS, type Task } from "@/lib/checklist";
+import {
+  age,
+  cardTone,
+  dm,
+  dmhm,
+  isDone,
+  isOld,
+  isOpen,
+  isStuck,
+  NO_REASON,
+  REASONS,
+  reasonText,
+  REVIEW,
+  SLOTS,
+  STATUS,
+  type Reason,
+  type ReviewStatus,
+  type Slot,
+  type Task,
+} from "@/lib/checklist";
 import { localDate } from "@/lib/performance";
 import { vnd } from "@/lib/revenue";
 import { addDays } from "@/lib/schedule";
 
-const VIEWS = { review: "Chờ xác nhận lý do", open: "Còn tồn", all: "Tất cả" } as const;
+const SELECT = "h-11 w-full rounded-md border bg-background px-3";
+const VIEWS: { key: string; label: string; has: (t: Task) => boolean }[] = [
+  { key: "review", label: "Chờ xác nhận", has: (t) => t.review_status === "pending" },
+  { key: "noreason", label: NO_REASON, has: (t) => !!t.moves[0] && !t.moves[0].reason },
+  { key: "open", label: "Còn tồn", has: isStuck },
+  { key: "old", label: "Tồn quá 1 ngày", has: (t) => isOld(t) },
+  { key: "all", label: "Tất cả", has: () => true },
+];
 
 /** Every task a shift did not finish: why, who had it first, who did it in the end. */
 export function ChecklistBacklog({ store }: { store: string }) {
@@ -23,7 +49,8 @@ export function ChecklistBacklog({ store }: { store: string }) {
   const today = localDate();
   const [from, setFrom] = useState(addDays(today, -7));
   const [to, setTo] = useState(today);
-  const [view, setView] = useState<keyof typeof VIEWS | "">("");
+  const [view, setView] = useState("");
+  const [slot, setSlot] = useState<Slot | "">("");
   const fetch = useServerFn(getChecklistBacklog);
   const q = useQuery({
     queryKey: ["v1-checklist-backlog", access?.userId, store, from, to],
@@ -33,28 +60,30 @@ export function ChecklistBacklog({ store }: { store: string }) {
   });
   if (q.isPending) return <p role="status">Đang tải…</p>;
   if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
-  const waiting = q.data.tasks.filter((t) => t.review_status === "pending");
-  const stuck = q.data.tasks.filter(isOpen);
-  // Opens on what needs a decision; falls back to everything when nothing does.
-  const shown = view || (waiting.length ? "review" : "all");
-  const list = shown === "review" ? waiting : shown === "open" ? stuck : q.data.tasks;
+  const tasks = q.data.tasks.filter((t) => !slot || t.origin_slot === slot);
+  const groups = VIEWS.map((v) => ({ ...v, list: tasks.filter(v.has) }));
+  // Opens on what needs somebody; falls back to everything when nothing does.
+  const shown =
+    groups.find((g) => g.key === view) ??
+    groups.find((g) => ["review", "old"].includes(g.key) && g.list.length > 0) ??
+    groups.at(-1)!;
   return (
     <>
-      <div className="mb-3 flex flex-wrap gap-2">
-        {Object.entries(VIEWS).map(([k, v]) => (
+      <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Lọc theo tình trạng">
+        {groups.map((g) => (
           <Button
-            key={k}
+            key={g.key}
             size="sm"
-            className="min-h-10"
-            variant={shown === k ? "default" : "outline"}
-            onClick={() => setView(k as keyof typeof VIEWS)}
+            className="min-h-11"
+            variant={shown.key === g.key ? "default" : "outline"}
+            aria-pressed={shown.key === g.key}
+            onClick={() => setView(g.key)}
           >
-            {v} (
-            {k === "review" ? waiting.length : k === "open" ? stuck.length : q.data.tasks.length})
+            {g.label} ({g.list.length})
           </Button>
         ))}
       </div>
-      <div className="mb-4 grid max-w-md grid-cols-2 gap-3">
+      <div className="mb-2 grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-3">
         <label className="space-y-1 text-sm">
           <span>Từ ngày</span>
           <Input
@@ -75,16 +104,34 @@ export function ChecklistBacklog({ store }: { store: string }) {
             onChange={(e) => e.target.value && setTo(e.target.value)}
           />
         </label>
+        <label className="col-span-2 space-y-1 text-sm sm:col-span-1">
+          <span>Ca gốc</span>
+          <select
+            className={SELECT}
+            value={slot}
+            onChange={(e) => setSlot(e.target.value as Slot | "")}
+          >
+            <option value="">Tất cả các ca</option>
+            {Object.entries(SLOTS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
+      <p className="mb-4 text-xs text-muted-foreground">
+        Việc còn tồn hoặc chờ xác nhận luôn hiện ở đây, kể cả khi đã quá khoảng ngày bạn chọn.
+      </p>
       <div className="space-y-3">
-        {list.map((t) => (
+        {shown.list.map((t) => (
           <BacklogCard key={t.id} t={t} canManage={q.data.can_manage} />
         ))}
-        {!list.length && (
+        {!shown.list.length && (
           <p className="rounded-xl border p-6 text-center text-muted-foreground">
-            {shown === "review"
+            {shown.key === "review"
               ? "Không có việc nào chờ bạn xác nhận."
-              : "Không có việc tồn đọng trong khoảng ngày này."}
+              : "Không có việc nào ở mục này."}
           </p>
         )}
       </div>
@@ -92,64 +139,116 @@ export function ChecklistBacklog({ store }: { store: string }) {
   );
 }
 
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="font-medium">{children}</dd>
+    </div>
+  );
+}
+
 function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
-  const { act, pending, error } = useTaskAction();
-  const [note, setNote] = useState("");
   const [again, setAgain] = useState(false);
+  const { act, pending, error } = useTaskAction(() => setAgain(false));
   const waiting = t.review_status === "pending";
-  const review = (decision: "objective" | "subjective" | "done") =>
-    act({ task: t.id, action: "review", decision, note });
   const missed = t.moves[0];
   // Before the first hand-over: later names belong to the shifts that took it over.
   const first =
     (missed ? (missed.assigned_to ?? missed.started_by) : t.assigned_name) ??
-    `cả ${SLOTS[t.origin_slot].toLowerCase()}`;
+    `Cả ${SLOTS[t.origin_slot].toLowerCase()}`;
+  const slotDay = (s: Slot, d: string) => `${SLOTS[s]} ${dm(d)}`;
   return (
     <article
-      className={`space-y-2 rounded-xl border bg-card p-4 text-sm ${waiting ? "border-violet-400" : ""}`}
+      className={`space-y-3 rounded-xl border border-l-4 p-4 text-sm ${cardTone(t)}`}
       aria-label={t.label}
     >
       <p className="flex flex-wrap items-center gap-2">
         <b className="mr-auto text-base">{t.label}</b>
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[t.status].tone}`}>
-          {STATUS[t.status].label}
+          {isStuck(t)
+            ? "Còn tồn"
+            : isOpen(t) && missed
+              ? "Không làm trong ca"
+              : STATUS[t.status].label}
         </span>
-        {t.review_status !== "none" && (
-          <span
-            className={`rounded-full px-2 py-0.5 text-xs font-medium ${REVIEW[t.review_status].tone}`}
-          >
-            {REVIEW[t.review_status].label}
-          </span>
-        )}
       </p>
-      <p>
-        Của{" "}
-        <b>
-          {SLOTS[t.origin_slot].toLowerCase()} {dm(t.origin_date)}
-        </b>
-        {isOpen(t) && missed && (
-          <>
-            {" "}
-            ·{" "}
-            {t.stopped_at
-              ? "đã dừng, không chuyển ca nữa"
-              : `đang ở ${SLOTS[t.holder_slot].toLowerCase()} ${dm(t.holder_date)}`}{" "}
-            · tồn {age(missed.at)}
-          </>
+      {isOld(t) && (
+        <p className="rounded-lg bg-red-600 p-2 font-medium text-white">
+          Tồn quá 1 ngày. Hãy cho người làm, hoặc hủy nếu không cần nữa.
+        </p>
+      )}
+      {isOpen(t) && !t.transferable && waiting && (
+        <p className="rounded-lg bg-red-100 p-2 font-medium text-red-950">
+          Việc này không được chuyển ca nên cần bạn xử lý.
+        </p>
+      )}
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+        <Field label="Ca gốc">{slotDay(t.origin_slot, t.origin_date)}</Field>
+        <Field label="Người phụ trách ban đầu">{first}</Field>
+        {isDone(t) ? (
+          <Field label="Người làm xong">
+            {t.done_name ?? "Quản lý xác nhận"}
+            <span className="block font-normal">
+              {t.done_slot ? `${SLOTS[t.done_slot].toLowerCase()}, ` : ""}
+              {dmhm(t.done_at!)}
+            </span>
+          </Field>
+        ) : (
+          <Field label="Ca đang nhận">
+            {t.status === "cancelled"
+              ? "Đã hủy"
+              : t.transferable
+                ? slotDay(t.holder_slot, t.holder_date)
+                : "Không chuyển ca"}
+          </Field>
         )}
-      </p>
-      <p>
-        Người phụ trách ban đầu: {first}
-        {isDone(t) && (
-          <>
-            {" "}
-            · Người hoàn thành: <b>{t.done_name ?? "quản lý xác nhận"}</b> (
-            {t.done_slot ? `${SLOTS[t.done_slot].toLowerCase()}, ` : ""}
-            {dmhm(t.done_at!)})
-          </>
+        <Field label="Số lần chuyển ca">{t.moves.filter((m) => m.to_slot).length}</Field>
+        {missed && (
+          <Field label="Thời gian tồn">
+            {t.status === "cancelled"
+              ? "Đã hủy"
+              : age(missed.at, isDone(t) ? Date.parse(t.done_at!) : Date.now())}
+          </Field>
         )}
-      </p>
-      <Moves moves={t.moves} />
+        <Field label="Xác nhận">
+          {t.review_status !== "none" ? (
+            <span
+              className={`inline-block rounded-full px-2 py-0.5 text-xs ${REVIEW[t.review_status].tone}`}
+            >
+              {REVIEW[t.review_status].label}
+            </span>
+          ) : (
+            "Không cần"
+          )}
+        </Field>
+        <div className="col-span-2">
+          <Field label="Lý do ca gốc chưa xong">
+            {missed ? (
+              <>
+                {reasonText(missed.reason)}
+                {missed.note ? ` (${missed.note})` : ""}
+                {missed.reported_by && (
+                  <span className="font-normal">
+                    {" "}
+                    · {missed.by_manager ? "quản lý ghi" : "người báo"}: {missed.reported_by}
+                  </span>
+                )}
+              </>
+            ) : (
+              "Đã tick nhưng quản lý chấm không đạt"
+            )}
+          </Field>
+        </div>
+      </dl>
+      {missed && (
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center text-primary underline">
+            Xem lại từng ca ({t.moves.length})
+          </summary>
+          <Moves moves={t.moves} />
+        </details>
+      )}
       <p className="rounded-lg bg-muted/60 p-2 text-xs">
         Tham khảo ca đó: doanh thu{" "}
         {t.shift_revenue === null || t.shift_revenue === undefined
@@ -170,59 +269,117 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
           <Link to="/vi-pham" className="text-primary underline">
             lập biên bản vi phạm
           </Link>
-          . Hệ thống không tự trừ.
+          . Hệ thống không tự lập.
         </p>
       )}
-      {canManage && !waiting && ["objective", "subjective"].includes(t.review_status) && !again && (
-        <Button size="sm" variant="outline" className="min-h-10" onClick={() => setAgain(true)}>
+      {canManage && !waiting && t.review_status !== "none" && !again && (
+        <Button variant="outline" className="min-h-11" onClick={() => setAgain(true)}>
           Sửa xác nhận
         </Button>
       )}
       {canManage && (waiting || again) && (
-        <div className="space-y-2 rounded-lg bg-muted/60 p-3">
-          <Textarea
-            aria-label="Ghi chú xác nhận"
-            placeholder="Ghi chú (bắt buộc khi chọn Chủ quan)"
-            maxLength={1000}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
-          <OperationError error={error} />
-          <div className="flex flex-wrap gap-2">
-            <Button
-              className="min-h-11"
-              disabled={pending}
-              onClick={() => {
-                review("objective");
-                setAgain(false);
-              }}
-            >
-              Khách quan, không trừ
-            </Button>
-            <Button
-              className="min-h-11"
-              variant="destructive"
-              disabled={pending || !note.trim()}
-              onClick={() => {
-                review("subjective");
-                setAgain(false);
-              }}
-            >
-              Chủ quan
-            </Button>
-            {isOpen(t) && (
-              <Button
-                className="min-h-11"
-                variant="outline"
-                disabled={pending}
-                onClick={() => review("done")}
-              >
-                Đã làm, quên tick
-              </Button>
-            )}
-          </div>
-        </div>
+        <ReviewForm t={t} pending={pending} error={error} act={act} />
       )}
     </article>
+  );
+}
+
+function ReviewForm({
+  t,
+  pending,
+  error,
+  act,
+}: {
+  t: Task;
+  pending: boolean;
+  error: string;
+  act: ReturnType<typeof useTaskAction>["act"];
+}) {
+  const missed = t.moves[0];
+  // What staff wrote stays theirs; only a missing reason, or the manager's own, can be filled in here.
+  const askReason = !!missed && (!missed.reason || missed.by_manager);
+  const [reason, setReason] = useState<Reason | "">(
+    missed?.by_manager ? (missed.reason ?? "") : "",
+  );
+  const [note, setNote] = useState("");
+  const now: ReviewStatus = t.review_status;
+  const needsNote = !note.trim();
+  const review = (decision: "objective" | "subjective" | "done") =>
+    act({
+      task: t.id,
+      action: "review",
+      decision,
+      note,
+      ...(askReason && reason && decision !== "done" ? { reason } : {}),
+    });
+  const other = reason === "other" && needsNote;
+  return (
+    <div className="space-y-2 rounded-lg border bg-card p-3">
+      {askReason && (
+        <label className="block space-y-1">
+          <span className="font-medium">
+            Nguyên nhân <span className="font-normal">(chưa có nhân viên nào ghi)</span>
+          </span>
+          <select
+            className={SELECT}
+            value={reason}
+            onChange={(e) => setReason(e.target.value as Reason | "")}
+          >
+            <option value="">Chưa rõ nguyên nhân</option>
+            {Object.entries(REASONS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <Textarea
+        aria-label="Ghi chú xác nhận"
+        placeholder={
+          missed ? "Ghi chú (bắt buộc khi chọn Chủ quan hoặc Lý do khác)" : "Ghi chú (bắt buộc)"
+        }
+        maxLength={1000}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <OperationError error={error} />
+      <div className="grid gap-2 sm:grid-cols-3">
+        {now !== "objective" && (
+          <Button
+            className="min-h-11"
+            disabled={pending || other || (askReason ? !reason : !missed && needsNote)}
+            onClick={() => review("objective")}
+          >
+            Khách quan, không trừ
+          </Button>
+        )}
+        {now !== "subjective" && (
+          <Button
+            className="min-h-11"
+            variant="destructive"
+            disabled={pending || needsNote}
+            onClick={() => review("subjective")}
+          >
+            Chủ quan
+          </Button>
+        )}
+        {isOpen(t) && (
+          <Button
+            className="min-h-11"
+            variant="outline"
+            disabled={pending}
+            onClick={() => review("done")}
+          >
+            Đã làm, quên tick
+          </Button>
+        )}
+      </div>
+      {askReason && !reason && now !== "objective" && (
+        <p className="text-xs text-muted-foreground">
+          Chọn nguyên nhân thì mới xác nhận khách quan được.
+        </p>
+      )}
+    </div>
   );
 }

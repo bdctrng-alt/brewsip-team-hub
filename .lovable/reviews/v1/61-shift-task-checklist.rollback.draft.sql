@@ -1,4 +1,4 @@
--- Rollback of 61: the eight changed functions go back to their text before 61, new functions and triggers are removed.
+-- Rollback of 61: the nine changed functions go back to their text before 61, new functions and triggers are removed.
 -- Kept on purpose, so no work record is lost: checklist_tasks, checklist_task_transfers, checklist_task_events,
 -- initiative_points and checklist_templates.slot. Drop those by hand before running 61 again.
 -- Publish the app version before 61 first: the new Checklist ca page needs these functions.
@@ -21,7 +21,7 @@ $a$),
  END IF;
  RETURN false;$a$),
     ('private.v1_kpi_people(uuid,text,uuid)', $a$coalesce(tr.result, CASE WHEN q.completed THEN 'done' WHEN run.status='completed' THEN 'missed' END) AS result$a$,
-      $a$coalesce(tr.result, CASE WHEN ct.id IS NOT NULL THEN nullif(nullif(private.v1_cl_result(ct), 'open'), 'pending') WHEN q.completed THEN 'done' WHEN run.status='completed' THEN 'missed' END) AS result$a$),
+      $a$coalesce(CASE WHEN ct.review_status='none' OR ct.id IS NULL THEN tr.result END, CASE WHEN ct.id IS NOT NULL THEN nullif(nullif(private.v1_cl_result(ct), 'open'), 'pending') WHEN q.completed THEN 'done' WHEN run.status='completed' THEN 'missed' END) AS result$a$),
     ('private.v1_kpi_people(uuid,text,uuid)', $a$    CROSS JOIN LATERAL unnest(CASE WHEN tr.assigned_to$a$,
       $a$    LEFT JOIN public.checklist_tasks ct ON ct.run_id=run.id AND ct.item_id=(x->>'id')::uuid
     CROSS JOIN LATERAL unnest(CASE WHEN tr.assigned_to$a$),
@@ -30,7 +30,14 @@ $a$),
         LEFT JOIN public.checklist_tasks ct ON ct.run_id=run.id AND ct.item_id=(x->>'id')::uuid
         WHERE$a$),
     ('private.v1_bonus_compute(uuid,text)', $a$coalesce(tr.result, CASE WHEN q.completed THEN 'done' ELSE 'missed' END) NOT IN ('done','exempt')$a$,
-      $a$coalesce(tr.result, CASE WHEN ct.id IS NOT NULL THEN private.v1_cl_result(ct) WHEN q.completed THEN 'done' ELSE 'missed' END) NOT IN ('done','exempt','pending')$a$),
+      $a$coalesce(CASE WHEN ct.review_status='none' OR ct.id IS NULL THEN tr.result END, CASE WHEN ct.id IS NOT NULL THEN private.v1_cl_result(ct) WHEN q.completed THEN 'done' ELSE 'missed' END) NOT IN ('done','exempt','pending')$a$),
+    ('public.brewsip_task_result_save(uuid,uuid,uuid,text,text)', $a$  INSERT INTO public.checklist_task_results(run_id, store_id$a$, $a$  -- 61: one place to decide about work a shift did not finish
+  IF _result IS DISTINCT FROM (SELECT t.result FROM public.checklist_task_results t WHERE t.run_id=_run AND t.item_id=_item) THEN
+    IF EXISTS (SELECT 1 FROM public.checklist_tasks c WHERE c.run_id=_run AND c.item_id=_item AND c.review_status<>'none') THEN
+      RAISE EXCEPTION 'Ca này chưa làm xong việc đó. Hãy xác nhận khách quan hay chủ quan ở tab Việc tồn đọng.'; END IF;
+    IF _result IN ('failed','missed') AND reason IS NULL THEN RAISE EXCEPTION 'Ghi lý do không đạt hoặc không làm'; END IF;
+  END IF;
+  INSERT INTO public.checklist_task_results(run_id, store_id$a$),
     ('public.brewsip_operational_progress(uuid)', $a$r.status='completed'$a$, $a$private.v1_cl_run_done(r.id, r.status)$a$),
     ('public.brewsip_performance(uuid,uuid,date,date,integer)', $a$r.status='completed'$a$, $a$private.v1_cl_run_done(r.id, r.status)$a$),
     ('public.brewsip_store_overview(text)', $a$FILTER (WHERE r.status = 'completed') AS done$a$, $a$FILTER (WHERE private.v1_cl_run_done(r.id, r.status)) AS done$a$),
@@ -41,6 +48,9 @@ $a$, $a$    -- 61: checklist
       IF n > 0 THEN out := out || jsonb_build_object('kind','checklist_review','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
     END IF;
     IF private.v1_sched_admin(s.id) THEN
+      SELECT count(*) INTO n FROM public.checklist_tasks c WHERE c.store_id = s.id AND private.v1_cl_stuck(c) AND c.transferable
+        AND EXISTS (SELECT 1 FROM public.checklist_task_transfers m WHERE m.task_id = c.id AND m.seq = 1 AND m.transferred_at < now() - interval '24 hours');
+      IF n > 0 THEN out := out || jsonb_build_object('kind','checklist_stuck','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
       SELECT count(*) INTO n FROM private.v1_cl_helped(s.id, private.v1_now_vn()::date - 6, private.v1_now_vn()::date) c;
       IF n > 0 THEN out := out || jsonb_build_object('kind','initiative','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
     END IF;
