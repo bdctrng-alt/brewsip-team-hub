@@ -13,6 +13,10 @@ import {
   shiftState,
   initials,
   gridDayLabel,
+  isRegisterReminderDay,
+  needsRegistration,
+  nextWeekOf,
+  type ScheduleWeek,
 } from "@/lib/schedule";
 
 const store = "54e7b1bc-f6f9-496b-9cab-fd12bb207316";
@@ -127,5 +131,42 @@ describe("moveItem (thứ tự nhân viên)", () => {
     const l = ["a", "b"];
     expect(moveItem(l, 0, -1)).toBe(l);
     expect(moveItem(l, 1, 1)).toBe(l);
+  });
+});
+
+describe("nhắc đăng ký ca tuần sau", () => {
+  const week: ScheduleWeek = {
+    week_start: "2026-12-28",
+    deadline: "2026-12-25T16:59:59Z",
+    registration_open: true,
+    can_manage: false,
+    my_employee_id: "me",
+    status: "draft",
+    published_at: null,
+    updated_at: null,
+    shift_types: [
+      { id: "s1", name: "Ca Sáng", start: "07:00", end: "12:00", sort: 1, active: true },
+    ],
+    employees: [],
+    registrations: [],
+    assignments: [],
+  };
+  it("chỉ nhắc vào thứ Sáu, cho tuần kế tiếp", () => {
+    expect(weekDays("2026-12-21").filter(isRegisterReminderDay)).toEqual(["2026-12-25"]);
+    expect(nextWeekOf("2026-12-25")).toBe("2026-12-28");
+    expect(nextWeekOf("2027-01-01")).toBe("2027-01-04");
+  });
+  it("nhắc khi chưa đăng ký ca nào", () => {
+    expect(needsRegistration(week)).toBe(true);
+    const mine = { employee_id: "me", date: "2026-12-28", shift_type_id: "s1" };
+    expect(needsRegistration({ ...week, registrations: [mine] })).toBe(false);
+    expect(needsRegistration({ ...week, registrations: [{ ...mine, employee_id: "other" }] })).toBe(
+      true,
+    );
+  });
+  it("không nhắc khi không đăng ký được", () => {
+    expect(needsRegistration({ ...week, registration_open: false })).toBe(false);
+    expect(needsRegistration({ ...week, my_employee_id: null })).toBe(false);
+    expect(needsRegistration({ ...week, shift_types: [] })).toBe(false);
   });
 });
