@@ -57,7 +57,7 @@ export const pathSchema = z
   .string()
   .max(500)
   .regex(
-    /^[a-f0-9-]{36}\/(materials|runs|initiative)\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.(pdf|jpg|png|webp|mp4|webm)$/,
+    /^[a-f0-9-]{36}\/(materials|runs|initiative|bills)\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.(pdf|jpg|png|webp|mp4|webm)$/,
   );
 export const materialInput = z.object({
   id: z.uuid().optional(),

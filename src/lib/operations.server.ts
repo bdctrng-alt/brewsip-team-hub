@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { v1Caller } from "./v1.server";
 import { contractOf } from "./contract.server";
 import { can } from "./access";
@@ -301,7 +302,7 @@ export async function startDayRuns(input: { store_id: string; run_date: string }
 }
 export async function uploadFile(data: FormData) {
   const { supabase, access } = await caller();
-  const kind = data.get("kind") as "materials" | "runs" | "initiative";
+  const kind = data.get("kind") as "materials" | "runs" | "initiative" | "bills";
   const id = String(data.get("id"));
   const file = data.get("file");
   if (!(file instanceof File) || file.size === 0 || file.size > 50 * 1024 * 1024)
@@ -319,6 +320,15 @@ export async function uploadFile(data: FormData) {
       .from("brewsip-checklists")
       .upload(path, file, { contentType: file.type, upsert: false });
     failure(saved.error, "Không tải được ảnh. Thử lại.");
+    return { path };
+  }
+  if (kind === "bills") {
+    // Waits under the id the bill will be saved with (SQL 66); the Storage rule checks the store.
+    const path = `${z.uuid().parse(data.get("store"))}/bills/${id}/${crypto.randomUUID()}.${ext}`;
+    const saved = await supabase.storage
+      .from("brewsip-checklists")
+      .upload(path, file, { contentType: file.type, upsert: false });
+    failure(saved.error, "Không tải được ảnh bill. Thử lại.");
     return { path };
   }
   const r = await supabase

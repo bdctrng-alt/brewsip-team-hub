@@ -1,0 +1,617 @@
+import { useRef, useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useAuth } from "./AuthProvider";
+import { BillPhoto, BillsSent } from "./StockBills";
+import { OperationError } from "./OperationalUI";
+import { useSave } from "./useSave";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
+import { Input } from "./ui/input";
+import { dmhm, hm } from "@/lib/checklist";
+import {
+  ACTIONS,
+  amount,
+  num,
+  parseQty,
+  plain,
+  WASTE,
+  type Item,
+  type LogInput,
+  type Move,
+  type Order,
+  type StockDay,
+  type Waste,
+} from "@/lib/stock";
+import { finishBatch, fixStock, getStockDay, logStock } from "@/lib/stock.functions";
+
+export const STOCK = "v1-stock";
+export const CARD = "rounded-xl border bg-card p-4";
+export const FIELD = "h-11 w-full rounded-md border bg-background px-3";
+
+export function useStockDay(store: string, date?: string) {
+  const { access } = useAuth();
+  const fetch = useServerFn(getStockDay);
+  return useQuery({
+    queryKey: [STOCK, access?.userId, "day", store, date ?? ""],
+    queryFn: () => fetch({ data: { store, ...(date ? { date } : {}) } }),
+    enabled: !!access && !!store && store !== "all",
+    // Colleagues write on their own phones.
+    refetchInterval: 60_000,
+    retry: false,
+  });
+}
+
+/** The same entry sent again after a lost connection keeps its id, so it is written once. */
+function useLog(store: string, onDone?: () => void) {
+  const fn = useServerFn(logStock);
+  const last = useRef<{ key: string; id: string } | null>(null);
+  const save = useSave(
+    async (d: Omit<LogInput, "id" | "store">) => {
+      const key = JSON.stringify(d);
+      if (last.current?.key !== key) last.current = { key, id: crypto.randomUUID() };
+      await fn({ data: { ...d, store, id: last.current.id } });
+      last.current = null;
+    },
+    [STOCK],
+    onDone,
+  );
+  return save;
+}
+
+type Open = { kind: "in" | "last" } | { kind: "waste" | "out"; item?: Item; batch?: string } | null;
+
+export function StockQuick({ store, d }: { store: string; d: StockDay }) {
+  const log = useLog(store);
+  const doneFn = useServerFn(finishBatch);
+  const finish = useSave((id: string) => doneFn({ data: { id } }), [STOCK]);
+  const [open, setOpen] = useState<Open>(null);
+  const [typing, setTyping] = useState<Item | null>(null);
+  const made = d.items.filter((i) => i.kind === "made" && i.is_active);
+  // What Quản lý took in from a bill is on their own page; here the bill itself is enough.
+  const own = d.moves.filter((m) => !m.by_bill);
+  const off = d.must_punch || log.pending;
+  const make = (i: Item, qty: number) => log.run({ item: i.id, action: "make", qty });
+  return (
+    <div className="space-y-5">
+      {d.must_punch && (
+        <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+          Quét QR ở quầy và bấm <b>Vào ca</b> trước, rồi mới ghi được.
+        </p>
+      )}
+      {d.expiring.map((m) => (
+        <Expiring
+          key={m.id}
+          m={m}
+          disabled={d.must_punch || finish.pending}
+          onFinished={() => finish.run(m.id)}
+          onWaste={() => {
+            const item = d.items.find((i) => i.id === m.item_id);
+            setOpen({ kind: "waste", ...(item ? { item } : {}), batch: m.id });
+          }}
+        />
+      ))}
+      <OperationError error={log.error || finish.error} />
+      <section aria-label="Hàng về">
+        <h2 className="mb-2 font-semibold">1. Hàng về</h2>
+        <BigButton
+          title="Nhận hàng, chụp bill"
+          sub="chụp bill là xong"
+          disabled={off}
+          onClick={() => setOpen({ kind: "in" })}
+        />
+      </section>
+      <section aria-label="Vừa làm xong">
+        <h2 className="mb-2 font-semibold">2. Vừa làm xong</h2>
+        <div className="grid grid-cols-2 gap-3">
+          {made.map((i) =>
+            i.tap === "pick" ? (
+              <div key={i.id} className={`${CARD} col-span-2`}>
+                <p className="mb-2 flex justify-between">
+                  <b className="text-lg">{i.name}</b>
+                  <span className="text-sm text-muted-foreground">mấy {i.batch_unit}?</span>
+                </p>
+                <div className="grid grid-cols-6 gap-2">
+                  {[1, 2, 3, 4, 5, 6].map((n) => (
+                    <Button
+                      key={n}
+                      variant="outline"
+                      className="h-12 px-0 text-lg"
+                      aria-label={`${i.name} ${n} ${i.batch_unit}`}
+                      disabled={off}
+                      onClick={() => make(i, n)}
+                    >
+                      {n}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <BigButton
+                key={i.id}
+                title={i.name}
+                sub={i.tap === "one" ? `1 ${i.batch_unit}` : `gõ số ${i.batch_unit}`}
+                disabled={off}
+                onClick={() => (i.tap === "one" ? make(i, 1) : setTyping(i))}
+              />
+            ),
+          )}
+        </div>
+        {!made.length && (
+          <p className={`${CARD} text-sm text-muted-foreground`}>
+            Chưa có món tự làm nào. Quản lý thêm ở mục Danh sách món.
+          </p>
+        )}
+      </section>
+      <section aria-label="Đồ hỏng">
+        <h2 className="mb-2 font-semibold">3. Đồ hỏng</h2>
+        <BigButton
+          title="Ghi đồ hỏng, đổ bỏ"
+          sub="kem hỏng, hết hạn, làm sai"
+          disabled={off}
+          onClick={() => setOpen({ kind: "waste" })}
+        />
+        <details className="mt-2">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm text-primary">
+            Việc ít gặp: mở chai cuối, chuyển quán
+          </summary>
+          <div className="grid grid-cols-2 gap-3">
+            <BigButton
+              title="Mở chai cuối"
+              sub="gói cuối, hộp cuối"
+              disabled={off}
+              onClick={() => setOpen({ kind: "last" })}
+            />
+            <BigButton
+              title="Chuyển quán"
+              sub="đưa sang quán kia"
+              disabled={off}
+              onClick={() => setOpen({ kind: "out" })}
+            />
+          </div>
+        </details>
+      </section>
+      <section aria-label="Đã ghi hôm nay">
+        <h2 className="mb-2 font-semibold">Đã ghi hôm nay ({own.length + d.bills.length})</h2>
+        <BillsSent bills={d.bills} />
+        {(own.length > 0 || !d.bills.length) && <MoveList moves={own} />}
+      </section>
+      {typing && (
+        <TypeAmount store={store} item={typing} action="make" onClose={() => setTyping(null)} />
+      )}
+      {open?.kind === "in" && <Arrivals store={store} d={d} onClose={() => setOpen(null)} />}
+      {open?.kind === "last" && <LastOne store={store} d={d} onClose={() => setOpen(null)} />}
+      {(open?.kind === "waste" || open?.kind === "out") && (
+        <GoneForm
+          store={store}
+          d={d}
+          kind={open.kind}
+          first={open.item}
+          batch={open.batch}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function BigButton({
+  title,
+  sub,
+  disabled,
+  onClick,
+}: {
+  title: string;
+  sub: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="min-h-20 w-full rounded-xl border bg-card p-4 text-left hover:bg-muted active:bg-muted disabled:opacity-50"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span className="block text-lg leading-tight font-semibold">{title}</span>
+      <span className="text-sm text-muted-foreground">{sub}</span>
+    </button>
+  );
+}
+
+function Expiring({
+  m,
+  disabled,
+  onFinished,
+  onWaste,
+}: {
+  m: Move;
+  disabled: boolean;
+  onFinished: () => void;
+  onWaste: () => void;
+}) {
+  const over = m.expires_at! < new Date().toISOString();
+  return (
+    <section
+      role="note"
+      className={`rounded-xl border p-4 text-sm ${over ? "border-red-300 bg-red-50" : "border-amber-300 bg-amber-50"}`}
+    >
+      <p className="text-base font-semibold">
+        {m.item} {over ? "đã hết hạn" : "sắp hết hạn"}
+      </p>
+      <p>
+        Làm {dmhm(m.at)}, dùng đến {dmhm(m.expires_at!)}
+      </p>
+      <div className="mt-3 flex gap-2">
+        <Button
+          variant="outline"
+          className="min-h-11 flex-1"
+          disabled={disabled}
+          onClick={onFinished}
+        >
+          Đã dùng hết
+        </Button>
+        <Button variant="outline" className="min-h-11 flex-1" disabled={disabled} onClick={onWaste}>
+          Đổ bỏ
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** One entry as a sentence: "PA, 14:20, dùng đến 28/12 14:20". */
+export function moveInfo(m: Move) {
+  return [
+    `${m.by}, ${hm(m.at)}`,
+    m.ordered !== null && m.ordered !== m.qty && `đặt ${num(m.ordered)}`,
+    m.expires_at && `dùng đến ${dmhm(m.expires_at)}`,
+    m.by_bill && "theo bill",
+    m.reason && WASTE[m.reason].toLowerCase(),
+    m.note,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function MoveList({ moves }: { moves: Move[] }) {
+  const fn = useServerFn(fixStock);
+  const undo = useSave((move: string) => fn({ data: { move, reason: "" } }), [STOCK]);
+  if (!moves.length)
+    return <p className={`${CARD} text-sm text-muted-foreground`}>Chưa ghi gì hôm nay.</p>;
+  return (
+    <>
+      <OperationError error={undo.error} />
+      <ul className="divide-y rounded-xl border bg-card px-4">
+        {moves.map((m) => (
+          <li key={m.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+            <span className="min-w-0">
+              <b className="text-base">
+                {m.item}
+                {m.action !== "last" && `: ${amount(m)}`}
+              </b>
+              <span className="block text-muted-foreground">
+                {ACTIONS[m.action]} · {moveInfo(m)}
+              </span>
+            </span>
+            {m.can_undo && (
+              <Button
+                variant="outline"
+                className="min-h-11 shrink-0"
+                aria-label={`Hoàn tác ${m.item}`}
+                disabled={undo.pending}
+                onClick={() => undo.run(m.id)}
+              >
+                Hoàn tác
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Ghi nhầm thì bấm Hoàn tác trong 10 phút. Sau đó nhờ quản lý sửa.
+      </p>
+    </>
+  );
+}
+
+/** "4 gói" and, where the item is opened and weighed, "+ 120 g". */
+export function AmountFields({
+  item,
+  qty,
+  sub,
+  onQty,
+  onSub,
+}: {
+  item: Pick<Item, "unit" | "sub_unit">;
+  qty: string;
+  sub: string;
+  onQty: (v: string) => void;
+  onSub: (v: string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <label className="space-y-1 text-sm">
+        <span>Số {item.unit}</span>
+        <Input
+          inputMode="decimal"
+          className="h-12 text-lg"
+          value={qty}
+          onChange={(e) => onQty(e.target.value)}
+        />
+      </label>
+      {item.sub_unit && (
+        <label className="space-y-1 text-sm">
+          <span>Lẻ ({item.sub_unit})</span>
+          <Input
+            inputMode="decimal"
+            className="h-12 text-lg"
+            value={sub}
+            onChange={(e) => onSub(e.target.value)}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+/** undefined = something typed is not a number, or nothing is typed. */
+export function readAmount(qty: string, sub: string) {
+  const q = qty.trim() ? parseQty(qty) : 0;
+  const s = sub.trim() ? parseQty(sub) : 0;
+  return q === undefined || s === undefined || (!qty.trim() && !sub.trim())
+    ? undefined
+    : { qty: q, sub: s };
+}
+
+function TypeAmount({
+  store,
+  item,
+  action,
+  order,
+  onClose,
+}: {
+  store: string;
+  item: Item;
+  action: "make" | "in";
+  /** The order these goods belong to. */
+  order?: string | undefined;
+  onClose: () => void;
+}) {
+  const [qty, setQty] = useState("");
+  const [sub, setSub] = useState("");
+  const log = useLog(store, onClose);
+  const value = readAmount(qty, sub);
+  return (
+    <Dialog open onOpenChange={(o) => !o && !log.pending && onClose()}>
+      <DialogContent>
+        <DialogTitle>{item.name}</DialogTitle>
+        <DialogDescription>
+          {action === "make" ? "Vừa làm bao nhiêu?" : "Vừa nhận bao nhiêu?"}
+        </DialogDescription>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (value) log.run({ item: item.id, action, ...value, ...(order ? { order } : {}) });
+          }}
+        >
+          <AmountFields
+            item={action === "make" ? { unit: item.batch_unit ?? "", sub_unit: null } : item}
+            qty={qty}
+            sub={sub}
+            onQty={setQty}
+            onSub={setSub}
+          />
+          <OperationError error={log.error} />
+          <Button
+            className="min-h-12 w-full"
+            disabled={log.pending || !value || value.qty + value.sub === 0}
+          >
+            {log.pending ? "Đang ghi…" : "Ghi"}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Finds one of about 70 items by typing a few letters, with or without Vietnamese marks. */
+export function ItemPicker({
+  items,
+  disabled = false,
+  onPick,
+}: {
+  items: Item[];
+  disabled?: boolean;
+  onPick: (i: Item) => void;
+}) {
+  const [q, setQ] = useState("");
+  const found = items.filter((i) => plain(i.name).includes(plain(q)));
+  return (
+    <div className="space-y-2">
+      <Input
+        aria-label="Tìm món"
+        placeholder="Gõ vài chữ để tìm món"
+        className="h-11"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      <ul className="max-h-[45vh] divide-y overflow-y-auto rounded-lg border">
+        {found.map((i) => (
+          <li key={i.id}>
+            <button
+              type="button"
+              className="min-h-12 w-full px-3 text-left hover:bg-muted disabled:opacity-50"
+              disabled={disabled}
+              onClick={() => onPick(i)}
+            >
+              {i.name}
+            </button>
+          </li>
+        ))}
+        {!found.length && (
+          <li className="p-3 text-sm text-muted-foreground">Không thấy món này.</li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: () => void }) {
+  const [typing, setTyping] = useState(false);
+  const [item, setItem] = useState<Item | null>(null);
+  if (item)
+    return (
+      <TypeAmount
+        store={store}
+        item={item}
+        action="in"
+        order={d.orders.find((o) => o.item_id === item.id)?.id}
+        onClose={() => setItem(null)}
+      />
+    );
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogTitle>Hàng về</DialogTitle>
+        <DialogDescription>
+          {typing ? "Chỉ dùng khi hàng không có bill." : "Hàng có bill hay không?"}
+        </DialogDescription>
+        {!typing ? (
+          <div className="space-y-4">
+            <BillPhoto store={store} onDone={onClose} />
+            <Button
+              variant="outline"
+              className="min-h-14 w-full text-base"
+              onClick={() => setTyping(true)}
+            >
+              Không có bill: gõ món
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <ItemPicker
+              items={d.items.filter((i) => i.kind === "bought" && i.is_active)}
+              onPick={setItem}
+            />
+            <Button className="min-h-12 w-full" onClick={onClose}>
+              Nhận xong
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LastOne({ store, d, onClose }: { store: string; d: StockDay; onClose: () => void }) {
+  const log = useLog(store, onClose);
+  return (
+    <Dialog open onOpenChange={(o) => !o && !log.pending && onClose()}>
+      <DialogContent>
+        <DialogTitle>Mở chai cuối, gói cuối</DialogTitle>
+        <DialogDescription>Chọn món, quản lý sẽ thấy để đặt thêm.</DialogDescription>
+        <ItemPicker
+          items={d.items.filter((i) => i.kind === "bought" && i.is_active)}
+          disabled={log.pending}
+          onPick={(i) => log.run({ item: i.id, action: "last" })}
+        />
+        <OperationError error={log.error} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function GoneForm({
+  store,
+  d,
+  kind,
+  first,
+  batch,
+  onClose,
+}: {
+  store: string;
+  d: StockDay;
+  kind: "waste" | "out";
+  first?: Item | undefined;
+  batch?: string | undefined;
+  onClose: () => void;
+}) {
+  const [item, setItem] = useState<Item | null>(first ?? null);
+  const [qty, setQty] = useState("");
+  const [sub, setSub] = useState("");
+  const [reason, setReason] = useState<Waste | "">(batch ? "expired" : "");
+  const [note, setNote] = useState("");
+  const log = useLog(store, onClose);
+  const value = readAmount(qty, sub);
+  const waste = kind === "waste";
+  return (
+    <Dialog open onOpenChange={(o) => !o && !log.pending && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogTitle>{item ? `${ACTIONS[kind]}: ${item.name}` : ACTIONS[kind]}</DialogTitle>
+        <DialogDescription>
+          {item ? "Ước lượng cũng được, không cần cân thật chuẩn." : "Chọn món."}
+        </DialogDescription>
+        {!item ? (
+          <ItemPicker items={d.items.filter((i) => i.is_active)} onPick={setItem} />
+        ) : (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!value) return;
+              log.run({
+                item: item.id,
+                action: kind,
+                ...value,
+                note,
+                ...(waste && reason ? { reason } : {}),
+                ...(batch ? { batch } : {}),
+              });
+            }}
+          >
+            <AmountFields item={item} qty={qty} sub={sub} onQty={setQty} onSub={setSub} />
+            {waste && (
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Lý do">
+                {(Object.entries(WASTE) as [Waste, string][]).map(([k, v]) => (
+                  <Button
+                    key={k}
+                    type="button"
+                    variant={reason === k ? "default" : "outline"}
+                    aria-pressed={reason === k}
+                    className="min-h-11"
+                    onClick={() => setReason(k)}
+                  >
+                    {v}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {(!waste || reason === "other") && (
+              <label className="block space-y-1 text-sm">
+                <span>{waste ? "Lý do gì?" : "Ghi chú (không bắt buộc)"}</span>
+                <Input
+                  className="h-11"
+                  maxLength={500}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </label>
+            )}
+            <OperationError error={log.error} />
+            <Button
+              className="min-h-12 w-full"
+              disabled={
+                log.pending ||
+                !value ||
+                value.qty + value.sub === 0 ||
+                (waste && (!reason || (reason === "other" && !note.trim())))
+              }
+            >
+              {log.pending ? "Đang ghi…" : "Ghi"}
+            </Button>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

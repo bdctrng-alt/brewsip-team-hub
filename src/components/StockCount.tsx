@@ -1,0 +1,232 @@
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useAuth } from "./AuthProvider";
+import { OperationError } from "./OperationalUI";
+import { CARD, STOCK } from "./StockQuick";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { hm } from "@/lib/checklist";
+import {
+  byArea,
+  countLines,
+  entryState,
+  isWeighed,
+  num,
+  parseQty,
+  type CountDraft,
+  type CountEntry,
+  type Item,
+  type StockDay,
+} from "@/lib/stock";
+import { sendCount } from "@/lib/stock.functions";
+
+const EMPTY: CountEntry = { qty: "", sub: "" };
+type Saved = { id: string; draft: CountDraft };
+
+/** Numbers typed so far stay on this phone, so a locked screen or a lost connection loses nothing. */
+function useDraft(store: string, date: string) {
+  const { access } = useAuth();
+  const key = `brewsip.kiem-hang.${access?.userId}.${store}.${date}`;
+  const [saved, setSaved] = useState<Saved>(() => {
+    try {
+      const s = JSON.parse(window.localStorage.getItem(key) ?? "") as Saved;
+      if (s.id && s.draft) return s;
+    } catch {
+      // Nothing kept yet, or private mode.
+    }
+    return { id: crypto.randomUUID(), draft: {} };
+  });
+  const write = (s: Saved | null) => {
+    try {
+      if (s) window.localStorage.setItem(key, JSON.stringify(s));
+      else window.localStorage.removeItem(key);
+    } catch {
+      // Private mode: the numbers last until the page is closed.
+    }
+  };
+  return {
+    ...saved,
+    set: (item: string, e: CountEntry) => {
+      const next = { ...saved, draft: { ...saved.draft, [item]: e } };
+      setSaved(next);
+      write(next);
+    },
+    clear: () => write(null),
+  };
+}
+
+export function StockCount({ store, d }: { store: string; d: StockDay }) {
+  if (d.count)
+    return (
+      <section className={CARD}>
+        <h2 className="text-lg font-semibold text-green-800">Đã kiểm xong hôm nay</h2>
+        <p className="mt-1 text-sm">
+          {d.count.by} gửi lúc {hm(d.count.at)}, {d.count.lines} món. Gõ nhầm thì nhờ quản lý sửa.
+        </p>
+      </section>
+    );
+  return <CountForm key={`${store}${d.today}`} store={store} d={d} />;
+}
+
+function CountForm({ store, d }: { store: string; d: StockDay }) {
+  const items = d.items.filter((i) => i.due);
+  const { id, draft, set, clear } = useDraft(store, d.today);
+  const [check, setCheck] = useState<string[]>([]);
+  const [tried, setTried] = useState(false);
+  const fn = useServerFn(sendCount);
+  const client = useQueryClient();
+  // Not useSave: "look at these numbers again" is not saved yet, so no "Đã lưu." then.
+  const save = useMutation({
+    mutationFn: async (sure: boolean) => {
+      try {
+        const r = await fn({ data: { id, store, lines: countLines(items, draft), sure } });
+        return { ok: !!r.ok, check: r.check ?? [], error: "" };
+      } catch (e) {
+        return { ok: false, check: [], error: e instanceof Error ? e.message : "Không gửi được." };
+      }
+    },
+    onSuccess: async (r) => {
+      setCheck(r.check);
+      if (!r.ok) return;
+      clear();
+      await client.invalidateQueries({ queryKey: [STOCK] });
+    },
+  });
+  const state = (i: Item) => entryState(i, draft[i.id]);
+  const left = items.filter((i) => state(i) !== "ok");
+  if (!items.length)
+    return (
+      <p className={`${CARD} text-sm text-muted-foreground`}>
+        Chưa có món nào cần kiểm. Quản lý thêm ở mục Danh sách món.
+      </p>
+    );
+  const weekly = items.filter((i) => i.count_every === "week").length;
+  return (
+    <div className="space-y-5 pb-24">
+      <p className="rounded-lg bg-muted p-3 text-sm">
+        Đếm cả chỗ để đồ lẫn quầy pha. Hết thì gõ <b>0</b>. Hộp, bình thì <b>cân cả vỏ</b>, app tự
+        trừ.
+        {weekly > 0 && ` Tối nay có thêm ${weekly} món cả tuần mới kiểm một lần.`}
+      </p>
+      {byArea(items).map(([area, list]) => (
+        <section key={area} aria-label={area || "Khác"}>
+          <h2 className="mb-2 font-semibold">{area || "Khác"}</h2>
+          <ul className="divide-y rounded-xl border bg-card px-4">
+            {list.map((i) => (
+              <CountRow
+                key={i.id}
+                i={i}
+                e={draft[i.id] ?? EMPTY}
+                warn={
+                  check.includes(i.id) ? "Số này lạ, xem lại giúp" : tried ? hint(state(i), i) : ""
+                }
+                light={state(i) === "light"}
+                onChange={(e) => {
+                  setCheck((c) => c.filter((x) => x !== i.id));
+                  set(i.id, e);
+                }}
+              />
+            ))}
+          </ul>
+        </section>
+      ))}
+      <div className="sticky bottom-0 -mx-4 space-y-2 border-t bg-background p-4">
+        <OperationError error={save.data?.error ?? ""} />
+        {check.length > 0 && (
+          <p role="alert" className="text-sm text-amber-800">
+            Có {check.length} món số lạ, đã đánh dấu ở trên. Gõ nhầm thì sửa, đúng rồi thì gửi luôn.
+          </p>
+        )}
+        {tried && left.length > 0 && (
+          <p role="alert" className="text-sm text-red-700">
+            Còn thiếu:{" "}
+            {left
+              .slice(0, 3)
+              .map((i) => i.name)
+              .join(", ")}
+            {left.length > 3 && ` và ${left.length - 3} món nữa`}
+          </p>
+        )}
+        <Button
+          className="min-h-12 w-full"
+          disabled={save.isPending || d.must_punch}
+          onClick={() => {
+            setTried(true);
+            if (!left.length) save.mutate(check.length > 0);
+          }}
+        >
+          {save.isPending
+            ? "Đang gửi…"
+            : check.length
+              ? "Số đúng rồi, gửi"
+              : `Gửi (${items.length - left.length}/${items.length} món)`}
+        </Button>
+        {d.must_punch && (
+          <p className="text-sm text-amber-800">Quét QR ở quầy và bấm Vào ca trước đã.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+const hint = (s: ReturnType<typeof entryState>, i: Item) =>
+  s === "empty"
+    ? "Chưa nhập, hết thì gõ 0"
+    : s === "bad"
+      ? "Số chưa đúng"
+      : s === "light"
+        ? `Nhẹ hơn cả vỏ hộp ${num(i.tare ?? 0)} g`
+        : "";
+
+function CountRow({
+  i,
+  e,
+  warn,
+  light,
+  onChange,
+}: {
+  i: Item;
+  e: CountEntry;
+  warn: string;
+  light: boolean;
+  onChange: (e: CountEntry) => void;
+}) {
+  const gross = parseQty(i.sub_unit ? e.sub : e.qty) ?? 0;
+  const unit = i.sub_unit ?? i.unit;
+  const box = (label: string, k: keyof CountEntry) => (
+    <label className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Input
+        inputMode="decimal"
+        aria-label={`${i.name}, ${label}`}
+        className={`h-11 w-20 text-center text-lg text-foreground ${warn ? "border-amber-500" : ""}`}
+        value={e[k]}
+        onChange={(x) => onChange({ ...e, [k]: x.target.value })}
+      />
+      <span className="w-9">{label}</span>
+    </label>
+  );
+  return (
+    <li className="py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="min-w-28 flex-1 font-medium">
+          {i.name}
+          {isWeighed(i) && (
+            <span className="block text-xs font-normal text-muted-foreground">
+              {i.sub_unit ? "phần đang mở cân cả vỏ" : "cân cả vỏ"}
+            </span>
+          )}
+        </span>
+        <span className="flex flex-wrap justify-end gap-2">
+          {box(i.unit, "qty")}
+          {i.sub_unit && box(i.sub_unit, "sub")}
+        </span>
+      </div>
+      {isWeighed(i) && gross > 0 && !light && (
+        <p className="mt-1 text-right text-xs text-green-800">
+          trừ vỏ {num(i.tare!)}, còn {num(gross - i.tare!)} {unit}
+        </p>
+      )}
+      {warn && <p className="mt-1 text-right text-xs text-amber-800">{warn}</p>}
+    </li>
+  );
+}
