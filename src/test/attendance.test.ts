@@ -500,3 +500,21 @@ describe("early leave (SQL 51)", () => {
     ).toBe(false);
   });
 });
+
+describe("unfinished checklist work at Ra ca (SQL 61)", () => {
+  it("needs a reason, and words for Lý do khác", async () => {
+    const { reasonMissing, punchInput } = await import("@/lib/attendance");
+    expect(reasonMissing(undefined)).toBe(true);
+    expect(reasonMissing({ note: "đông" })).toBe(true);
+    expect(reasonMissing({ reason: "busy", note: "" })).toBe(false);
+    expect(reasonMissing({ reason: "other", note: "  " })).toBe(true);
+    expect(reasonMissing({ reason: "other", note: "Mất điện" })).toBe(false);
+    const send = (reason: string) =>
+      punchInput.safeParse({
+        code: `${id}.1.0123456789abcdef`,
+        action: "out",
+        reasons: [{ task: id, reason, note: "" }],
+      }).success;
+    expect([send("busy"), send("lazy")]).toEqual([true, false]);
+  });
+});

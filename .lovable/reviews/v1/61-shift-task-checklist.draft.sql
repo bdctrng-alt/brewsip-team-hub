@@ -20,6 +20,8 @@ DO $do$ DECLARE r record; BEGIN
     ('public.brewsip_performance(uuid,uuid,date,date,integer)','b0113d663f7c33ae6251aac8242acd38'),
     ('public.brewsip_store_overview(text)','21cae7b9dc355de03e2d9e50ccd43b34'),
     ('public.brewsip_task_result_save(uuid,uuid,uuid,text,text)','8cd361bf4c8fc645be5dcc2588191f53'),
+    ('public.brewsip_attendance_scan(text)','e350f81728ef815800029e941f3936ba'),
+    ('public.brewsip_attendance_punch(text,text,text)','90d05c501355c140d4d0f45943282e58'),
     ('public.brewsip_approval_inbox()','77fa03b621c2775102b2f63f73fe7822')) v(f, h) LOOP
     IF md5(regexp_replace(pg_get_functiondef(r.f::regprocedure), '\s+', '', 'g')) <> r.h THEN RAISE EXCEPTION '61: % is not the expected version', r.f; END IF;
   END LOOP;
@@ -201,6 +203,23 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     JOIN public.employees e ON e.id = a.employee_id AND e.user_id = _user, private.v1_cl_hours(_store) h
     WHERE a.store_id = _store AND a.work_date = _date AND a.leave_reason IS NULL
       AND least(a.end_time, h[s.i + 1]) - greatest(a.start_time, h[s.i]) >= interval '30 minutes') $$;
+-- Until when somebody works on without a break from that shift: 14:30 for ca sáng of a Full sáng person. Null = not on the schedule for it.
+CREATE FUNCTION private.v1_cl_stays(_store uuid, _user uuid, _date date, _slot text) RETURNS timestamptz
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE h time[] := private.v1_cl_hours(_store); i integer := private.v1_cl_idx(_slot); t time; n time;
+BEGIN
+  SELECT max(a.end_time) INTO t FROM public.schedule_assignments a JOIN public.schedule_weeks w ON w.id = a.week_id AND w.status = 'published'
+    JOIN public.employees e ON e.id = a.employee_id AND e.user_id = _user
+    WHERE a.store_id = _store AND a.work_date = _date AND a.leave_reason IS NULL AND least(a.end_time, h[i + 1]) - greatest(a.start_time, h[i]) >= interval '30 minutes';
+  WHILE t IS NOT NULL LOOP
+    SELECT max(a.end_time) INTO n FROM public.schedule_assignments a JOIN public.schedule_weeks w ON w.id = a.week_id AND w.status = 'published'
+      JOIN public.employees e ON e.id = a.employee_id AND e.user_id = _user
+      WHERE a.store_id = _store AND a.work_date = _date AND a.leave_reason IS NULL AND a.end_time > t AND a.start_time - t <= interval '15 minutes';
+    EXIT WHEN n IS NULL;
+    t := n;
+  END LOOP;
+  RETURN private.v1_vn_ts(_date, t);
+END $$;
 
 -- ---------------------------------------------------------------- template rules
 CREATE FUNCTION private.v1_cl_template_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
@@ -257,10 +276,31 @@ LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT _status IN ('pending','
 CREATE FUNCTION private.v1_cl_stuck(k public.checklist_tasks) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT private.v1_cl_open(k.status) AND k.carry_count > 0 AND (k.transferable OR k.review_status = 'pending') $$;
 
+-- One hand-over: the shift that has the task now leaves it to the next one, or it stops there.
+CREATE FUNCTION private.v1_cl_step(k public.checklist_tasks, _at timestamptz) RETURNS public.checklist_tasks LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE nd date := k.holder_date + CASE WHEN k.holder_slot = 'evening' THEN 1 ELSE 0 END;
+  ns text := CASE k.holder_slot WHEN 'morning' THEN 'afternoon' WHEN 'afternoon' THEN 'evening' ELSE 'morning' END;
+  stop boolean := NOT k.transferable OR nd > k.origin_date + private.v1_cl_max_days();
+BEGIN
+  INSERT INTO public.checklist_task_transfers(task_id, store_id, seq, from_date, from_slot, to_date, to_slot, reason, note, evidence_paths,
+    reported_by, reported_at, started_by, assigned_to, transferred_at)
+  VALUES (k.id, k.store_id, k.carry_count + 1, k.holder_date, k.holder_slot, CASE WHEN NOT stop THEN nd END, CASE WHEN NOT stop THEN ns END,
+    k.block_reason, k.block_note, k.block_paths, k.blocked_by, k.blocked_at, k.started_by,
+    CASE WHEN k.carry_count = 0 THEN (SELECT q.assigned_to FROM public.checklist_task_results q WHERE q.run_id = k.run_id AND q.item_id = k.item_id) END, _at);
+  -- Only the shift the task belonged to is asked why; taking a task over never brings the fault along.
+  UPDATE public.checklist_tasks SET carry_count = carry_count + 1, helper_id = NULL,
+    review_status = CASE WHEN carry_count = 0 AND review_status = 'none' THEN 'pending' ELSE review_status END WHERE id = k.id RETURNING * INTO k;
+  IF stop THEN UPDATE public.checklist_tasks SET stopped_at = _at WHERE id = k.id RETURNING * INTO k;
+  ELSE
+    UPDATE public.checklist_tasks SET holder_date = nd, holder_slot = ns, status = 'transferred', block_reason = NULL, block_note = '', block_paths = '{}',
+      blocked_by = NULL, blocked_at = NULL, started_by = NULL, started_at = NULL WHERE id = k.id RETURNING * INTO k;
+  END IF;
+  RETURN k;
+END $$;
+
 -- Opens the day's lists, then hands over what each ended shift left unfinished.
 CREATE FUNCTION private.v1_cl_sync(_store uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE today date := private.v1_now_vn()::date; h time[] := private.v1_cl_hours(_store); d date; t record; r record; k public.checklist_tasks;
-  s text; nm text; ends timestamptz; nd date; ns text; who uuid; stop boolean;
+DECLARE today date := private.v1_now_vn()::date; h time[] := private.v1_cl_hours(_store); d date; t record; r record; k public.checklist_tasks; s text; nm text;
 BEGIN
   IF auth.uid() IS NULL OR NOT private.v1_store_active(_store) THEN RETURN; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('brewsip-checklist:' || _store, 0));
@@ -298,27 +338,9 @@ BEGIN
   END LOOP;
   FOR k IN SELECT * FROM public.checklist_tasks c WHERE c.store_id = _store AND c.stopped_at IS NULL AND private.v1_cl_open(c.status)
       AND c.holder_date <= today AND private.v1_cl_end(h, c.holder_date, c.holder_slot) <= now() ORDER BY c.id FOR UPDATE LOOP
-    SELECT q.assigned_to INTO who FROM public.checklist_task_results q WHERE q.run_id = k.run_id AND q.item_id = k.item_id;
-    LOOP
-      ends := private.v1_cl_end(h, k.holder_date, k.holder_slot);
-      EXIT WHEN ends > now();
-      nd := k.holder_date + CASE WHEN k.holder_slot = 'evening' THEN 1 ELSE 0 END;
-      ns := CASE k.holder_slot WHEN 'morning' THEN 'afternoon' WHEN 'afternoon' THEN 'evening' ELSE 'morning' END;
-      stop := NOT k.transferable OR nd > k.origin_date + private.v1_cl_max_days();
-      k.carry_count := k.carry_count + 1;
-      INSERT INTO public.checklist_task_transfers(task_id, store_id, seq, from_date, from_slot, to_date, to_slot, reason, note, evidence_paths,
-        reported_by, reported_at, started_by, assigned_to, transferred_at)
-      VALUES (k.id, _store, k.carry_count, k.holder_date, k.holder_slot, CASE WHEN NOT stop THEN nd END, CASE WHEN NOT stop THEN ns END,
-        k.block_reason, k.block_note, k.block_paths, k.blocked_by, k.blocked_at, k.started_by, CASE WHEN k.carry_count = 1 THEN who END, ends);
-      -- Only the shift the task belonged to is asked why; taking a task over never brings the fault along.
-      IF k.carry_count = 1 AND k.review_status = 'none' THEN k.review_status := 'pending'; END IF;
-      IF stop THEN k.stopped_at := ends; EXIT; END IF;
-      k.holder_date := nd; k.holder_slot := ns; k.status := 'transferred';
-      k.block_reason := NULL; k.block_note := ''; k.block_paths := '{}'; k.blocked_by := NULL; k.blocked_at := NULL; k.started_by := NULL; k.started_at := NULL;
+    WHILE k.stopped_at IS NULL AND private.v1_cl_end(h, k.holder_date, k.holder_slot) <= now() LOOP
+      k := private.v1_cl_step(k, private.v1_cl_end(h, k.holder_date, k.holder_slot));
     END LOOP;
-    UPDATE public.checklist_tasks SET holder_date = k.holder_date, holder_slot = k.holder_slot, status = k.status, carry_count = k.carry_count,
-      stopped_at = k.stopped_at, review_status = k.review_status, block_reason = k.block_reason, block_note = k.block_note, block_paths = k.block_paths,
-      blocked_by = k.blocked_by, blocked_at = k.blocked_at, started_by = k.started_by, started_at = k.started_at, helper_id = NULL WHERE id = k.id;
   END LOOP;
 END $$;
 
@@ -345,6 +367,99 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     AND NOT EXISTS (SELECT 1 FROM public.checklist_task_results q WHERE q.run_id = c.run_id AND q.item_id = c.item_id AND q.assigned_to = e.id)
     AND NOT c.origin_slot = ANY(private.v1_cl_person_slots(_store, c.done_by, c.origin_date))
     AND NOT EXISTS (SELECT 1 FROM public.initiative_points p WHERE p.task_id = c.id AND p.status IN ('approved','skipped')) $$;
+
+-- ---------------------------------------------------------------- Ra ca (Owner 2026-12-24)
+-- Whoever leaves is asked why for the unfinished work they answer for; the last one of a shift hands the rest over at once.
+-- Shifts of that day the person really worked in (more than 30 minutes), within their schedule when they have one.
+CREATE FUNCTION private.v1_cl_worked(o public.attendance_records) RETURNS text[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT coalesce(array_agg(z.slot ORDER BY z.i), '{}') FROM private.v1_cl_hours(o.store_id) h, private.v1_cl_person_slots(o.store_id, auth.uid(), o.work_date) mine,
+    (VALUES ('morning',1),('afternoon',2),('evening',3)) z(slot, i)
+  WHERE (cardinality(mine) = 0 OR z.slot = ANY(mine))
+    AND (SELECT sum(greatest(interval '0', least(coalesce(a.check_out_at, now()), private.v1_cl_end(h, o.work_date, z.slot)) - greatest(a.check_in_at, private.v1_cl_start(h, o.work_date, z.slot))))
+      FROM public.attendance_records a WHERE a.employee_id = o.employee_id AND a.store_id = o.store_id AND a.work_date = o.work_date AND a.check_in_at IS NOT NULL) > interval '30 minutes' $$;
+-- Nobody below Quản lý is left for the rest of that shift: none punched in, none still to come.
+CREATE FUNCTION private.v1_cl_last(_store uuid, _me uuid, _date date, _slot text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  WITH crew AS (SELECT e.id FROM public.employees e WHERE private.v1_role_rank(private.v1_user_role_at(e.user_id, _store)) BETWEEN 10 AND 20),
+  plan AS (SELECT a.id, a.employee_id, private.v1_vn_ts(a.work_date, a.start_time) AS b, private.v1_vn_ts(a.work_date, a.end_time) AS e
+    FROM public.schedule_assignments a JOIN public.schedule_weeks w ON w.id = a.week_id AND w.status = 'published'
+    WHERE a.store_id = _store AND a.work_date = _date AND a.leave_reason IS NULL AND a.employee_id IN (SELECT id FROM crew)),
+  -- Punched in and not out. Long after the end of their shift = forgot Ra ca, so not there.
+  here AS (SELECT r.employee_id FROM public.attendance_records r WHERE r.store_id = _store AND r.work_date = _date AND r.employee_id <> _me AND r.employee_id IN (SELECT id FROM crew)
+      AND r.check_in_at IS NOT NULL AND r.check_out_at IS NULL AND (r.sched_end IS NULL OR now() <= private.v1_vn_ts(r.work_date, r.sched_end) + interval '60 minutes'
+        OR EXISTS (SELECT 1 FROM plan p WHERE p.employee_id = r.employee_id AND now() BETWEEN p.b AND p.e)))
+  SELECT NOT EXISTS (SELECT 1 FROM here) AND NOT EXISTS (SELECT 1 FROM plan p, private.v1_cl_hours(_store) h
+    -- 30 minutes late without a punch = did not come.
+    WHERE p.b > now() - interval '30 minutes' AND (p.employee_id <> _me OR p.b > now()) AND NOT EXISTS (SELECT 1 FROM public.attendance_records r WHERE r.assignment_id = p.id)
+      AND least(p.e, private.v1_cl_end(h, _date, _slot)) - greatest(p.b, now()) >= interval '30 minutes') $$;
+-- What the caller has to explain before Ra ca: work given to them, and shared work of a shift that is over (nobody explained it yet) or that they are the last one of.
+-- "slot" = the running shift that ends with them.
+CREATE FUNCTION private.v1_cl_leaving(o public.attendance_records) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE none jsonb := '{"slot": null, "tasks": []}'; h time[]; mine text[]; s text; j jsonb;
+BEGIN
+  IF o.id IS NULL OR coalesce(private.v1_role_rank(private.v1_user_role_at(auth.uid(), o.store_id)), 0) NOT BETWEEN 10 AND 20 THEN RETURN none; END IF;
+  PERFORM private.v1_cl_sync(o.store_id);
+  h := private.v1_cl_hours(o.store_id); mine := private.v1_cl_worked(o); s := private.v1_cl_now_slot(h);
+  IF NOT s = ANY(mine) OR o.work_date <> private.v1_now_vn()::date OR now() >= private.v1_cl_end(h, o.work_date, s) OR NOT private.v1_cl_last(o.store_id, o.employee_id, o.work_date, s) THEN s := NULL; END IF;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'label', c.label, 'slot', c.origin_slot, 'date', c.origin_date, 'transferable', c.transferable, 'personal', c.personal,
+      'moved', c.moved, 'done', NOT private.v1_cl_open(c.status)) ORDER BY c.origin_date, private.v1_cl_idx(c.origin_slot), c.sort_order, c.label), '[]') INTO j
+  FROM (SELECT t.*, m.id IS NOT NULL AS moved, coalesce(q.assigned_to = o.employee_id OR t.helper_id = o.employee_id, false) AS personal
+    FROM public.checklist_tasks t LEFT JOIN public.checklist_task_results q ON q.run_id = t.run_id AND q.item_id = t.item_id
+    LEFT JOIN public.checklist_task_transfers m ON m.task_id = t.id AND m.seq = 1 AND m.reason IS NULL AND t.review_status = 'pending' AND t.origin_date = o.work_date AND t.origin_slot = ANY(mine)
+      AND (q.assigned_to IS NULL OR q.assigned_to = o.employee_id)
+    WHERE t.store_id = o.store_id AND t.status <> 'cancelled' AND (m.id IS NOT NULL
+      OR (private.v1_cl_open(t.status) AND t.stopped_at IS NULL AND t.block_reason IS NULL AND t.holder_date = o.work_date AND t.holder_slot = ANY(mine)
+        AND (t.helper_id = o.employee_id OR (t.carry_count = 0 AND (q.assigned_to = o.employee_id OR (q.assigned_to IS NULL AND t.holder_slot = s))))))) c;
+  RETURN jsonb_build_object('slot', s, 'tasks', j);
+EXCEPTION WHEN OTHERS THEN
+  -- Trouble with the checklist never keeps anybody from Vào ca or Ra ca.
+  RAISE WARNING 'checklist at Ra ca: %', SQLERRM;
+  RETURN none;
+END $$;
+-- Vào ca / Ra ca with the checklist around it. _reasons = [{"task", "reason", "note"}]. _ask = false: the app version before 61, which cannot ask.
+CREATE FUNCTION private.v1_cl_punch(_code text, _action text, _note text, _reasons jsonb, _ask boolean) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE d public.kiosk_devices; me uuid; o public.attendance_records; k public.checklist_tasks; j jsonb; t jsonb; x jsonb; r jsonb; why text; txt text; missing integer := 0;
+BEGIN
+  IF _action IS DISTINCT FROM 'out' THEN RETURN private.v1_att_punch(_code, _action, _note, true); END IF;
+  d := private.v1_qr_check(_code);
+  me := private.v1_my_employee(d.store_id);
+  IF me IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('punch:' || me, 0));
+    PERFORM private.v1_att_roll(me);
+    SELECT * INTO o FROM public.attendance_records WHERE employee_id = me AND store_id = d.store_id AND check_in_at IS NOT NULL AND check_out_at IS NULL
+      AND work_date >= private.v1_now_vn()::date - 1 ORDER BY check_in_at DESC LIMIT 1;
+  END IF;
+  j := private.v1_cl_leaving(o);
+  FOR t IN SELECT v FROM jsonb_array_elements(j->'tasks') v LOOP
+    SELECT v INTO x FROM jsonb_array_elements(coalesce(_reasons, '[]')) v WHERE v->>'task' = t->>'id' LIMIT 1;
+    why := x->>'reason'; txt := left(btrim(coalesce(x->>'note', '')), 1000);
+    IF why IS NULL THEN missing := missing + 1; CONTINUE; END IF;
+    IF why NOT IN ('busy','understaffed','no_stock','equipment','priority','untrained','other') THEN RAISE EXCEPTION 'Chọn lý do chưa làm được'; END IF;
+    IF why = 'other' AND txt = '' THEN RAISE EXCEPTION 'Ghi rõ lý do khác là gì'; END IF;
+    IF (t->>'moved')::boolean THEN
+      UPDATE public.checklist_task_transfers SET reason = why, note = txt, reported_by = auth.uid(), reported_at = now() WHERE task_id = (t->>'id')::uuid AND seq = 1 AND reason IS NULL;
+      SELECT * INTO k FROM public.checklist_tasks WHERE id = (t->>'id')::uuid;
+      PERFORM private.v1_cl_event(k, 'explain', jsonb_build_object('reason', why, 'seq', 1, 'note', nullif(txt, ''), 'at_out', true));
+    ELSE
+      UPDATE public.checklist_tasks SET status = 'blocked', block_reason = why, block_note = txt, blocked_by = auth.uid(), blocked_at = now(), first_by = coalesce(first_by, auth.uid()),
+        review_again = review_again OR (carry_count = 0 AND reviewed_at IS NOT NULL) WHERE id = (t->>'id')::uuid RETURNING * INTO k;
+      PERFORM private.v1_cl_event(k, 'block', jsonb_build_object('reason', why, 'note', nullif(txt, ''), 'at_out', true));
+    END IF;
+  END LOOP;
+  IF _ask AND missing > 0 THEN RAISE EXCEPTION 'Còn % việc trong checklist chưa xong và chưa ghi lý do. Tải lại trang, chọn lý do rồi bấm Ra ca.', missing; END IF;
+  r := private.v1_att_punch(_code, _action, _note, true);
+  IF j->>'slot' IS NOT NULL THEN
+    FOR k IN SELECT * FROM public.checklist_tasks c WHERE c.store_id = o.store_id AND c.holder_date = o.work_date AND c.holder_slot = j->>'slot' AND c.stopped_at IS NULL
+        AND private.v1_cl_open(c.status) ORDER BY c.id FOR UPDATE LOOP
+      k := private.v1_cl_step(k, now());
+      r := r || jsonb_build_object('handed_over', coalesce((r->>'handed_over')::int, 0) + CASE WHEN k.stopped_at IS NULL THEN 1 ELSE 0 END);
+    END LOOP;
+  END IF;
+  RETURN r;
+END $$;
+CREATE FUNCTION public.brewsip_attendance_punch(_code text, _action text, _note text, _reasons jsonb) RETURNS jsonb
+LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$ SELECT private.v1_cl_punch(_code, _action, _note, _reasons, true) $$;
 
 DO $do$ DECLARE d text; r record; BEGIN
   FOR r IN SELECT * FROM (VALUES
@@ -381,6 +496,8 @@ $a$),
     ('public.brewsip_operational_progress(uuid)', $a$r.status='completed'$a$, $a$private.v1_cl_run_done(r.id, r.status)$a$),
     ('public.brewsip_performance(uuid,uuid,date,date,integer)', $a$r.status='completed'$a$, $a$private.v1_cl_run_done(r.id, r.status)$a$),
     ('public.brewsip_store_overview(text)', $a$FILTER (WHERE r.status = 'completed') AS done$a$, $a$FILTER (WHERE private.v1_cl_run_done(r.id, r.status)) AS done$a$),
+    ('public.brewsip_attendance_scan(text)', $a$    'note_after', private.v1_ot_auto_max(),$a$, $a$    'note_after', private.v1_ot_auto_max(), 'leaving', private.v1_cl_leaving(o),$a$),
+    ('public.brewsip_attendance_punch(text,text,text)', 'private.v1_att_punch(_code, _action, _note, true)', 'private.v1_cl_punch(_code, _action, _note, NULL, false)'),
     ('public.brewsip_approval_inbox()', $a$    IF private.v1_pay_approver(s.id) THEN
 $a$, $a$    -- 61: checklist
     IF private.has_store_role(s.id, ARRAY['manager']::public.app_role[]) THEN
@@ -486,12 +603,12 @@ BEGIN
 END $$;
 -- Which shift the caller is doing the task in: the clock, corrected by their own schedule and a short grace after the shift.
 CREATE FUNCTION private.v1_cl_doing(k public.checklist_tasks, _h time[], OUT d date, OUT s text, OUT grace boolean) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
-DECLARE over timestamptz := private.v1_cl_end(_h, k.origin_date, k.origin_slot); mine text[];
+DECLARE over timestamptz := private.v1_cl_end(_h, k.origin_date, k.origin_slot); stays timestamptz := private.v1_cl_stays(k.store_id, auth.uid(), k.origin_date, k.origin_slot); mine text[];
 BEGIN
   d := private.v1_now_vn()::date; s := private.v1_cl_now_slot(_h); grace := false;
-  mine := private.v1_cl_person_slots(k.store_id, auth.uid(), k.origin_date);
-  IF now() >= over AND ((k.origin_slot = ANY(mine) AND now() < over + interval '30 minutes')
-      OR (k.stopped_at = over AND now() < over + interval '60 minutes')) THEN d := k.origin_date; s := k.origin_slot; grace := true; RETURN; END IF;
+  -- Full sáng, Hành chính…: still at work, so it is still their own work, done in time.
+  IF now() >= over AND (now() < greatest(stays, over + CASE WHEN stays IS NOT NULL THEN interval '30 minutes' ELSE interval '0' END)
+      OR (k.stopped_at <= over AND now() < over + interval '60 minutes')) THEN d := k.origin_date; s := k.origin_slot; grace := true; RETURN; END IF;
   mine := private.v1_cl_person_slots(k.store_id, auth.uid(), d);
   IF cardinality(mine) > 0 AND NOT s = ANY(mine) THEN
     SELECT x INTO s FROM unnest(mine) x ORDER BY abs(private.v1_cl_idx(x) - private.v1_cl_idx(s)), private.v1_cl_idx(x) DESC LIMIT 1;
@@ -516,7 +633,8 @@ BEGIN
     RAISE EXCEPTION 'Việc này đã được % làm xong lúc %', coalesce(private.v1_person_label(k.done_by), 'quản lý xác nhận'), to_char(k.done_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'HH24:MI DD/MM'); END IF;
   IF k.status = 'cancelled' THEN RAISE EXCEPTION 'Quản lý đã hủy việc này'; END IF;
   IF k.origin_date > private.v1_now_vn()::date THEN RAISE EXCEPTION 'Chưa tới ngày làm việc này'; END IF;
-  IF NOT k.transferable AND k.stopped_at IS NOT NULL AND now() > k.stopped_at + interval '60 minutes' THEN
+  IF NOT k.transferable AND k.stopped_at IS NOT NULL AND now() > greatest(k.stopped_at, private.v1_cl_end(h, k.origin_date, k.origin_slot)) + interval '60 minutes'
+     AND now() > coalesce(private.v1_cl_stays(k.store_id, auth.uid(), k.origin_date, k.origin_slot), k.stopped_at) THEN
     RAISE EXCEPTION 'Ca này đã kết thúc nên không tick được nữa. Nếu đã làm mà quên tick, báo quản lý xác nhận.' USING ERRCODE = '42501'; END IF;
   PERFORM private.v1_cl_check_paths(k.store_id, 'runs', k.run_id, paths);
   IF k.evidence_required AND cardinality(paths) = 0 THEN RAISE EXCEPTION 'Cần chụp ảnh trước khi đánh dấu xong'; END IF;
@@ -920,7 +1038,8 @@ DO $do$ DECLARE r record; BEGIN
   FOR r IN SELECT p.oid::regprocedure AS f, n.nspname, p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE (n.nspname = 'private' AND p.proname LIKE 'v1\_cl\_%')
        OR (n.nspname = 'public' AND p.proname IN ('brewsip_checklist_day','brewsip_checklist_task_history','brewsip_checklist_act','brewsip_checklist_backlog','brewsip_checklist_report','brewsip_checklist_crew_save',
-         'brewsip_initiative_award','brewsip_initiative_list','brewsip_initiative_revoke')) LOOP
+         'brewsip_initiative_award','brewsip_initiative_list','brewsip_initiative_revoke'))
+       OR p.oid = 'public.brewsip_attendance_punch(text,text,text,jsonb)'::regprocedure LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.f);
     IF r.nspname = 'public' OR r.proname = 'v1_cl_run_done' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', r.f); END IF;
   END LOOP;

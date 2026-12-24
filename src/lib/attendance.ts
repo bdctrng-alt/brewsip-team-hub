@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BULK_MAX } from "./bulk";
+import { reasonSchema, type Reason, type Slot } from "./checklist";
 
 // Chấm công bằng mã QR ở quầy (Owner spec 2026-12-17, SQL 17). The database checks the code,
 // the store, the freshness (SQL 57: 1 minute to open a code) and every permission; these are its shapes.
@@ -66,6 +67,23 @@ export type AttendanceRecord = {
   corrections: Correction[];
   name?: string;
 };
+export type LeavingTask = {
+  id: string;
+  label: string;
+  slot: Slot;
+  date: string;
+  transferable: boolean;
+  /** Given to this person by name. */
+  personal: boolean;
+  /** Its shift is over: already handed over. */
+  moved: boolean;
+  done: boolean;
+};
+/** slot = the running shift that ends with this person: what is left goes to the next shift at Ra ca. */
+export type Leaving = { slot: Slot | null; tasks: LeavingTask[] };
+export type LeavingReasons = Record<string, { reason?: Reason; note: string } | undefined>;
+export const reasonMissing = (v: LeavingReasons[string]) =>
+  !v?.reason || (v.reason === "other" && !v.note.trim());
 export type ScanStatus = {
   store_name: string;
   /** SQL 48: when the scanned code was on the counter screen (= the time Vào ca / Ra ca will use). */
@@ -78,6 +96,8 @@ export type ScanStatus = {
   out_early?: number;
   note_after?: number;
   open: AttendanceRecord | null;
+  /** SQL 61: checklist work to explain before Ra ca. */
+  leaving?: Leaving;
   today: { shift_name: string; start: string; end: string; done: boolean }[];
 };
 export type DayShift = {
@@ -128,6 +148,11 @@ export const punchInput = z.object({
   action: z.enum(["in", "out"]),
   /** SQL 50: reason for leaving more than 10 minutes outside the shift (required by the database then). */
   note: z.string().trim().max(500, "Tối đa 500 ký tự").optional(),
+  /** SQL 61, Ra ca: why checklist work was left. The database refuses Ra ca when one is missing. */
+  reasons: z
+    .array(z.object({ task: z.uuid(), reason: reasonSchema, note: z.string().trim().max(1000) }))
+    .max(200)
+    .optional(),
 });
 /** SQL 50: Ra ca now would be more than `note_after` minutes outside the shift, so a reason is required. */
 export function outNeedsNote(

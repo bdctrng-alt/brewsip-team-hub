@@ -1,4 +1,4 @@
--- Rollback of 61: the nine changed functions go back to their text before 61, new functions and triggers are removed.
+-- Rollback of 61: the eleven changed functions go back to their text before 61, new functions and triggers are removed.
 -- Kept on purpose, so no work record is lost: checklist_tasks, checklist_task_transfers, checklist_task_events,
 -- initiative_points and checklist_templates.slot. Drop those by hand before running 61 again.
 -- Publish the app version before 61 first: the new Checklist ca page needs these functions.
@@ -41,6 +41,8 @@ $a$),
     ('public.brewsip_operational_progress(uuid)', $a$r.status='completed'$a$, $a$private.v1_cl_run_done(r.id, r.status)$a$),
     ('public.brewsip_performance(uuid,uuid,date,date,integer)', $a$r.status='completed'$a$, $a$private.v1_cl_run_done(r.id, r.status)$a$),
     ('public.brewsip_store_overview(text)', $a$FILTER (WHERE r.status = 'completed') AS done$a$, $a$FILTER (WHERE private.v1_cl_run_done(r.id, r.status)) AS done$a$),
+    ('public.brewsip_attendance_scan(text)', $a$    'note_after', private.v1_ot_auto_max(),$a$, $a$    'note_after', private.v1_ot_auto_max(), 'leaving', private.v1_cl_leaving(o),$a$),
+    ('public.brewsip_attendance_punch(text,text,text)', 'private.v1_att_punch(_code, _action, _note, true)', 'private.v1_cl_punch(_code, _action, _note, NULL, false)'),
     ('public.brewsip_approval_inbox()', $a$    IF private.v1_pay_approver(s.id) THEN
 $a$, $a$    -- 61: checklist
     IF private.has_store_role(s.id, ARRAY['manager']::public.app_role[]) THEN
@@ -62,6 +64,7 @@ $a$)) v(f, a, b) LOOP
   END LOOP;
 END $do$;
 CREATE OR REPLACE FUNCTION public.brewsip_checklist_contract() RETURNS integer LANGUAGE sql IMMUTABLE SET search_path = '' AS $$ SELECT 13 $$;
+DROP FUNCTION public.brewsip_attendance_punch(text, text, text, jsonb);
 DO $do$ DECLARE r record; BEGIN
   FOR r IN SELECT p.oid::regprocedure AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE (n.nspname = 'private' AND p.proname LIKE 'v1\_cl\_%')
