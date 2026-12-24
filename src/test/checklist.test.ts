@@ -7,7 +7,10 @@ import {
   isLate,
   isStuck,
   period,
-  reviewAgain,
+  canAddReason,
+  needsBasisNote,
+  needsReview,
+  staffReason,
   slotOf,
   staffLists,
   unexplained,
@@ -43,6 +46,7 @@ const task = (id: string, x: Partial<Task> = {}): Task => ({
   block_reason: null,
   block_note: "",
   block_paths: [],
+  blocked_at: null,
   done_at: null,
   done_date: null,
   done_slot: null,
@@ -52,6 +56,10 @@ const task = (id: string, x: Partial<Task> = {}): Task => ({
   review_status: "none",
   reviewed_at: null,
   review_note: "",
+  review_basis: null,
+  review_again: false,
+  decisions: [],
+  extra_reasons: [],
   assigned_to: null,
   assigned_name: null,
   first_name: null,
@@ -156,11 +164,27 @@ describe("checklist theo ca", () => {
       unexplained({ review_status: "pending", moves: [move(1, "busy"), move(2, null)] })?.seq,
     ).toBe(2);
   });
-  it("asks for a new decision when a reason came after the old one", () => {
+  it("keeps a conclusion when staff add a reason, and asks the manager to look again", () => {
+    expect(needsReview({ review_status: "subjective", review_again: true })).toBe(true);
+    expect(needsReview({ review_status: "pending", review_again: false })).toBe(true);
+    expect(needsReview({ review_status: "subjective", review_again: false })).toBe(false);
+    const moves = [{ seq: 1, reason: "busy" } as Move];
     const at = "2026-12-24T06:09:25Z";
-    expect(reviewAgain({ review_status: "pending", reviewed_at: at })).toBe(true);
-    expect(reviewAgain({ review_status: "pending", reviewed_at: null })).toBe(false);
-    expect(reviewAgain({ review_status: "subjective", reviewed_at: at })).toBe(false);
+    expect(canAddReason({ moves, review_status: "subjective", reviewed_at: at })).toBe(true);
+    expect(canAddReason({ moves, review_status: "objective", reviewed_at: at })).toBe(false);
+    expect(canAddReason({ moves, review_status: "pending", reviewed_at: null })).toBe(false);
+  });
+  it("makes the manager write only for a fault that does not rest on the staff reason", () => {
+    expect(needsBasisNote("objective", null, null)).toBe(false);
+    expect(needsBasisNote("pending", null, null)).toBe(false);
+    expect(needsBasisNote("subjective", "agree", "no_stock")).toBe(false);
+    expect(needsBasisNote("subjective", "other", "no_stock")).toBe(true);
+    expect(needsBasisNote("subjective", null, null)).toBe(true);
+    const m = { seq: 1, reason: "busy", by_manager: true } as Move;
+    expect(staffReason({ moves: [m], block_reason: null, extra_reasons: [] })).toBeFalsy();
+    expect(
+      staffReason({ moves: [{ ...m, by_manager: false }], block_reason: null, extra_reasons: [] }),
+    ).toBe("busy");
   });
   it("lets staff undo their own tick for 30 minutes, a manager always", () => {
     const t = task("a", { status: "completed", mine: true, done_at: "2026-12-24T03:00:00Z" });

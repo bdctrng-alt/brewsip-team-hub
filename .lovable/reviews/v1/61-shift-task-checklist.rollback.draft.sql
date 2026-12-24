@@ -44,7 +44,7 @@ $a$),
     ('public.brewsip_approval_inbox()', $a$    IF private.v1_pay_approver(s.id) THEN
 $a$, $a$    -- 61: checklist
     IF private.has_store_role(s.id, ARRAY['manager']::public.app_role[]) THEN
-      SELECT count(*) INTO n FROM public.checklist_tasks c WHERE c.store_id = s.id AND c.review_status = 'pending';
+      SELECT count(*) INTO n FROM public.checklist_tasks c WHERE c.store_id = s.id AND (c.review_status = 'pending' OR c.review_again);
       IF n > 0 THEN out := out || jsonb_build_object('kind','checklist_review','store_id',s.id,'store_name',s.store_name,'count',n); END IF;
     END IF;
     IF private.v1_sched_admin(s.id) THEN

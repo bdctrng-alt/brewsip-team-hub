@@ -31,7 +31,7 @@ const KINDS: [string, (c: Counts) => number][] = [
   ["Đã làm nhưng quên tick", (c) => c.forgot],
   ["Không tính lỗi", (c) => c.objective],
   ["Tính lỗi", (c) => c.subjective],
-  ["Chờ xác nhận", (c) => c.waiting],
+  ["Chờ xác minh", (c) => c.waiting],
   ["Chưa hết ca", (c) => c.open],
 ];
 const WITHIN: [string, (c: Counts) => number][] = [
@@ -220,7 +220,7 @@ export function ChecklistReport({ store }: { store: string }) {
               Cột đầu là lý do được ghi. Tính lỗi hay không là kết luận riêng của quản lý.
             </p>
             <Table
-              head={["Lý do", "Số việc", "Không tính lỗi", "Tính lỗi", "Chờ xác nhận"]}
+              head={["Lý do", "Số việc", "Không tính lỗi", "Tính lỗi", "Chờ xác minh"]}
               rows={r.reasons.map((x) => [
                 reasonText(x.key),
                 x.missed,

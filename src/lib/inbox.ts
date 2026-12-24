@@ -36,7 +36,7 @@ export const INBOX: Record<InboxKind, { label: string; href: string }> = {
   raise: { label: "Đề xuất tăng lương chờ duyệt", href: "/xet-tang-luong?status=pending" },
   // SQL 61
   checklist_review: {
-    label: "Việc checklist chưa xong, chờ xác nhận lý do",
+    label: "Việc checklist chờ kết luận trách nhiệm",
     href: "/checklist-ca?tab=ton-dong",
   },
   checklist_stuck: { label: "Việc checklist tồn quá 1 ngày", href: "/checklist-ca?tab=ton-dong" },

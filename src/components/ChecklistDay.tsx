@@ -33,6 +33,7 @@ import {
   staffLists,
   STATUS,
   unexplained,
+  canAddReason,
   type ActInput,
   type ChecklistDay as Day,
   type Move,
@@ -284,11 +285,7 @@ function ManagerDay({ d }: { d: Day }) {
         <Tile label="Chưa xong" value={n.open} />
         <Tile label="Đang tồn đọng" value={n.backlog} tone={n.backlog ? "text-amber-700" : ""} />
         <Tile label="Ca khác làm trước" value={n.early} tone="text-teal-700" />
-        <Tile
-          label="Chờ xác nhận lý do"
-          value={n.review}
-          tone={n.review ? "text-violet-700" : ""}
-        />
+        <Tile label="Chờ kết luận" value={n.review} tone={n.review ? "text-violet-700" : ""} />
       </section>
       <section className="mb-5 grid gap-2 md:grid-cols-3" aria-label="Mức độ bận từng ca">
         {d.slots.map((s) => (
@@ -425,6 +422,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
   const first = t.moves[0];
   const moved = t.moves.filter((m) => m.to_slot).length;
   const missing = unexplained(t);
+  const adding = !missing && !d.can_manage && canAddReason(t) ? t.moves[0] : undefined;
   return (
     <article
       className={`rounded-lg border border-l-4 p-3 ${cardTone(t, ahead)}`}
@@ -526,9 +524,17 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
               <span className={`${CHIP} inline-block ${REVIEW[t.review_status].tone}`}>
                 {REVIEW[t.review_status].label}
               </span>
-              {t.review_status !== "pending" && t.review_note ? ` ${t.review_note}` : ""}
+              {t.reviewed_at && t.review_note ? ` ${t.review_note}` : ""}
+              {t.review_again ? " Quản lý sẽ xem lại." : ""}
             </p>
           )}
+          {t.extra_reasons.map((x) => (
+            <p key={x.at} className="mt-1 text-sm">
+              <span className="text-muted-foreground">Bổ sung sau: </span>
+              {reasonText(x.reason)}
+              {x.note ? ` (${x.note})` : ""}
+            </p>
+          ))}
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -543,7 +549,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
             Chưa làm được
           </Button>
         )}
-        {d.can_perform && missing && (
+        {d.can_perform && (missing || adding) && (
           <Button
             size="sm"
             variant="outline"
@@ -551,7 +557,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
             disabled={pending}
             onClick={() => setPanel(panel === "explain" ? null : "explain")}
           >
-            Ghi lý do
+            {adding ? "Bổ sung lý do" : "Ghi lý do"}
           </Button>
         )}
         <Button
@@ -572,7 +578,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
         <ReasonPanel
           t={t}
           action={panel}
-          {...(panel === "explain" && missing ? { move: missing } : {})}
+          {...(panel === "explain" && (missing ?? adding) ? { move: (missing ?? adding)! } : {})}
           pending={pending}
           onCancel={() => setPanel(null)}
           onSave={act}
@@ -795,7 +801,7 @@ function TaskDialog({
   const { access } = useAuth();
   const fetch = useServerFn(getTaskHistory);
   const h = useQuery({
-    queryKey: ["v1-checklist-history", access?.userId, t.id, t.status],
+    queryKey: ["v1-checklist-history", access?.userId, t.id, t.status, t.reviewed_at],
     queryFn: () => fetch({ data: { task: t.id } }),
     retry: false,
   });
@@ -945,6 +951,7 @@ function TaskDialog({
                     {e.action === "review" && e.detail["decision"]
                       ? `: ${e.detail["from"] ? `đổi từ “${REVIEW[e.detail["from"] as "done"]?.label ?? ""}” thành ` : ""}“${REVIEW[e.detail["decision"] as "done"]?.label ?? ""}”`
                       : ""}
+                    {e.detail["basis"] === "agree" ? ", đồng ý với lý do nhân viên đã báo" : ""}
                     {e.detail["reason"] ? `: ${reasonText(String(e.detail["reason"]))}` : ""}
                     {e.detail["done_by"] ? ` (người đã tick: ${e.detail["done_by"]})` : ""}
                     {e.detail["note"] ? ` · ${e.detail["note"]}` : ""}

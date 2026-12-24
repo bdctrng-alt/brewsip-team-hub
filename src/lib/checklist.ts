@@ -42,7 +42,7 @@ export const STATUS: Record<TaskStatus, { label: string; tone: string }> = {
 };
 export type ReviewStatus = "none" | "pending" | "objective" | "subjective" | "done";
 export const REVIEW: Record<Exclude<ReviewStatus, "none">, { label: string; tone: string }> = {
-  pending: { label: "Chờ xác nhận", tone: "bg-violet-100 text-violet-900" },
+  pending: { label: "Chờ xác minh", tone: "bg-violet-100 text-violet-900" },
   objective: { label: "Không tính lỗi", tone: "bg-green-100 text-green-900" },
   subjective: { label: "Tính lỗi", tone: "bg-orange-100 text-orange-950" },
   done: { label: "Đã làm nhưng quên tick", tone: "bg-green-100 text-green-900" },
@@ -63,12 +63,24 @@ export type Move = {
   note: string;
   paths: string[];
   reported_by: string | null;
+  reported_at: string | null;
   /** Nobody of that shift wrote a reason, so the manager did when confirming. */
   by_manager: boolean;
   started_by: string | null;
   assigned_to: string | null;
   at: string;
 };
+/** One conclusion of a manager. Never changed afterwards: a new one is added. */
+export type Decision = {
+  decision: Exclude<ReviewStatus, "none">;
+  /** "Tính lỗi" only: agrees with the staff reason, or rests on the manager's own note. */
+  basis?: Basis;
+  reason?: Reason;
+  note?: string;
+  by: string | null;
+  at: string;
+};
+export type Basis = "agree" | "other";
 export type Task = {
   id: string;
   store_id: string;
@@ -95,6 +107,7 @@ export type Task = {
   block_reason: Reason | null;
   block_note: string;
   block_paths: string[];
+  blocked_at: string | null;
   done_at: string | null;
   done_date: string | null;
   done_slot: Slot | null;
@@ -104,6 +117,13 @@ export type Task = {
   review_status: ReviewStatus;
   reviewed_at: string | null;
   review_note: string;
+  review_basis: Basis | null;
+  /** Something changed after the conclusion. It stands until a manager looks again. */
+  review_again: boolean;
+  /** Oldest first. */
+  decisions: Decision[];
+  /** What staff added after a conclusion, beside their first reason. */
+  extra_reasons: { reason: Reason; note?: string; by: string | null; at: string }[];
   assigned_to: string | null;
   assigned_name: string | null;
   first_name: string | null;
@@ -180,17 +200,33 @@ export const isStuck = (
 /** Left for more than a day: somebody has to step in. Same rule as "checklist_stuck" on Tổng quan. */
 export const isOld = (t: Task, now = Date.now()) =>
   isStuck(t) && t.transferable && !!t.moves[0] && now - Date.parse(t.moves[0].at) > 24 * 3_600_000;
-/** The first hand-over nobody explained. Once a manager has decided, the shift it belonged to is not asked again. */
+/** The first hand-over nobody explained. Not asked for once a manager found no fault. */
 export const unexplained = (t: Pick<Task, "moves" | "review_status">) =>
-  t.moves.find((m) => !m.reason && (m.seq > 1 || t.review_status === "pending"));
-/** Decided before, but staff gave a new reason since: the old decision was about something else. */
-export const reviewAgain = (t: Pick<Task, "review_status" | "reviewed_at">) =>
-  t.review_status === "pending" && !!t.reviewed_at;
+  t.moves.find(
+    (m) => !m.reason && (m.seq > 1 || ["pending", "subjective"].includes(t.review_status)),
+  );
+/** A manager concluded "Tính lỗi" or "Chờ xác minh" on a reason already given: staff may add to it. */
+export const canAddReason = (t: Pick<Task, "moves" | "review_status" | "reviewed_at">) =>
+  !!t.reviewed_at && !!t.moves[0]?.reason && ["pending", "subjective"].includes(t.review_status);
+/** What staff said, which a manager can agree with. A reason the manager wrote is not one. */
+export const staffReason = (t: Pick<Task, "moves" | "block_reason" | "extra_reasons">) => {
+  const m = t.moves[0];
+  return (m ? (m.by_manager ? null : m.reason) : t.block_reason) ?? t.extra_reasons[0]?.reason;
+};
+/** Same rule as brewsip_checklist_act: only "Tính lỗi" can need words from the manager. */
+export const needsBasisNote = (
+  decision: ReviewStatus,
+  basis: Basis | null,
+  said: Reason | null | undefined,
+) => decision === "subjective" && (!said || basis === "other");
+/** Waits for a manager: no conclusion yet, "Chờ xác minh", or something changed after the conclusion. */
+export const needsReview = (t: Pick<Task, "review_status" | "review_again">) =>
+  t.review_status === "pending" || t.review_again;
 /** Colour of a card: a person must see at a glance what kind of task it is. */
 export function cardTone(t: Task, ahead = false) {
   if (t.status === "cancelled") return "border-l-slate-300 bg-card opacity-75";
   if (t.status === "completed_early") return "border-l-teal-500 bg-teal-50";
-  if (isDone(t) && t.review_status === "pending") return "border-l-violet-500 bg-violet-50";
+  if (isDone(t) && needsReview(t)) return "border-l-violet-500 bg-violet-50";
   if (isDone(t)) return "border-l-green-600 bg-green-50";
   if (!isLive(t)) return "border-l-violet-500 bg-violet-50";
   if (t.carry_count > 0) return "border-l-amber-500 bg-amber-50";
@@ -251,7 +287,7 @@ export function dayTotals(d: Pick<ChecklistDay, "tasks" | "date">) {
     open: day.filter(isOpen).length,
     backlog: d.tasks.filter(isStuck).length,
     early: day.filter((t) => t.status === "completed_early").length,
-    review: d.tasks.filter((t) => t.review_status === "pending").length,
+    review: d.tasks.filter(needsReview).length,
   };
 }
 export const isLate = (t: Task, now = Date.now()) =>
@@ -285,7 +321,8 @@ export const actInput = z
     paths: z.array(pathSchema).max(10).optional(),
     sop_ok: z.boolean().optional(),
     employee: z.uuid().nullable().optional(),
-    decision: z.enum(["objective", "subjective", "done"]).optional(),
+    decision: z.enum(["objective", "subjective", "pending", "done"]).optional(),
+    basis: z.enum(["agree", "other"]).optional(),
   })
   .refine((d) => !["block", "explain"].includes(d.action) || !!d.reason, {
     message: "Chọn lý do chưa làm được.",

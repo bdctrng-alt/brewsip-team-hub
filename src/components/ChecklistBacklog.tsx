@@ -23,11 +23,14 @@ import {
   REASONS,
   reasonText,
   REVIEW,
-  reviewAgain,
+  needsBasisNote,
+  needsReview,
+  staffReason,
   SLOTS,
   STATUS,
+  type Basis,
+  type Decision,
   type Reason,
-  type ReviewStatus,
   type Slot,
   type Task,
 } from "@/lib/checklist";
@@ -37,7 +40,7 @@ import { addDays } from "@/lib/schedule";
 
 const SELECT = "h-11 w-full rounded-md border bg-background px-3";
 const VIEWS: { key: string; label: string; has: (t: Task) => boolean }[] = [
-  { key: "review", label: "Chờ xác nhận", has: (t) => t.review_status === "pending" },
+  { key: "review", label: "Cần kết luận", has: needsReview },
   { key: "noreason", label: NO_REASON, has: (t) => !!t.moves[0] && !t.moves[0].reason },
   { key: "open", label: "Còn tồn", has: isStuck },
   { key: "old", label: "Tồn quá 1 ngày", has: (t) => isOld(t) },
@@ -122,7 +125,7 @@ export function ChecklistBacklog({ store }: { store: string }) {
         </label>
       </div>
       <p className="mb-4 text-xs text-muted-foreground">
-        Việc còn tồn hoặc chờ xác nhận luôn hiện ở đây, kể cả khi đã quá khoảng ngày bạn chọn.
+        Việc còn tồn hoặc cần kết luận luôn hiện ở đây, kể cả khi đã quá khoảng ngày bạn chọn.
       </p>
       <div className="space-y-3">
         {shown.list.map((t) => (
@@ -131,7 +134,7 @@ export function ChecklistBacklog({ store }: { store: string }) {
         {!shown.list.length && (
           <p className="rounded-xl border p-6 text-center text-muted-foreground">
             {shown.key === "review"
-              ? "Không có việc nào chờ bạn xác nhận."
+              ? "Không có việc nào chờ bạn kết luận."
               : "Không có việc nào ở mục này."}
           </p>
         )}
@@ -220,22 +223,27 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
               <>
                 {reasonText(missed.reason)}
                 {missed.note ? ` (${missed.note})` : ""}
-                {missed.reported_by && (
-                  <span className="block font-normal">Người ghi: {missed.reported_by}</span>
-                )}
+                <Who name={missed.reported_by} at={missed.reported_at} />
               </>
             ) : t.block_reason ? (
               <>
                 {reasonText(t.block_reason)}
                 {t.block_note ? ` (${t.block_note})` : ""}
-                {t.blocked_name && (
-                  <span className="block font-normal">Người ghi: {t.blocked_name}</span>
-                )}
+                <Who name={t.blocked_name} at={t.blocked_at} />
               </>
             ) : (
               "Không có. Nhân viên đã tick nhưng quản lý chấm không đạt."
             )}
           </Field>
+          {t.extra_reasons.map((x) => (
+            <div key={x.at} className="mt-2 border-t pt-2">
+              <Field label="Nhân viên bổ sung sau khi có kết luận">
+                {reasonText(x.reason)}
+                {x.note ? ` (${x.note})` : ""}
+                <Who name={x.by} at={x.at} />
+              </Field>
+            </div>
+          ))}
         </div>
         <div className="rounded-lg border bg-card p-3">
           <Field label="Quản lý kết luận trách nhiệm">
@@ -248,19 +256,30 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
                 {REVIEW[t.review_status].label}
               </span>
             )}
-            {t.reviewed_at && !waiting && (
-              <span className="block font-normal">
-                {t.review_note ? `Vì: ${t.review_note}. ` : ""}
-                {t.reviewed_name}, {dmhm(t.reviewed_at)}
-              </span>
-            )}
-            {reviewAgain(t) && (
-              <span className="block font-normal">
-                Cần xem lại vì có thay đổi sau lần kết luận trước
-                {t.review_note ? ` (“${t.review_note}”)` : ""}.
-              </span>
+            {t.reviewed_at ? (
+              <>
+                {t.review_basis === "agree" && (
+                  <span className="block font-normal">Đồng ý với lý do nhân viên đã báo.</span>
+                )}
+                {t.review_note && (
+                  <span className="block font-normal">
+                    {t.review_status === "subjective" ? "Căn cứ" : "Ghi chú"}: {t.review_note}
+                  </span>
+                )}
+                <Who name={t.reviewed_name} at={t.reviewed_at} />
+              </>
+            ) : (
+              waiting && <span className="block font-normal">Chưa có ai kết luận.</span>
             )}
           </Field>
+          {t.review_again && (
+            <p className="mt-2 rounded-lg bg-amber-100 p-2 font-medium text-amber-950">
+              {waiting
+                ? "Việc được mở lại sau kết luận trước. Hãy kết luận lại."
+                : "Có thay đổi sau kết luận này. Kết luận vẫn giữ nguyên cho đến khi quản lý xem lại."}
+            </p>
+          )}
+          {t.decisions.length > 1 && <Earlier list={t.decisions.slice(0, -1)} />}
         </div>
       </dl>
       {missed && (
@@ -288,15 +307,85 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
           . Hệ thống không tự lập.
         </p>
       )}
-      {canManage && !waiting && t.review_status !== "none" && !again && (
+      {canManage && t.reviewed_at && t.review_status !== "none" && !again && (
         <Button variant="outline" className="min-h-11" onClick={() => setAgain(true)}>
           Sửa kết luận
         </Button>
       )}
-      {canManage && (waiting || again) && (
-        <ReviewForm t={t} pending={pending} error={error} act={act} />
+      {canManage && ((waiting && !t.reviewed_at) || again) && (
+        <ReviewForm
+          t={t}
+          pending={pending}
+          error={error}
+          act={act}
+          {...(again ? { onCancel: () => setAgain(false) } : {})}
+        />
       )}
     </article>
+  );
+}
+
+function Who({ name, at }: { name: string | null; at: string | null }) {
+  if (!name) return null;
+  return (
+    <span className="block font-normal text-muted-foreground">
+      {name}
+      {at ? `, ${dmhm(at)}` : ""}
+    </span>
+  );
+}
+
+function Earlier({ list }: { list: Decision[] }) {
+  return (
+    <details>
+      <summary className="flex min-h-11 cursor-pointer items-center text-primary underline">
+        Các kết luận trước ({list.length})
+      </summary>
+      <ul className="space-y-2">
+        {[...list].reverse().map((x) => (
+          <li key={x.at} className="border-l-2 pl-3">
+            <b>{REVIEW[x.decision].label}</b>
+            {x.basis === "agree" ? ", đồng ý với lý do nhân viên đã báo" : ""}
+            {x.note ? `. ${x.note}` : ""}
+            <Who name={x.by} at={x.at} />
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+const CHOICES = ["objective", "subjective", "pending"] as const;
+const HINT = {
+  objective: "KPI không tính lỗi việc này.",
+  subjective: "KPI tính là chưa làm.",
+  pending: "Tạm thời không tính lỗi, kết luận sau.",
+};
+
+function Choice({
+  name,
+  checked,
+  onPick,
+  children,
+}: {
+  name: string;
+  checked: boolean;
+  onPick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <label
+      className={`flex min-h-11 items-center gap-3 rounded-md border px-3 py-2 ${checked ? "border-primary bg-accent" : ""}`}
+    >
+      <input
+        type="radio"
+        name={name}
+        className="size-5 shrink-0 accent-primary"
+        checked={checked}
+        onChange={onPick}
+      />
+      <span>{children}</span>
+    </label>
   );
 }
 
@@ -305,106 +394,123 @@ function ReviewForm({
   pending,
   error,
   act,
+  onCancel,
 }: {
   t: Task;
   pending: boolean;
   error: string;
   act: ReturnType<typeof useTaskAction>["act"];
+  onCancel?: () => void;
 }) {
-  const missed = t.moves[0];
-  // What staff wrote stays theirs; only a missing reason, or the manager's own, can be filled in here.
-  const askReason = !!missed && (!missed.reason || missed.by_manager);
-  const [reason, setReason] = useState<Reason | "">(
-    missed?.by_manager ? (missed.reason ?? "") : "",
-  );
+  const [decision, setDecision] = useState<(typeof CHOICES)[number] | null>(null);
+  const [basis, setBasis] = useState<Basis | null>(null);
   const [note, setNote] = useState("");
-  const now: ReviewStatus = t.review_status;
-  const needsNote = !note.trim();
-  const review = (decision: "objective" | "subjective" | "done") =>
-    act({
-      task: t.id,
-      action: "review",
-      decision,
-      note,
-      ...(askReason && reason && decision !== "done" ? { reason } : {}),
-    });
-  // The reason on record; "tính lỗi" against it is allowed, but must be explained.
-  const said = (askReason ? reason : missed ? missed.reason : t.block_reason) || null;
-  const other = reason === "other" && needsNote;
+  // Only for the figures by cause, and only while no staff member wrote one: theirs is never replaced.
+  const [cause, setCause] = useState<Reason | "">("");
+  const said = staffReason(t);
+  const fault = decision === "subjective";
+  const mustWrite = !!decision && needsBasisNote(decision, basis, said);
+  const askCause =
+    !said && !!t.moves[0] && !t.moves[0].reason && !!decision && decision !== "pending";
+  const ready = !!decision && (!fault || !said || !!basis) && (!mustWrite || !!note.trim());
   return (
-    <div className="space-y-2 rounded-lg border bg-card p-3">
-      {askReason && (
+    <div className="space-y-3 rounded-lg border bg-card p-3">
+      <fieldset className="space-y-1">
+        <legend className="mb-1 font-medium">Kết luận của quản lý</legend>
+        {CHOICES.map((k) => (
+          <Choice
+            key={k}
+            name={`decision-${t.id}`}
+            checked={decision === k}
+            onPick={() => setDecision(k)}
+          >
+            <b>{REVIEW[k].label}</b>
+            <span className="block text-xs text-muted-foreground">{HINT[k]}</span>
+          </Choice>
+        ))}
+      </fieldset>
+      {fault && said && (
+        <fieldset className="space-y-1">
+          <legend className="mb-1 font-medium">Căn cứ</legend>
+          <Choice
+            name={`basis-${t.id}`}
+            checked={basis === "agree"}
+            onPick={() => setBasis("agree")}
+          >
+            Đồng ý với lý do nhân viên đã báo
+          </Choice>
+          <Choice
+            name={`basis-${t.id}`}
+            checked={basis === "other"}
+            onPick={() => setBasis("other")}
+          >
+            Kết luận có căn cứ khác
+          </Choice>
+        </fieldset>
+      )}
+      {fault && !said && <p>Nhân viên chưa báo lý do nên cần ghi căn cứ.</p>}
+      {mustWrite && (
+        <Textarea
+          aria-label="Lý do kết luận của quản lý"
+          placeholder="Lý do kết luận của quản lý (bắt buộc)"
+          maxLength={1000}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      )}
+      {askCause && (
         <label className="block space-y-1">
-          <span className="font-medium">
-            Nguyên nhân <span className="font-normal">(chưa có nhân viên nào ghi)</span>
-          </span>
+          <span>Nguyên nhân để thống kê (không bắt buộc)</span>
           <select
             className={SELECT}
-            value={reason}
-            onChange={(e) => setReason(e.target.value as Reason | "")}
+            value={cause}
+            onChange={(e) => setCause(e.target.value as Reason | "")}
           >
-            <option value="">Chưa rõ nguyên nhân</option>
-            {Object.entries(REASONS).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
+            <option value="">{NO_REASON}</option>
+            {Object.entries(REASONS)
+              .filter(([k]) => k !== "other")
+              .map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
           </select>
         </label>
       )}
-      <Textarea
-        aria-label="Ghi chú xác nhận"
-        placeholder={
-          said || missed
-            ? "Vì sao kết luận như vậy (bắt buộc khi chọn Tính lỗi)"
-            : "Ghi chú (bắt buộc)"
-        }
-        maxLength={1000}
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-      />
-      {said && now !== "subjective" && (
-        <p className="text-xs text-muted-foreground">
-          Lý do đang ghi là “{reasonText(said)}”. Nếu vẫn chọn Tính lỗi, hãy ghi rõ vì sao, ví dụ:
-          có thể báo sớm hơn, thiết bị vẫn dùng được.
-        </p>
-      )}
       <OperationError error={error} />
-      <div className="grid gap-2 sm:grid-cols-3">
-        {now !== "objective" && (
-          <Button
-            className="min-h-11"
-            disabled={pending || other || (askReason ? !reason : !missed && !said && needsNote)}
-            onClick={() => review("objective")}
-          >
-            Không tính lỗi
-          </Button>
-        )}
-        {now !== "subjective" && (
-          <Button
-            className="min-h-11"
-            variant="destructive"
-            disabled={pending || needsNote}
-            onClick={() => review("subjective")}
-          >
-            Tính lỗi
-          </Button>
-        )}
-        {isOpen(t) && (
-          <Button
-            className="min-h-11"
-            variant="outline"
-            disabled={pending}
-            onClick={() => review("done")}
-          >
-            Đã làm, quên tick
+      <div className="flex gap-2">
+        <Button
+          className="min-h-11 flex-1"
+          disabled={pending || !ready}
+          onClick={() =>
+            decision &&
+            act({
+              task: t.id,
+              action: "review",
+              decision,
+              ...(fault && said && basis ? { basis } : {}),
+              ...(mustWrite ? { note } : {}),
+              ...(askCause && cause ? { reason: cause } : {}),
+            })
+          }
+        >
+          {pending ? "Đang lưu…" : "Lưu kết luận"}
+        </Button>
+        {onCancel && (
+          <Button className="min-h-11" variant="outline" onClick={onCancel}>
+            Đóng
           </Button>
         )}
       </div>
-      {askReason && !reason && now !== "objective" && (
-        <p className="text-xs text-muted-foreground">
-          Chọn nguyên nhân thì mới chọn Không tính lỗi được.
-        </p>
+      {isOpen(t) && (
+        <Button
+          className="min-h-11 w-full"
+          variant="ghost"
+          disabled={pending}
+          onClick={() => act({ task: t.id, action: "review", decision: "done" })}
+        >
+          Thực ra đã làm, chỉ quên tick
+        </Button>
       )}
     </div>
   );
