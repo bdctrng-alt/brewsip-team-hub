@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, ChevronRight, ClipboardCheck, QrCode, Wallet } from "lucide-react";
+import { CalendarDays, ChevronRight, ClipboardCheck, Package, QrCode, Wallet } from "lucide-react";
 import { getMyAttendance } from "@/lib/attendance.functions";
 import { vnTime } from "@/lib/attendance";
 import { isOpen, SLOTS, staffLists } from "@/lib/checklist";
@@ -148,6 +148,14 @@ export function StaffHome() {
         </section>
       )}
       <TodayChecklists />
+      <Link
+        to="/kho"
+        className="mb-4 flex min-h-14 items-center gap-2 rounded-xl border bg-card p-4 font-semibold"
+      >
+        <Package className="size-5" /> Ghi nhanh kho
+        <span className="text-sm font-normal text-muted-foreground">mẻ, hàng về, đổ bỏ</span>
+        <ChevronRight className="ml-auto size-5" />
+      </Link>
       <PaySoFar month={today.slice(0, 7)} />
       <MyKpiCard compact />
       <TrainingLeft />

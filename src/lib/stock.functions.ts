@@ -1,0 +1,60 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { attachSession } from "./v1.functions";
+import {
+  countFixInput,
+  countInput,
+  dayInput,
+  fixInput,
+  itemInput,
+  logInput,
+  orderInput,
+  reopenInput,
+} from "./stock";
+
+const load = () => import("./stock.server");
+const one = z.object({ id: z.uuid() });
+export const getStockDay = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(dayInput)
+  .handler(async ({ data }) => (await load()).readDay(data));
+export const getStockReport = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(dayInput)
+  .handler(async ({ data }) => (await load()).readReport(data));
+export const logStock = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(logInput)
+  .handler(async ({ data }) => (await load()).log(data));
+export const finishBatch = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(one)
+  .handler(async ({ data }) => (await load()).batchDone(data.id));
+export const fixStock = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(fixInput)
+  .handler(async ({ data }) => (await load()).fix(data));
+export const sendCount = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(countInput)
+  .handler(async ({ data }) => (await load()).count(data));
+export const fixCount = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(countFixInput)
+  .handler(async ({ data }) => (await load()).countFix(data));
+export const reopenCount = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(reopenInput)
+  .handler(async ({ data }) => (await load()).countReopen(data));
+export const orderStock = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(orderInput)
+  .handler(async ({ data }) => (await load()).order(data));
+export const cancelOrder = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(one)
+  .handler(async ({ data }) => (await load()).orderCancel(data.id));
+export const saveStockItem = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(itemInput)
+  .handler(async ({ data }) => (await load()).itemSave(data));

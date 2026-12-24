@@ -1,0 +1,271 @@
+import { z } from "zod";
+
+export const ACTIONS = {
+  make: "Mẻ đã làm",
+  in: "Hàng về",
+  waste: "Đổ bỏ",
+  out: "Chuyển sang quán kia",
+  last: "Mở chai cuối, gói cuối",
+} as const;
+export type Action = keyof typeof ACTIONS;
+export const WASTE = {
+  expired: "Hết hạn",
+  spoiled: "Hỏng",
+  wrong: "Làm sai",
+  spilled: "Làm đổ",
+  other: "Lý do khác",
+} as const;
+export type Waste = keyof typeof WASTE;
+export const TAPS = {
+  one: "Ghi luôn 1",
+  pick: "Chọn số có sẵn 1 đến 6",
+  type: "Gõ số",
+} as const;
+export type Tap = keyof typeof TAPS;
+
+export type Item = {
+  id: string;
+  name: string;
+  kind: "bought" | "made";
+  area: string;
+  unit: string;
+  sub_unit: string | null;
+  sub_per_unit: number | null;
+  tare: number | null;
+  count_every: "day" | "week";
+  level_qty: number | null;
+  batch_unit: string | null;
+  tap: Tap | null;
+  shelf_hours: number | null;
+  sort_order: number;
+  is_active: boolean;
+  /** To be counted tonight: daily items, and weekly ones not counted for 7 days. */
+  due: boolean;
+};
+export type Order = {
+  id: string;
+  item_id: string;
+  item: string;
+  qty: number;
+  unit: string;
+  at: string;
+  by: string;
+};
+export type Move = {
+  id: string;
+  item_id: string;
+  item: string;
+  action: Action;
+  at: string;
+  by: string;
+  qty: number;
+  sub: number;
+  unit: string;
+  sub_unit: string | null;
+  reason: Waste | null;
+  note: string;
+  ordered: number | null;
+  expires_at: string | null;
+  finished: boolean;
+  can_undo: boolean;
+};
+export type StockDay = {
+  date: string;
+  today: string;
+  can_manage: boolean;
+  must_punch: boolean;
+  items: Item[];
+  orders: Order[];
+  moves: Move[];
+  expiring: Move[];
+  count: { id: string; at: string; by: string; lines: number } | null;
+};
+export type Line = {
+  item_id: string;
+  item: string;
+  kind: "bought" | "made";
+  area: string;
+  qty: number;
+  sub: number;
+  tare: number;
+  unit: string;
+  sub_unit: string | null;
+  total: number | null;
+  used: number | null;
+  days: number | null;
+  came: number | null;
+  gone: number | null;
+  usual: number | null;
+  odd: "more" | "much" | null;
+};
+export type Need = {
+  item_id: string;
+  item: string;
+  unit: string;
+  left: number | null;
+  level: number | null;
+  why: "out" | "last" | "low";
+  last_at: string | null;
+  last_by: string | null;
+  suggest: number | null;
+};
+export type Change = {
+  id: number;
+  what: "move_fix" | "move_undo" | "count_fix" | "count_reopen";
+  item: string | null;
+  old: string;
+  new: string;
+  reason: string;
+  at: string;
+  by: string;
+};
+export type StockReport = {
+  date: string;
+  count_id: string | null;
+  counted_at: string | null;
+  counted_by: string | null;
+  last_count: { at: string; date: string; by: string } | null;
+  lines: Line[];
+  need: Need[];
+  changes: Change[];
+};
+
+/** "2,5" and "2.5" are the same number; undefined = not a number. */
+export function parseQty(text: string): number | undefined {
+  const t = text.trim().replace(",", ".");
+  return /^\d{1,6}(\.\d{1,2})?$/.test(t) ? Number(t) : undefined;
+}
+export const num = (n: number) =>
+  String(Math.round(n * 10) / 10)
+    .replace("-0", "0")
+    .replace(".", ",");
+type Amount = { qty: number; sub: number; unit: string; sub_unit: string | null };
+export function amount(a: Amount) {
+  const sub = a.sub > 0 ? `${num(a.sub)} ${a.sub_unit ?? ""}` : "";
+  return a.qty > 0 || !sub ? `${num(a.qty)} ${a.unit}${sub ? ` + ${sub}` : ""}` : sub;
+}
+/** What is really left of a counted item: the box is taken off what the scale showed. */
+export const netAmount = (l: Amount & { tare: number }) =>
+  amount(
+    l.sub_unit
+      ? { ...l, sub: Math.max(0, l.sub - l.tare) }
+      : { ...l, qty: Math.max(0, l.qty - l.tare) },
+  );
+/** The number typed is the box plus what is in it. */
+export const isWeighed = (i: Pick<Item, "tare">) => (i.tare ?? 0) > 0;
+
+export type CountEntry = { qty: string; sub: string };
+export type CountDraft = Record<string, CountEntry>;
+/** Blank is not "0": an item counts as filled when one of its boxes has a number and none is wrong. */
+export function entryState(i: Pick<Item, "sub_unit" | "tare">, e: CountEntry | undefined) {
+  const parts = i.sub_unit ? [e?.qty ?? "", e?.sub ?? ""] : [e?.qty ?? ""];
+  const filled = parts.filter((p) => p.trim());
+  if (!filled.length) return "empty" as const;
+  if (filled.some((p) => parseQty(p) === undefined)) return "bad" as const;
+  const weighed = parseQty(parts[parts.length - 1]!) ?? 0;
+  return weighed > 0 && weighed < (i.tare ?? 0) ? ("light" as const) : ("ok" as const);
+}
+export function countLines(items: Item[], draft: CountDraft) {
+  return Object.fromEntries(
+    items.map((i) => [
+      i.id,
+      {
+        qty: parseQty(draft[i.id]?.qty ?? "") ?? 0,
+        sub: i.sub_unit ? (parseQty(draft[i.id]?.sub ?? "") ?? 0) : 0,
+      },
+    ]),
+  );
+}
+/** In the order of the shelves, so nobody walks back and forth. */
+export function byArea<T extends { area: string }>(list: T[]) {
+  const m = new Map<string, T[]>();
+  for (const x of list) m.set(x.area, [...(m.get(x.area) ?? []), x]);
+  return [...m.entries()];
+}
+/** Opens in Excel with Vietnamese letters; text starting with = + - @ must not become a formula. */
+export function countCsv(r: Pick<StockReport, "lines">) {
+  const cell = (v: string) => `"${(/^[=+\-@]/.test(v) ? `'${v}` : v).replaceAll('"', '""')}"`;
+  const rows = r.lines.map((l) => [
+    cell(l.item),
+    cell(l.unit),
+    cell(l.total === null ? "" : String(Math.round(l.total * 100) / 100).replace(".", ",")),
+    cell(netAmount(l)),
+  ]);
+  return (
+    "\uFEFF" +
+    [["Tên món", "Đơn vị", "Số lượng còn", "Chi tiết"].map(cell), ...rows]
+      .map((x) => x.join(";"))
+      .join("\r\n")
+  );
+}
+
+const qty = z.number().min(0).max(1_000_000);
+export const dayInput = z.object({ store: z.uuid(), date: z.iso.date().optional() });
+export const logInput = z.object({
+  id: z.uuid(),
+  store: z.uuid(),
+  item: z.uuid(),
+  action: z.enum(["make", "in", "waste", "out", "last"]),
+  qty: qty.optional(),
+  sub: qty.optional(),
+  reason: z.enum(["expired", "spoiled", "wrong", "spilled", "other"]).optional(),
+  note: z.string().max(500).optional(),
+  batch: z.uuid().optional(),
+  order: z.uuid().optional(),
+});
+export type LogInput = z.infer<typeof logInput>;
+/** Without qty the entry is taken back. */
+export const fixInput = z.object({
+  move: z.uuid(),
+  reason: z.string().max(500),
+  qty: qty.optional(),
+  sub: qty.optional(),
+});
+export type FixInput = z.infer<typeof fixInput>;
+export const countInput = z.object({
+  id: z.uuid(),
+  store: z.uuid(),
+  lines: z.record(z.uuid(), z.object({ qty, sub: qty })),
+  sure: z.boolean(),
+});
+export type CountInput = z.infer<typeof countInput>;
+export const countFixInput = z.object({
+  count: z.uuid(),
+  item: z.uuid(),
+  qty,
+  sub: qty,
+  reason: z.string().trim().min(1).max(500),
+});
+export type CountFixInput = z.infer<typeof countFixInput>;
+export const reopenInput = z.object({
+  count: z.uuid(),
+  reason: z.string().trim().min(1).max(500),
+});
+export const orderInput = z.object({
+  store: z.uuid(),
+  lines: z
+    .array(z.object({ item: z.uuid(), qty: qty.positive() }))
+    .min(1)
+    .max(200),
+});
+export type OrderInput = z.infer<typeof orderInput>;
+const pos = z.number().positive().max(1_000_000).nullable();
+const unit = z.string().trim().min(1).max(20);
+export const itemInput = z.object({
+  id: z.uuid(),
+  store: z.uuid(),
+  name: z.string().trim().min(1).max(80),
+  kind: z.enum(["bought", "made"]),
+  area: z.string().trim().max(40),
+  unit,
+  sub_unit: unit.nullable(),
+  sub_per_unit: pos,
+  tare: pos,
+  count_every: z.enum(["day", "week"]),
+  level_qty: pos,
+  batch_unit: unit.nullable(),
+  tap: z.enum(["one", "pick", "type"]).nullable(),
+  shelf_hours: z.number().min(0.5).max(2000).nullable(),
+  is_active: z.boolean(),
+});
+export type ItemInput = z.infer<typeof itemInput>;

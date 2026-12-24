@@ -22,6 +22,7 @@ import { Route as AuthenticatedCaiDatRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedChamCongRouteImport } from './routes/_authenticated/cham-cong'
 import { Route as AuthenticatedChecklistCaRouteImport } from './routes/_authenticated/checklist-ca'
 import { Route as AuthenticatedDaoTaoRouteImport } from './routes/_authenticated/dao-tao'
+import { Route as AuthenticatedKhoRouteImport } from './routes/_authenticated/kho'
 import { Route as AuthenticatedKpiThuongRouteImport } from './routes/_authenticated/kpi-thuong'
 import { Route as AuthenticatedLichLamRouteImport } from './routes/_authenticated/lich-lam'
 import { Route as AuthenticatedLichSuDanhGiaRouteImport } from './routes/_authenticated/lich-su-danh-gia'
@@ -95,6 +96,11 @@ const AuthenticatedDaoTaoRoute = AuthenticatedDaoTaoRouteImport.update({
   path: '/dao-tao',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedKhoRoute = AuthenticatedKhoRouteImport.update({
+  id: '/kho',
+  path: '/kho',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedKpiThuongRoute = AuthenticatedKpiThuongRouteImport.update({
   id: '/kpi-thuong',
   path: '/kpi-thuong',
@@ -146,6 +152,7 @@ export interface FileRoutesByFullPath {
   '/cham-cong': typeof AuthenticatedChamCongRoute
   '/checklist-ca': typeof AuthenticatedChecklistCaRoute
   '/dao-tao': typeof AuthenticatedDaoTaoRoute
+  '/kho': typeof AuthenticatedKhoRoute
   '/kpi-thuong': typeof AuthenticatedKpiThuongRoute
   '/lich-lam': typeof AuthenticatedLichLamRoute
   '/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
@@ -166,6 +173,7 @@ export interface FileRoutesByTo {
   '/cham-cong': typeof AuthenticatedChamCongRoute
   '/checklist-ca': typeof AuthenticatedChecklistCaRoute
   '/dao-tao': typeof AuthenticatedDaoTaoRoute
+  '/kho': typeof AuthenticatedKhoRoute
   '/kpi-thuong': typeof AuthenticatedKpiThuongRoute
   '/lich-lam': typeof AuthenticatedLichLamRoute
   '/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
@@ -189,6 +197,7 @@ export interface FileRoutesById {
   '/_authenticated/cham-cong': typeof AuthenticatedChamCongRoute
   '/_authenticated/checklist-ca': typeof AuthenticatedChecklistCaRoute
   '/_authenticated/dao-tao': typeof AuthenticatedDaoTaoRoute
+  '/_authenticated/kho': typeof AuthenticatedKhoRoute
   '/_authenticated/kpi-thuong': typeof AuthenticatedKpiThuongRoute
   '/_authenticated/lich-lam': typeof AuthenticatedLichLamRoute
   '/_authenticated/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
@@ -213,6 +222,7 @@ export interface FileRouteTypes {
     | '/cham-cong'
     | '/checklist-ca'
     | '/dao-tao'
+    | '/kho'
     | '/kpi-thuong'
     | '/lich-lam'
     | '/lich-su-danh-gia'
@@ -233,6 +243,7 @@ export interface FileRouteTypes {
     | '/cham-cong'
     | '/checklist-ca'
     | '/dao-tao'
+    | '/kho'
     | '/kpi-thuong'
     | '/lich-lam'
     | '/lich-su-danh-gia'
@@ -255,6 +266,7 @@ export interface FileRouteTypes {
     | '/_authenticated/cham-cong'
     | '/_authenticated/checklist-ca'
     | '/_authenticated/dao-tao'
+    | '/_authenticated/kho'
     | '/_authenticated/kpi-thuong'
     | '/_authenticated/lich-lam'
     | '/_authenticated/lich-su-danh-gia'
@@ -368,6 +380,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDaoTaoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/kho': {
+      id: '/_authenticated/kho'
+      path: '/kho'
+      fullPath: '/kho'
+      preLoaderRoute: typeof AuthenticatedKhoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/kpi-thuong': {
       id: '/_authenticated/kpi-thuong'
       path: '/kpi-thuong'
@@ -427,6 +446,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedChamCongRoute: typeof AuthenticatedChamCongRoute
   AuthenticatedChecklistCaRoute: typeof AuthenticatedChecklistCaRoute
   AuthenticatedDaoTaoRoute: typeof AuthenticatedDaoTaoRoute
+  AuthenticatedKhoRoute: typeof AuthenticatedKhoRoute
   AuthenticatedKpiThuongRoute: typeof AuthenticatedKpiThuongRoute
   AuthenticatedLichLamRoute: typeof AuthenticatedLichLamRoute
   AuthenticatedLichSuDanhGiaRoute: typeof AuthenticatedLichSuDanhGiaRoute
@@ -443,6 +463,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedChamCongRoute: AuthenticatedChamCongRoute,
   AuthenticatedChecklistCaRoute: AuthenticatedChecklistCaRoute,
   AuthenticatedDaoTaoRoute: AuthenticatedDaoTaoRoute,
+  AuthenticatedKhoRoute: AuthenticatedKhoRoute,
   AuthenticatedKpiThuongRoute: AuthenticatedKpiThuongRoute,
   AuthenticatedLichLamRoute: AuthenticatedLichLamRoute,
   AuthenticatedLichSuDanhGiaRoute: AuthenticatedLichSuDanhGiaRoute,

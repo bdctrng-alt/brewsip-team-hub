@@ -3,6 +3,7 @@ import {
   Users,
   BookOpen,
   ClipboardCheck,
+  Package,
   TriangleAlert,
   Trophy,
   History,
@@ -42,6 +43,12 @@ export const NAV_ITEMS = [
     desc: "Việc của ca sáng, chiều, tối và việc tồn đọng",
   },
   {
+    title: "Kho",
+    url: "/kho",
+    icon: Package,
+    desc: "Ghi nhanh, hàng về và kiểm hàng cuối ngày",
+  },
+  {
     title: "Vi phạm",
     url: "/vi-pham",
     icon: TriangleAlert,
@@ -75,7 +82,7 @@ export const NAV_ITEMS = [
 ] as const satisfies readonly NavItem[];
 
 /** Pages Nhân viên / Trưởng ca use every day; the rest of their menu sits under "Thêm". */
-const DAILY = ["/", "/lich-lam", "/cham-cong", "/checklist-ca", "/bang-luong"];
+const DAILY = ["/", "/lich-lam", "/cham-cong", "/checklist-ca", "/kho", "/bang-luong"];
 export function navFor(access: Access | null) {
   const items = NAV_ITEMS.filter((i) => canOpenPage(access, i.url));
   if (!isFrontline(access)) return { main: items, more: [] };

@@ -1,0 +1,68 @@
+import { v1Caller } from "./v1.server";
+import { fail } from "./db-error";
+import type {
+  CountFixInput,
+  CountInput,
+  FixInput,
+  ItemInput,
+  LogInput,
+  OrderInput,
+  StockDay,
+  StockReport,
+} from "./stock";
+
+/** Every rule (store, role, on shift, who may correct) is checked by the database functions of SQL 65. */
+async function call<T>(name: string, args: Record<string, unknown>, message: string): Promise<T> {
+  const ctx = await v1Caller();
+  const r = await ctx.supabase.rpc(name, args);
+  fail(r.error, message);
+  return r.data as T;
+}
+const SAVE = "Không lưu được. Tải lại trang rồi thử lại.";
+const saved = async (name: string, args: Record<string, unknown>) => {
+  await call(name, args, SAVE);
+  return { ok: true };
+};
+export const readDay = (d: { store: string; date?: string | undefined }) =>
+  call<StockDay>(
+    "brewsip_stock_day",
+    { _store: d.store, _date: d.date ?? null },
+    "Không tải được kho.",
+  );
+export const readReport = (d: { store: string; date?: string | undefined }) =>
+  call<StockReport>(
+    "brewsip_stock_report",
+    { _store: d.store, _date: d.date ?? null },
+    "Không tải được kho.",
+  );
+export const log = ({ id, store, ...data }: LogInput) =>
+  saved("brewsip_stock_log", { _id: id, _store: store, _data: data });
+export const batchDone = (move: string) => saved("brewsip_stock_batch_done", { _move: move });
+export const fix = (d: FixInput) =>
+  saved("brewsip_stock_fix", {
+    _move: d.move,
+    _reason: d.reason,
+    _qty: d.qty ?? null,
+    _sub: d.sub ?? null,
+  });
+export const count = (d: CountInput) =>
+  call<{ ok?: true; check?: string[] }>(
+    "brewsip_stock_count",
+    { _id: d.id, _store: d.store, _lines: d.lines, _sure: d.sure },
+    "Không gửi được. Số đã gõ vẫn còn, thử lại sau.",
+  );
+export const countFix = (d: CountFixInput) =>
+  saved("brewsip_stock_count_fix", {
+    _count: d.count,
+    _item: d.item,
+    _qty: d.qty,
+    _sub: d.sub,
+    _reason: d.reason,
+  });
+export const countReopen = (d: { count: string; reason: string }) =>
+  saved("brewsip_stock_count_reopen", { _count: d.count, _reason: d.reason });
+export const order = (d: OrderInput) =>
+  saved("brewsip_stock_order", { _store: d.store, _lines: d.lines });
+export const orderCancel = (id: string) => saved("brewsip_stock_order_cancel", { _order: id });
+export const itemSave = ({ id, store, ...data }: ItemInput) =>
+  saved("brewsip_stock_item_save", { _id: id, _store: store, _data: data });

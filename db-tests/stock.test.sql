@@ -1,0 +1,99 @@
+-- Kho (SQL 65). Clock = 23/12/2026 10:00 in Vietnam. Store A (901); 4 = Quản lý A and B, 5 = Quản lý A, 6 and 7 = Nhân viên A, 2 = Partner A.
+update kiosk_devices set revoked_at=now(),revoked_by=u(1) where store_id=u(901) and revoked_at is null;
+create function n(i int) returns uuid language sql immutable as $$ select ('00000000-0000-0000-0065-'||lpad(i::text,12,'0'))::uuid $$;
+create function p(who int,q text) returns text language plpgsql as $$ begin perform public.act(who); execute q; return 'OK'; exception when others then return sqlerrm; end $$;
+create function v(who int,q text) returns jsonb language plpgsql as $$ declare j jsonb; begin perform public.act(who); execute 'select '||q into j; return j; end $$;
+create function stk(i int,d jsonb,s int default 901,who int default 4) returns text language sql as $$ select p(who,format('select brewsip_stock_item_save(n(%s),u(%s),%L)',i,s,d)) $$;
+create function log(who int,i int,d jsonb,s int default 901) returns text language sql as $$ select p(who,format('select brewsip_stock_log(n(%s),u(%s),%L)',i,s,d)) $$;
+create function m(i int) returns jsonb language sql as $$ select x from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'moves') x where x->>'id'=n(i)::text $$;
+create function ln(i int,d date default null) returns jsonb language sql as $$ select x from jsonb_array_elements(v(4,format('brewsip_stock_report(u(901),%L)',d))->'lines') x where x->>'item_id'=n(i)::text $$;
+create function nd(i int) returns jsonb language sql as $$ select x from jsonb_array_elements(v(4,'brewsip_stock_report(u(901))')->'need') x where x->>'item_id'=n(i)::text $$;
+-- lines: '1:4,120|2:15' = item 1: 4 + 120, item 2: 15
+create function cnt(who int,i int,l text,sure boolean default false) returns text language plpgsql as $$ declare j jsonb; begin perform public.act(who);
+  select jsonb_object_agg(n(split_part(x,':',1)::int),jsonb_build_object('qty',split_part(split_part(x,':',2),',',1),'sub',nullif(split_part(split_part(x,':',2),',',2),''))) into j from regexp_split_to_table(l,'\|') x;
+  j := public.brewsip_stock_count(n(i),u(901),j,sure); return coalesce((select string_agg(right(z,2),',') from jsonb_array_elements_text(j->'check') z),'OK'); exception when others then return sqlerrm; end $$;
+create function ord(i int) returns uuid language sql as $$ select (x->>'id')::uuid from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'orders') x where x->>'item_id'=n(i)::text $$;
+grant execute on function n(int),p(int,text),v(int,text),stk(int,jsonb,int,int),log(int,int,jsonb,int),m(int),ln(int,date),nd(int),cnt(int,int,text,boolean),ord(int) to authenticated;
+set role authenticated;
+select t('staff cannot change the list '||e, e like '%Chỉ Quản lý%') from stk(1,'{"name":"X","unit":"hộp"}',901,6) e;
+select t('manager of A only cannot touch B '||e, e like '%không có quyền%') from stk(1,'{"name":"X","unit":"hộp"}',902,5) e;
+select t('items', stk(1,'{"name":"Matcha","unit":"gói","sub_unit":"g","sub_per_unit":100,"tare":10,"count_every":"day","level_qty":5}')='OK' and stk(2,'{"name":"Sua tuoi","unit":"hộp","count_every":"day","level_qty":25}',901,2)='OK'
+  and stk(3,'{"name":"Kem man","kind":"made","unit":"g","tare":180,"count_every":"day","batch_unit":"âu","tap":"one","shelf_hours":72}')='OK' and stk(4,'{"name":"Siro dao","unit":"chai","count_every":"week"}')='OK'
+  and stk(5,'{"name":"Coc L","unit":"dây","sub_unit":"cái","count_every":"day"}')='OK');
+select t('same name refused '||e, e like '%đã có món%') from stk(9,'{"name":" KEM man","unit":"g"}') e;
+select t('an item cannot move to another store '||e, e like '%cửa hàng khác%') from stk(2,'{"name":"Sua","unit":"hộp"}',902) e;
+select t('tables closed: '||x, err(format('select 1 from %I',x)) like '%permission denied%') from unnest(array['stock_items','stock_orders','stock_moves','stock_counts','stock_count_lines','stock_changes']) x;
+select t('staff A see nothing of B '||e, e like '%không có quyền%') from p(6,'select brewsip_stock_day(u(902))') e;
+select t('staff A write nothing in B '||e, e like '%không có quyền%') from log(6,100,jsonb_build_object('item',n(3),'action','make','qty',1),902) e;
+select t('item of A not usable in B '||e, e like '%không còn%') from log(4,100,jsonb_build_object('item',n(3),'action','make','qty',1),902) e;
+select t('report is for managers '||e, e like '%Chỉ Quản lý%') from p(6,'select brewsip_stock_report(u(901))') e;
+
+-- One tap.
+select t('one âu of kem', log(6,101,jsonb_build_object('item',n(3),'action','make','qty',1))='OK' and log(6,101,jsonb_build_object('item',n(3),'action','make','qty',1))='OK');
+select t('written once, by whom, 72 hours', jsonb_array_length(v(6,'brewsip_stock_day(u(901))')->'moves')=1 and m(101)->>'by'='N6' and m(101)->>'unit'='âu' and (m(101)->>'expires_at')::timestamptz-(m(101)->>'at')::timestamptz=interval '72 hours');
+select t('undo own', log(6,102,jsonb_build_object('item',n(3),'action','make','qty',1))='OK' and p(6,'select brewsip_stock_fix(n(102))')='OK' and m(102) is null);
+select t('not a colleague''s '||e, e like '%Nhờ quản lý%') from p(7,'select brewsip_stock_fix(n(101))') e;
+select t('staff cannot change a number '||e, e like '%Nhờ quản lý%') from p(6,$$select brewsip_stock_fix(n(101),'x',2)$$) e;
+select t('manager needs a reason '||e, e like '%lý do%') from p(4,'select brewsip_stock_fix(n(101),$$$$,2)') e;
+select t('manager fixes', p(4,$$select brewsip_stock_fix(n(101),'đánh 2 âu',2)$$)='OK' and (m(101)->>'qty')::numeric=2);
+select t('the old number stays', (v(4,'brewsip_stock_report(u(901))')->'changes'->0) @> '{"old":"1 âu","new":"2 âu","reason":"đánh 2 âu"}');
+select t('bad numbers', log(6,103,jsonb_build_object('item',n(3),'action','make','qty',-1)) like '%không hợp lệ%' and log(6,103,jsonb_build_object('item',n(3),'action','make')) like '%Nhập số%' and log(6,103,jsonb_build_object('item',n(3),'action','make','qty','NaN')) like '%không hợp lệ%');
+select t('waste needs a reason', log(6,103,jsonb_build_object('item',n(3),'action','waste','qty',200)) like '%lý do%' and log(6,103,jsonb_build_object('item',n(3),'action','waste','qty',200,'reason','other')) like '%Ghi rõ%');
+select t('goods are not made, kem is not delivered', log(6,103,jsonb_build_object('item',n(2),'action','make','qty',1)) like '%kiểu đó%' and log(6,103,jsonb_build_object('item',n(3),'action','in','qty',1)) like '%kiểu đó%');
+select t('last bottle', log(6,104,jsonb_build_object('item',n(4),'action','last'))='OK' and nd(4)->>'why'='last' and nd(4)->>'last_by'='N6');
+select t('told once '||e, e like '%đã có người báo%') from log(7,105,jsonb_build_object('item',n(4),'action','last')) e;
+
+-- Orders and goods received.
+select t('staff do not order '||e, e like '%Chỉ Quản lý%') from p(6,$$select brewsip_stock_order(u(901),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2)))$$) e;
+select t('order', p(4,$$select brewsip_stock_order(u(901),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2),jsonb_build_object('item',n(2),'qty',10)))$$)='OK' and nd(4) is null);
+select t('not twice '||e, e like '%đã đặt rồi%') from p(4,$$select brewsip_stock_order(u(901),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2)))$$) e;
+select t('received short', log(6,106,jsonb_build_object('item',n(4),'action','in','qty',1,'order',ord(4)))='OK' and ord(4) is null and (m(106)->>'ordered')::numeric=2 and nd(4) is null);
+select t('taken back = on the way again', p(6,'select brewsip_stock_fix(n(106))')='OK' and ord(4) is not null);
+select t('nothing came at all', log(6,107,jsonb_build_object('item',n(4),'action','in','qty',0,'order',ord(4)))='OK' and ord(4) is null and nd(4)->>'why'='last');
+select t('cancel an order', p(6,format('select brewsip_stock_order_cancel(%L)',ord(2))) like '%Chỉ Quản lý%' and p(4,format('select brewsip_stock_order_cancel(%L)',ord(2)))='OK' and ord(2) is null);
+
+-- Counting. The first night everything is due.
+select t('staff not before 17:00 '||e, e like '%17 giờ%') from cnt(6,200,'01:4') e;
+select t('no blanks '||e, e like '%Chưa nhập “Sua tuoi”%') from cnt(4,200,'01:4,110|03:640|04:3|05:16,25') e;
+select t('lighter than the box '||e, e like '%nhẹ hơn cả vỏ hộp%') from cnt(4,200,'01:4,110|02:15|03:90|04:3|05:16,25') e;
+select t('first count', cnt(4,200,'01:4,110|02:15|03:640|04:3|05:16,25')='OK');
+select t('4 gói + 110 g with 10 g box = 5', (ln(1)->>'total')::numeric=5 and ln(1)->>'used' is null);
+select t('640 g with 180 g box = 460', (ln(3)->>'total')::numeric=460);
+select t('dây unknown = no total', ln(5)->>'total' is null and ln(5)->>'used' is null);
+select t('milk 15 of 25: order 10', nd(2)->>'why'='low' and (nd(2)->>'suggest')::numeric=10);
+select t('once a night '||e, e like '%đã có người gửi%') from cnt(7,201,'01:4') e;
+select t('staff cannot reopen '||e, e like '%Chỉ Quản lý%') from p(6,$$select brewsip_stock_count_reopen(n(200),'x')$$) e;
+select t('fix one number', p(4,$$select brewsip_stock_count_fix(n(200),n(2),14,null,'đếm lại')$$)='OK' and (ln(2)->>'total')::numeric=14 and (v(4,'brewsip_stock_report(u(901))')->'changes'->0) @> '{"old":"15 hộp","new":"14 hộp"}');
+select t('waste by weight', log(6,110,jsonb_build_object('item',n(1),'action','waste','sub',50,'reason','spilled'))='OK' and m(110)->>'sub_unit'='g');
+reset role;
+-- Six earlier evenings are made up by moving what was written back in time.
+update stock_counts set work_date='2026-12-15',at='2026-12-15 22:00+07'; update stock_moves set at='2026-12-15 12:00+07',work_date='2026-12-15' where id<>n(110); update stock_moves set at='2026-12-16 12:00+07' where id=n(110);
+update stock_items set sub_per_unit=50 where id=n(5);
+insert into stock_counts(id,store_id,work_date,at,actor_id) select n(210+g),u(901),'2026-12-15'::date+g,('2026-12-15'::date+g+time '22:00') at time zone 'Asia/Ho_Chi_Minh',u(6) from generate_series(1,7) g;
+insert into stock_count_lines(count_id,item_id,qty,unit,total) select n(210+g),n(2),14-g*2+case when g>3 then 10 else 0 end,'hộp',14-g*2+case when g>3 then 10 else 0 end from generate_series(1,7) g;
+insert into stock_moves(id,store_id,item_id,action,work_date,at,actor_id,qty,unit) values(n(300),u(901),n(2),'in','2026-12-19','2026-12-19 09:00+07',u(6),10,'hộp');
+insert into stock_count_lines(count_id,item_id,qty,unit,total) values(n(211),n(1),4,'gói',4);
+set role authenticated;
+select t('used 2 a day, also on the day goods came', (ln(2,'2026-12-19')->>'used')::numeric=2 and (ln(2,'2026-12-19')->>'came')::numeric=10 and (ln(2,'2026-12-22')->>'usual')::numeric=2 and ln(2,'2026-12-22')->>'odd' is null);
+select t('5 left, 50 g spilled, 4 left = 0.5 used', (ln(1,'2026-12-16')->>'used')::numeric=0.5);
+select t('weekly item due again after 7 days', (select (x->>'due')::boolean from jsonb_array_elements(v(6,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(4)::text));
+select t('more than there can be is asked about', cnt(4,230,'01:3|02:40|03:0|04:2|05:16')='02' and v(4,'brewsip_stock_report(u(901))')->>'count_id' is null);
+select t('far more used than usual is asked about', cnt(4,230,'01:3|02:0|03:0|04:2|05:16')='02');
+select t('sure = saved', cnt(4,230,'01:3|02:0|03:0|04:2|05:16',true)='OK' and ln(2)->>'odd'='much' and (ln(2)->>'used')::numeric=10 and nd(2)->>'why'='out' and (nd(2)->>'suggest')::numeric=25);
+select t('counted 0 = batches over', not exists(select 1 from jsonb_array_elements(v(6,'brewsip_stock_day(u(901))')->'expiring')));
+select t('milk received after the count', log(6,111,jsonb_build_object('item',n(2),'action','in','qty',30))='OK' and nd(2) is null);
+select t('unit changed: old numbers not compared', stk(2,'{"name":"Sua tuoi","unit":"thùng","count_every":"day"}')='OK' and (ln(2)->>'unit')='hộp');
+select t('count again', p(4,$$select brewsip_stock_count_reopen(n(230),'gửi nhầm')$$)='OK' and v(6,'brewsip_stock_day(u(901))')->'count'='null'::jsonb);
+reset role;
+insert into stock_moves(id,store_id,item_id,action,work_date,actor_id,qty,unit,expires_at) values(n(310),u(901),n(3),'make','2026-12-23',u(6),1,'âu',now()+interval '3 hours');
+set role authenticated;
+select t('warning, then used up', jsonb_array_length(v(7,'brewsip_stock_day(u(901))')->'expiring')=1 and p(7,'select brewsip_stock_batch_done(n(310))')='OK' and jsonb_array_length(v(7,'brewsip_stock_day(u(901))')->'expiring')=0);
+select t('staff only see today', v(6,$$brewsip_stock_day(u(901),'2026-12-19')$$)->>'date'='2026-12-23' and v(4,$$brewsip_stock_day(u(901),'2026-12-19')$$)->>'date'='2026-12-19');
+reset role;
+insert into kiosk_devices(store_id,name,token_hash,code_key,created_by) select u(901),'Q','stock','stock',u(1);
+set role authenticated;
+select t('not checked in '||e, e like '%Vào ca%') from log(6,120,jsonb_build_object('item',n(3),'action','make','qty',1)) e;
+reset role;
+select t('anon has nothing', not exists(select 1 from pg_proc where proname like 'brewsip\_stock%' and has_function_privilege('anon',oid,'execute')));
+select t('helpers closed', not exists(select 1 from pg_proc where proname like 'v1\_stock%' and has_function_privilege('authenticated',oid,'execute')));
+\echo done stock.test

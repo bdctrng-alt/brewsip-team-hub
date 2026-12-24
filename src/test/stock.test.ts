@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import {
+  amount,
+  byArea,
+  countCsv,
+  countLines,
+  entryState,
+  netAmount,
+  num,
+  parseQty,
+} from "@/lib/stock";
+import type { Item, Line } from "@/lib/stock";
+
+describe("Kho", () => {
+  it("reads numbers the way people type them", () => {
+    expect([" 2,5 ", "2.5", "0", "", "abc", "-1", "1,234", "1e5"].map(parseQty)).toEqual([
+      2.5,
+      2.5,
+      0,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+  it("writes amounts", () => {
+    const m = { unit: "gói", sub_unit: "g" };
+    expect(amount({ ...m, qty: 4, sub: 120 })).toBe("4 gói + 120 g");
+    expect(amount({ ...m, qty: 0, sub: 120 })).toBe("120 g");
+    expect(amount({ ...m, qty: 0, sub: 0 })).toBe("0 gói");
+    expect(netAmount({ qty: 640, sub: 0, unit: "g", sub_unit: null, tare: 180 })).toBe("460 g");
+    expect(netAmount({ ...m, qty: 4, sub: 130, tare: 10 })).toBe("4 gói + 120 g");
+    expect([num(0.46), num(-0.04), num(12)]).toEqual(["0,5", "0", "12"]);
+  });
+  it("blank is not zero, and lighter than the box is asked about", () => {
+    const kem = { sub_unit: null, tare: 180 };
+    const e = (qty: string, sub = "") => ({ qty, sub });
+    expect(entryState(kem, undefined)).toBe("empty");
+    expect(entryState(kem, e("0"))).toBe("ok");
+    expect(entryState(kem, e("90"))).toBe("light");
+    expect(entryState(kem, e("640"))).toBe("ok");
+    const matcha = { sub_unit: "g", tare: 10 };
+    expect(entryState(matcha, e("4"))).toBe("ok");
+    expect(entryState(matcha, e("", "120"))).toBe("ok");
+    expect(entryState(matcha, e("4", "x"))).toBe("bad");
+    expect(entryState(matcha, e("4", "5"))).toBe("light");
+  });
+  it("sends every item, blank halves as 0", () => {
+    const items = [
+      { id: "a", sub_unit: "g" },
+      { id: "b", sub_unit: null },
+    ] as Item[];
+    expect(countLines(items, { a: { qty: "", sub: "12,5" }, b: { qty: "3", sub: "9" } })).toEqual({
+      a: { qty: 0, sub: 12.5 },
+      b: { qty: 3, sub: 0 },
+    });
+  });
+  it("keeps the order of the shelves", () => {
+    expect(
+      byArea([{ area: "B" }, { area: "A" }, { area: "B" }]).map(([a, l]) => [a, l.length]),
+    ).toEqual([
+      ["B", 2],
+      ["A", 1],
+    ]);
+  });
+  it("Excel file: letters, quotes, no formulas", () => {
+    const l = {
+      item: '=1+1 "x"',
+      qty: 2.5,
+      sub: 0,
+      tare: 0,
+      unit: "hộp",
+      sub_unit: null,
+      total: 2.5,
+    };
+    expect(countCsv({ lines: [l as Line] })).toBe(
+      '\uFEFF"Tên món";"Đơn vị";"Số lượng còn";"Chi tiết"\r\n"\'=1+1 ""x""";"hộp";"2,5";"2,5 hộp"',
+    );
+  });
+});

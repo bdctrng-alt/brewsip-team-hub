@@ -1,0 +1,460 @@
+import { useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useAuth } from "./AuthProvider";
+import { LoadError } from "./LoadError";
+import { OperationError } from "./OperationalUI";
+import { AmountFields, CARD, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
+import { useSave } from "./useSave";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
+import { Input } from "./ui/input";
+import { dm, dmhm, hm } from "@/lib/checklist";
+import {
+  ACTIONS,
+  amount,
+  countCsv,
+  netAmount,
+  num,
+  parseQty,
+  type Action,
+  type Change,
+  type Line,
+  type Move,
+  type Need,
+  type StockReport,
+} from "@/lib/stock";
+import {
+  cancelOrder,
+  fixCount,
+  fixStock,
+  getStockReport,
+  orderStock,
+  reopenCount,
+} from "@/lib/stock.functions";
+
+function useStockReport(store: string, date?: string) {
+  const { access } = useAuth();
+  const fetch = useServerFn(getStockReport);
+  return useQuery({
+    queryKey: [STOCK, access?.userId, "report", store, date ?? ""],
+    queryFn: () => fetch({ data: { store, ...(date ? { date } : {}) } }),
+    enabled: !!access && !!store && store !== "all",
+    retry: false,
+  });
+}
+type Fixing =
+  | { kind: "move"; m: Move }
+  | { kind: "line"; l: Line; count: string }
+  | { kind: "reopen"; count: string }
+  | null;
+
+/** Everything written down on one day, for Quản lý and above. */
+export function StockToday({
+  store,
+  date,
+  onDate,
+}: {
+  store: string;
+  date: string | undefined;
+  onDate: (d: string) => void;
+}) {
+  const day = useStockDay(store, date);
+  const report = useStockReport(store, date);
+  const [fixing, setFixing] = useState<Fixing>(null);
+  const error = day.error ?? report.error;
+  if (error)
+    return (
+      <LoadError
+        text={error.message}
+        onRetry={() => {
+          void day.refetch();
+          void report.refetch();
+        }}
+      />
+    );
+  if (!day.data || !report.data) return <p role="status">Đang tải…</p>;
+  const d = day.data;
+  const r = report.data;
+  return (
+    <div className="space-y-4">
+      <Input
+        type="date"
+        aria-label="Xem ngày"
+        className="h-11 max-w-44"
+        value={d.date}
+        max={d.today}
+        onChange={(e) => e.target.value && onDate(e.target.value)}
+      />
+      {(["in", "make", "waste", "out", "last"] as Action[]).map((a) => {
+        const list = d.moves.filter((m) => m.action === a);
+        return (
+          (list.length > 0 || a === "in" || a === "make") && (
+            <Block key={a} title={ACTIONS[a]}>
+              {list.map((m) => (
+                <Row
+                  key={m.id}
+                  title={m.item}
+                  sub={moveInfo(m)}
+                  value={a === "last" ? "" : amount(m)}
+                  red={m.ordered !== null && m.qty < m.ordered}
+                  onFix={() => setFixing({ kind: "move", m })}
+                />
+              ))}
+              {!list.length && <p className="text-sm text-muted-foreground">Chưa ghi gì.</p>}
+            </Block>
+          )
+        );
+      })}
+      <CountResult r={r} today={d.date === d.today} onFix={setFixing} />
+      {r.changes.length > 0 && (
+        <Block title="Lịch sử sửa">
+          <ul className="space-y-2 text-sm">
+            {r.changes.map((c) => (
+              <li key={c.id}>
+                {changeText(c)}
+                <span className="block text-muted-foreground">
+                  {c.by}, {dmhm(c.at)}
+                  {c.reason && `. Lý do: ${c.reason}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Block>
+      )}
+      {fixing && <FixForm f={fixing} onClose={() => setFixing(null)} />}
+    </div>
+  );
+}
+const changeText = (c: Change) =>
+  c.what === "count_reopen"
+    ? "Cho kiểm lại từ đầu"
+    : c.what === "move_undo"
+      ? `Bỏ lần ghi ${c.item} ${c.old}`
+      : `Sửa ${c.item} từ ${c.old} thành ${c.new}`;
+
+function Block({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className={CARD} aria-label={title}>
+      <h2 className="mb-1 font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+function Row({
+  title,
+  sub,
+  value,
+  red = false,
+  onFix,
+}: {
+  title: string;
+  sub: string;
+  value: string;
+  red?: boolean;
+  onFix: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-t py-2 text-sm first-of-type:border-0">
+      <span className="min-w-0">
+        <span className="text-base">{title}</span>
+        <span className="block text-muted-foreground">{sub}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-2">
+        <b className={red ? "text-red-700" : undefined}>{value}</b>
+        <Button
+          variant="ghost"
+          className="min-h-11 px-2 text-primary"
+          aria-label={`Sửa ${title}`}
+          onClick={onFix}
+        >
+          Sửa
+        </Button>
+      </span>
+    </div>
+  );
+}
+const usedText = (l: Line) => {
+  if (l.total === null) return `chưa cài 1 ${l.unit} bằng bao nhiêu ${l.sub_unit ?? ""}`;
+  if (l.used === null) return "";
+  const span = (l.days ?? 1) > 1 ? ` trong ${l.days} ngày` : "";
+  if (l.odd === "more")
+    return `nhiều hơn số có thể có ${num(-l.used)} ${l.unit}, chắc quên ghi hàng về`;
+  return `đã dùng ${num(l.used)} ${l.unit}${span}${
+    l.odd === "much" ? `, mọi khi khoảng ${num(l.usual ?? 0)}` : ""
+  }`;
+};
+
+function CountResult({
+  r,
+  today,
+  onFix,
+}: {
+  r: StockReport;
+  today: boolean;
+  onFix: (f: Fixing) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const id = r.count_id;
+  if (!id)
+    return (
+      <Block title="Kiểm hàng cuối ngày">
+        <p className="text-sm text-muted-foreground">
+          {today ? "Ca tối chưa gửi." : "Ngày này không có kiểm hàng."}
+        </p>
+      </Block>
+    );
+  const odd = r.lines.filter((l) => l.odd);
+  const rest = r.lines.filter((l) => !l.odd);
+  const row = (l: Line) => (
+    <Row
+      key={l.item_id}
+      title={l.item}
+      sub={usedText(l)}
+      value={netAmount(l)}
+      red={!!l.odd}
+      onFix={() => onFix({ kind: "line", l, count: id })}
+    />
+  );
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([countCsv(r)], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `kiem-hang-${r.date}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <>
+      <Block title="Kiểm hàng cuối ngày">
+        <p className="text-sm text-muted-foreground">
+          {r.counted_by} gửi lúc {hm(r.counted_at!)}, {r.lines.length} món
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button variant="outline" className="min-h-11" onClick={download}>
+            Tải file Excel
+          </Button>
+          {today && (
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={() => onFix({ kind: "reopen", count: id })}
+            >
+              Cho kiểm lại
+            </Button>
+          )}
+        </div>
+      </Block>
+      {odd.length > 0 && <Block title="Số lạ, nên hỏi lại">{odd.map(row)}</Block>}
+      <Block title={`${odd.length ? "Còn lại" : "Tất cả"} ${rest.length} món`}>
+        {all ? (
+          rest.map(row)
+        ) : (
+          <Button variant="outline" className="mt-1 min-h-11" onClick={() => setAll(true)}>
+            Mở xem
+          </Button>
+        )}
+      </Block>
+    </>
+  );
+}
+
+function FixForm({ f, onClose }: { f: NonNullable<Fixing>; onClose: () => void }) {
+  const old = f.kind === "move" ? f.m : f.kind === "line" ? f.l : null;
+  const text = (n: number | undefined) => (n ? num2(n) : "");
+  const [qty, setQty] = useState(text(old?.qty));
+  const [sub, setSub] = useState(text(old?.sub));
+  const [reason, setReason] = useState("");
+  const moveFn = useServerFn(fixStock);
+  const lineFn = useServerFn(fixCount);
+  const reopenFn = useServerFn(reopenCount);
+  const value = readAmount(qty, sub);
+  const save = useSave(
+    async (remove: boolean) => {
+      if (f.kind === "reopen") return reopenFn({ data: { count: f.count, reason } });
+      if (f.kind === "move")
+        return moveFn({ data: { move: f.m.id, reason, ...(remove ? {} : value) } });
+      return lineFn({ data: { count: f.count, item: f.l.item_id, reason, ...value! } });
+    },
+    [STOCK],
+    onClose,
+  );
+  const numbers = old && !(f.kind === "move" && f.m.action === "last");
+  return (
+    <Dialog open onOpenChange={(o) => !o && !save.pending && onClose()}>
+      <DialogContent>
+        <DialogTitle>{old ? `Sửa ${old.item}` : "Cho kiểm lại"}</DialogTitle>
+        <DialogDescription>
+          {old
+            ? "Số cũ vẫn được giữ trong lịch sử sửa."
+            : "Nhân viên kiểm lại từ đầu. Lần kiểm cũ không tính nữa."}
+          {f.kind === "line" && f.l.tare > 0 && ` Gõ số cân cả vỏ (vỏ ${num(f.l.tare)}).`}
+        </DialogDescription>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.run(false);
+          }}
+        >
+          {numbers && <AmountFields item={old} qty={qty} sub={sub} onQty={setQty} onSub={setSub} />}
+          <label className="block space-y-1 text-sm">
+            <span>Lý do</span>
+            <Input
+              className="h-11"
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+          <OperationError error={save.error} />
+          {(numbers || !old) && (
+            <Button
+              className="min-h-12 w-full"
+              disabled={save.pending || !reason.trim() || (!!old && !value)}
+            >
+              {old ? "Lưu số mới" : "Cho kiểm lại"}
+            </Button>
+          )}
+          {f.kind === "move" && (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-12 w-full"
+              disabled={save.pending || !reason.trim()}
+              onClick={() => save.run(true)}
+            >
+              Bỏ lần ghi này
+            </Button>
+          )}
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+const num2 = (n: number) => String(n).replace(".", ",");
+
+const why = (n: Need) =>
+  n.why === "out"
+    ? "Đã hết"
+    : n.why === "last"
+      ? `${n.last_by} mở chai cuối, gói cuối ${dmhm(n.last_at!)}`
+      : `Còn ${num(n.left ?? 0)} ${n.unit}, mức cần có ${num(n.level ?? 0)}`;
+
+/** The morning list: what is out, below its level or on its last bottle, from the latest count. */
+export function StockOrder({ store }: { store: string }) {
+  const day = useStockDay(store);
+  const report = useStockReport(store);
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const orderFn = useServerFn(orderStock);
+  const cancelFn = useServerFn(cancelOrder);
+  const save = useSave(
+    (lines: { item: string; qty: number }[]) => orderFn({ data: { store, lines } }),
+    [STOCK],
+    () => setQty({}),
+  );
+  const cancel = useSave((id: string) => cancelFn({ data: { id } }), [STOCK]);
+  const error = day.error ?? report.error;
+  if (error)
+    return (
+      <LoadError
+        text={error.message}
+        onRetry={() => {
+          void day.refetch();
+          void report.refetch();
+        }}
+      />
+    );
+  if (!day.data || !report.data) return <p role="status">Đang tải…</p>;
+  const r = report.data;
+  const typed = (n: Need) => qty[n.item_id] ?? (n.suggest ? num2(n.suggest) : "");
+  const chosen = r.need.filter((n) => typed(n).trim() && parseQty(typed(n)) !== 0);
+  const bad = chosen.some((n) => parseQty(typed(n)) === undefined);
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        {r.last_count
+          ? `Theo lần kiểm ${dm(r.last_count.date)}, ${r.last_count.by} gửi lúc ${hm(r.last_count.at)}.`
+          : "Chưa có lần kiểm hàng nào."}
+      </p>
+      <Block title={`Cần đặt (${r.need.length})`}>
+        {r.need.map((n) => (
+          <label
+            key={n.item_id}
+            className="flex items-center justify-between gap-3 border-t py-2 first-of-type:border-0"
+          >
+            <span>
+              {n.item}
+              <span
+                className={`block text-sm ${n.why === "out" ? "font-medium text-red-700" : "text-muted-foreground"}`}
+              >
+                {why(n)}
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
+              <Input
+                inputMode="decimal"
+                aria-label={`Đặt ${n.item}, ${n.unit}`}
+                className="h-11 w-20 text-center text-lg text-foreground"
+                value={typed(n)}
+                onChange={(e) => setQty((q) => ({ ...q, [n.item_id]: e.target.value }))}
+              />
+              <span className="w-9">{n.unit}</span>
+            </span>
+          </label>
+        ))}
+        {!r.need.length && (
+          <p className="text-sm text-muted-foreground">Không có món nào cần đặt.</p>
+        )}
+        {r.need.length > 0 && (
+          <>
+            <p className="my-2 text-xs text-muted-foreground">
+              Sửa số nếu cần, để trống món không đặt. Bạn vẫn gọi nhà cung cấp như mọi khi, nút dưới
+              để nhân viên biết hàng gì sắp về.
+            </p>
+            <OperationError error={save.error} />
+            <Button
+              className="min-h-12 w-full"
+              disabled={save.pending || bad || !chosen.length}
+              onClick={() =>
+                save.run(chosen.map((n) => ({ item: n.item_id, qty: parseQty(typed(n))! })))
+              }
+            >
+              Đã đặt {chosen.length} món
+            </Button>
+          </>
+        )}
+      </Block>
+      <Block title={`Đang chờ hàng về (${day.data.orders.length})`}>
+        <OperationError error={cancel.error} />
+        {day.data.orders.map((o) => (
+          <div
+            key={o.id}
+            className="flex items-center justify-between gap-3 border-t py-2 text-sm first-of-type:border-0"
+          >
+            <span>
+              <span className="text-base">
+                {o.item}: {num(o.qty)} {o.unit}
+              </span>
+              <span className="block text-muted-foreground">
+                {o.by} đặt {dmhm(o.at)}
+              </span>
+            </span>
+            <Button
+              variant="outline"
+              className="min-h-11"
+              aria-label={`Bỏ đặt ${o.item}`}
+              disabled={cancel.pending}
+              onClick={() => cancel.run(o.id)}
+            >
+              Bỏ đặt
+            </Button>
+          </div>
+        ))}
+        {!day.data.orders.length && (
+          <p className="text-sm text-muted-foreground">Không có món nào đang chờ.</p>
+        )}
+      </Block>
+    </div>
+  );
+}

@@ -25,7 +25,7 @@ for f in "$here"/../.lovable/reviews/v1/[0-9]*.draft.sql; do
 done
 sql -f "$here/seed.sql" >/dev/null
 out="$dir/out"
-tests="${TESTS:-pay.test bonus.test access.test meals.test checklist.test checklist-cases.test checklist-out.test kpi.test prep.test}"
+tests="${TESTS:-pay.test bonus.test access.test meals.test checklist.test checklist-cases.test checklist-out.test kpi.test stock.test}"
 for t in $tests; do sql -f "$here/$t.sql"; done 2>&1 | tee "$out" | grep -E '^(ok|FAIL)|(^|: )ERROR:' || true
 ok="$(grep -c '^ok' "$out" || true)"
 bad="$(grep -cE '^FAIL|(^|: )ERROR:' "$out" || true)"
