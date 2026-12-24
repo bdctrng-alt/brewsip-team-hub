@@ -31,6 +31,7 @@ import {
   kindLabel as kindLabels,
   kindLabel,
   resultLabel,
+  weightLabel,
   sheetStatusLabel,
   type BonusPerson,
   type BonusSettings,
@@ -474,7 +475,7 @@ function PersonDetail({
             Điểm checklist ={" "}
             {p.checklist_score === null
               ? "chưa có việc được giao, chưa đủ dữ liệu (hệ số thưởng tạm tính như 100)"
-              : `${p.weight_done} / ${p.weight_assigned} điểm việc × 100 = ${pct(p.checklist_score)}`}
+              : `${pct(p.checklist_score)} (làm xong ${p.tasks_done}/${p.tasks_assigned} việc${p.checklist_score < 100 ? ", việc quan trọng tính nặng hơn" : ""})`}
           </li>
           <li>Tổng điểm vi phạm (đã duyệt) = {p.violation_points}</li>
           {!own && !!p.initiative_points && (
@@ -549,7 +550,9 @@ function PersonDetail({
           <ul className="max-h-60 overflow-y-auto text-sm">
             {p.tasks.map((t, i) => (
               <li key={i}>
-                {t.date} · {t.shift} · {t.label} · {t.weight} điểm · <b>{resultLabel[t.result]}</b>
+                {t.date} · {t.shift} · {t.label}
+                {t.weight === 2 ? "" : ` (${weightLabel[t.weight]?.toLowerCase()})`} ·{" "}
+                <b>{resultLabel[t.result]}</b>
                 {t.reason ? ` (${t.reason})` : ""}
                 {t.verified ? " · đã xác nhận" : ""}
               </li>

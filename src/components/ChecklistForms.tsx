@@ -272,9 +272,9 @@ export function TemplateForm({
               </div>
               <div className="flex flex-wrap gap-4 text-sm">
                 <label className="flex items-center gap-2">
-                  Độ quan trọng (điểm)
+                  Độ quan trọng
                   <select
-                    aria-label={`Trọng số KPI ${item.label}`}
+                    aria-label={`Độ quan trọng ${item.label}`}
                     className="h-8 rounded-md border bg-background px-2"
                     value={item.weight ?? 2}
                     onChange={(e) => update(item.id, { weight: Number(e.target.value) })}

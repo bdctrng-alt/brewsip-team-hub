@@ -196,7 +196,7 @@ export const settingsInput = z.object({
   attendance_zero_on_absence: z.boolean(),
 });
 export const weightLabel: Record<number, string> = {
-  1: "Đơn giản (1 điểm)",
-  2: "Thông thường (2 điểm)",
-  3: "Quan trọng (3 điểm)",
+  1: "Đơn giản",
+  2: "Thông thường",
+  3: "Quan trọng",
 };
