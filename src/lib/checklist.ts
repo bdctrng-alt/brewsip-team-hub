@@ -132,7 +132,6 @@ export type Task = {
   mine: boolean;
   moves: Move[];
   /** Backlog only: how busy the shift was, for the manager to weigh. */
-  shift_revenue?: number | null;
   shift_busy?: boolean;
   shift_note?: string | null;
 };
@@ -140,7 +139,6 @@ export type SlotInfo = {
   slot: Slot;
   start: string;
   end: string;
-  revenue: number | null;
   busy: boolean;
   scheduled: number;
   present: number;

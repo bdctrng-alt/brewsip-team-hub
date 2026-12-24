@@ -30,7 +30,6 @@ import {
   type Task,
 } from "@/lib/checklist";
 import { localDate } from "@/lib/performance";
-import { vnd } from "@/lib/revenue";
 import { addDays } from "@/lib/schedule";
 
 const SELECT = "h-11 w-full rounded-md border bg-background px-3";
@@ -308,14 +307,14 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
           <Moves moves={t.moves} />
         </details>
       )}
-      <p className="rounded-lg bg-muted/60 p-2 text-xs">
-        Tham khảo ca đó: doanh thu{" "}
-        {t.shift_revenue === null || t.shift_revenue === undefined
-          ? "chưa nhập"
-          : vnd(t.shift_revenue)}
-        {t.shift_busy ? " · có báo khách đông" : ""}
-        {t.shift_note ? ` · ghi chú: ${t.shift_note}` : ""}
-      </p>
+      {(t.shift_busy || t.shift_note) && (
+        <p className="rounded-lg bg-muted/60 p-2 text-xs">
+          Tham khảo ca đó:{" "}
+          {[t.shift_busy && "có báo khách đông", t.shift_note && `ghi chú: ${t.shift_note}`]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
     </article>
   );
 }

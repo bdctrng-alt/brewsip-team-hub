@@ -41,17 +41,6 @@ export function staffScores(stores: StoreBonus[]) {
   }
   return out;
 }
-/** "≥95 điểm: hệ số 1 · 90–94: 0,95 · … · dưới 60: 0" */
-export function bandsText(bands: { min: number; coef: number }[]) {
-  const b = [...bands].sort((x, y) => y.min - x.min);
-  const parts = b.map((x, i) =>
-    i === 0
-      ? `từ ${num(x.min)} điểm: hệ số ${num(x.coef)}`
-      : `${num(x.min)}–${num(b[i - 1]!.min - 1)}: ${num(x.coef)}`,
-  );
-  if (b.length) parts.push(`dưới ${num(b[b.length - 1]!.min)}: 0`);
-  return parts.join(" · ");
-}
 /** Green when the bonus coefficient is full, amber when reduced, red when it is 0. */
 export function scoreTone(k: Pick<MyKpi, "coef">) {
   return k.coef >= 1 ? "good" : k.coef > 0 ? "warn" : "bad";

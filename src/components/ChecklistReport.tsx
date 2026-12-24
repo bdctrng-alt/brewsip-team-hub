@@ -298,9 +298,7 @@ function CrewForm({
     mutationFn: () => save({ data: { store: x.store, date: x.date, slot: x.slot, staff: who } }),
     onSuccess: () =>
       Promise.all(
-        ["v1-checklist-report", "v1-run-kpi", "v1-bonus"].map((k) =>
-          client.invalidateQueries({ queryKey: [k] }),
-        ),
+        ["v1-checklist-report", "v1-bonus"].map((k) => client.invalidateQueries({ queryKey: [k] })),
       ),
   });
   const title = `${SLOTS[x.slot]} ${dm(x.date)}`;

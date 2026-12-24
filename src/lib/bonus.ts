@@ -35,6 +35,7 @@ export const DEFAULT_CONFIG: BonusConfig = {
   shift_target: 4_000_000,
   shift_target_evening: 2_000_000,
   coef_bands: [
+    { min: 105, coef: 1.1 },
     { min: 95, coef: 1 },
     { min: 90, coef: 0.95 },
     { min: 80, coef: 0.85 },
@@ -67,16 +68,16 @@ export function checklistScore(tasks: ChecklistTask[]) {
   return { assigned, done, score: Math.round((done * 10000) / assigned) / 100 };
 }
 
-/** Điểm KPI = MAX(0, điểm checklist − điểm vi phạm). */
-export const kpiScore = (checklist: number, violationPoints: number) =>
-  Math.max(0, Math.round((checklist - violationPoints) * 100) / 100);
+/** Điểm KPI = MAX(0, điểm checklist − điểm vi phạm + điểm chủ động); may go over 100 (Owner 2026-12-24). */
+export const kpiScore = (checklist: number, violationPoints: number, initiativePoints = 0) =>
+  Math.max(0, Math.round((checklist - violationPoints + initiativePoints) * 100) / 100);
 
-/** Coefficient for a KPI score; never above 1 so the funds can't be overspent. */
+/** Coefficient for a KPI score. It may be above 1; splitFund keeps the total inside the fund. */
 export function kpiCoef(score: number, bands: CoefBand[] = DEFAULT_CONFIG.coef_bands) {
   // Bands are whole numbers (95–100, 90–94…): 94.6 is still in the 90–94 band.
   const s = Math.floor(score);
   const band = [...bands].sort((a, b) => b.min - a.min).find((b) => s >= b.min);
-  return band ? Math.min(1, Math.max(0, band.coef)) : 0;
+  return band ? Math.min(2, Math.max(0, band.coef)) : 0;
 }
 
 export type ShareInput = {
@@ -91,15 +92,17 @@ export type ShareInput = {
  * Personal share = fund × (personal hours / hours of EVERYONE with valid hours) × coefficient.
  * Each share is rounded to the nearest đồng; if that would pay out more than the fund the
  * excess đồng are taken back from the shares whose rounding went up the most, so the total
- * never exceeds the budget. Unpaid money is kept,
- * never shared out again.
+ * never exceeds the budget. Unpaid money is kept, never shared out again.
+ * Coefficients above 1 are paid from money left over; when that is not enough, every share gets
+ * smaller in the same proportion.
  */
 export function splitFund(fund: number, rows: ShareInput[]) {
   const totalHours = rows.reduce((s, r) => s + Math.max(0, r.hours), 0);
+  const coef = (r: ShareInput) => Math.min(2, Math.max(0, r.coef));
+  const wanted = rows.reduce((s, r) => s + (r.eligible ? Math.max(0, r.hours) * coef(r) : 0), 0);
+  const base = Math.max(totalHours, wanted);
   const exact = rows.map((r) =>
-    totalHours > 0 && r.eligible && r.hours > 0 && fund > 0
-      ? (fund * r.hours * Math.min(1, Math.max(0, r.coef))) / totalHours
-      : 0,
+    totalHours > 0 && r.eligible && r.hours > 0 && fund > 0 ? (fund * r.hours * coef(r)) / base : 0,
   );
   const amounts = exact.map((x) => Math.round(x));
   // Plain rounding per person (what an Excel check gives). Adjust only when the rounded total

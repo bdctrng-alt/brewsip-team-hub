@@ -55,6 +55,8 @@ export type BonusPerson = {
   checklist_score: number | null;
   violation_count: number;
   violation_points: number;
+  /** Điểm chủ động; not in sheets saved before SQL 64 and never sent to the person themselves. */
+  initiative_points?: number;
   kpi_score: number;
   coef: number;
   eligible: boolean;
@@ -184,7 +186,7 @@ export const settingsInput = z.object({
   shift_target: num(100_000_000_000),
   shift_target_evening: num(100_000_000_000),
   coef_bands: z
-    .array(z.object({ min: z.number().min(0).max(100), coef: z.number().min(0).max(1) }))
+    .array(z.object({ min: z.number().min(0).max(200), coef: z.number().min(0).max(1.5) }))
     .min(1)
     .max(10),
   full_time_hours: num(744),
@@ -193,38 +195,8 @@ export const settingsInput = z.object({
   attendance_late_step: z.number().min(0).max(1),
   attendance_zero_on_absence: z.boolean(),
 });
-export const shiftDetailInput = z.object({
-  run: z.uuid(),
-  staff: z.array(z.uuid()).max(50),
-  revenue: z.number().int().min(0).max(100_000_000_000).nullable(),
-});
-export const taskResultInput = z.object({
-  run: z.uuid(),
-  item: z.uuid(),
-  assigned: z.uuid().nullable(),
-  result: z.enum(["done", "failed", "missed", "exempt"]).nullable(),
-  reason: z.string().trim().max(1000),
-});
-export type RunKpi = {
-  run_id: string;
-  shift: string;
-  run_date: string;
-  can_edit: boolean;
-  staff_ids: string[];
-  shift_revenue: number | null;
-  target: number;
-  staff: { employee_id: string; full_name: string }[];
-  results: {
-    item_id: string;
-    assigned_to: string | null;
-    result: "done" | "failed" | "missed" | "exempt" | null;
-    reason: string | null;
-    verified_by_name: string | null;
-    verified_at: string | null;
-  }[];
-};
 export const weightLabel: Record<number, string> = {
-  1: "Đơn giản (1 điểm)",
-  2: "Thông thường (2 điểm)",
-  3: "Quan trọng (3 điểm)",
+  1: "Đơn giản",
+  2: "Thông thường",
+  3: "Quan trọng",
 };

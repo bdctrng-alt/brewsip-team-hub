@@ -150,32 +150,6 @@ export type Template = TemplateInput & {
   created_by: string;
   updated_at: string;
 };
-export type Run = {
-  id: string;
-  store_id: string;
-  template_id: string;
-  run_date: string;
-  shift: string;
-  kind: keyof typeof kinds;
-  status: "open" | "completed";
-  created_by: string;
-  completed_at: string | null;
-  template_snapshot: Template;
-  /** "Khách đông" and "Ghi chú" for the whole shift. */
-  busy?: boolean;
-  note?: string | null;
-};
-export type ItemResponse = {
-  id: string;
-  run_id: string;
-  item_id: string;
-  completed: boolean;
-  performed_by: string;
-  performed_at: string;
-  updated_at?: string;
-  note: string;
-  evidence_paths: string[];
-};
 export type Completion = {
   id: string;
   material_id: string;
@@ -191,21 +165,6 @@ export function currentCompletion(
 ) {
   return completions.some(
     (c) => c.material_id === material.id && c.material_revision === material.revision,
-  );
-}
-export function completionReady(
-  items: ChecklistItem[],
-  responses: Pick<ItemResponse, "item_id" | "completed" | "evidence_paths">[],
-) {
-  return items.every(
-    (i) =>
-      !i.required ||
-      responses.some(
-        (r) =>
-          r.item_id === i.id &&
-          r.completed &&
-          (!i.evidence_required || r.evidence_paths.length > 0),
-      ),
   );
 }
 export function fileExtension(type: string) {

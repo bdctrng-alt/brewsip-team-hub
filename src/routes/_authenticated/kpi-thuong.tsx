@@ -117,7 +117,7 @@ function Performance() {
           <RevenueBonus month={month} store={store} />
           <h2 className="mb-1 text-lg font-semibold">Việc đã làm của từng người</h2>
           <p className="mb-3 text-sm text-muted-foreground">
-            Chỉ để tham khảo. Điểm KPI và tiền thưởng chính thức xem ở tab “Bảng thưởng tháng”.
+            Chỉ để tham khảo. Tiền thưởng chính thức xem ở tab “Bảng thưởng tháng”.
           </p>
           <div className="mb-5 grid gap-3 sm:grid-cols-3">
             <Input

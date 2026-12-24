@@ -5,14 +5,11 @@ import { staffScores } from "./mykpi";
 import type {
   BonusSettings,
   probationInput,
-  RunKpi,
   settingsInput,
   sheetDecideInput,
   sheetReopenInput,
   sheetSaveInput,
-  shiftDetailInput,
   StoreBonus,
-  taskResultInput,
   timesheetInput,
 } from "./bonus-sheet";
 import { fail } from "./db-error";
@@ -91,34 +88,6 @@ export async function saveSettings(input: z.infer<typeof settingsInput>) {
   const { supabase } = await caller();
   const r = await supabase.rpc("brewsip_bonus_settings_save", { _s: input });
   fail(r.error, "Không lưu được cài đặt thưởng.");
-  return { ok: true };
-}
-export async function readRunKpi(run: string) {
-  const { supabase } = await caller();
-  const r = await supabase.rpc("brewsip_run_kpi", { _run: run });
-  fail(r.error, "Không tải được thông tin ca.");
-  return (r.data ?? null) as RunKpi | null;
-}
-export async function saveShiftDetail(input: z.infer<typeof shiftDetailInput>) {
-  const { supabase } = await caller();
-  const r = await supabase.rpc("brewsip_shift_detail_save", {
-    _run: input.run,
-    _staff: input.staff,
-    _revenue: input.revenue,
-  });
-  fail(r.error, "Không lưu được người làm ca / doanh thu ca.");
-  return { ok: true };
-}
-export async function saveTaskResult(input: z.infer<typeof taskResultInput>) {
-  const { supabase } = await caller();
-  const r = await supabase.rpc("brewsip_task_result_save", {
-    _run: input.run,
-    _item: input.item,
-    _assigned: input.assigned,
-    _result: input.result,
-    _reason: input.reason,
-  });
-  fail(r.error, "Không lưu được kết quả công việc.");
   return { ok: true };
 }
 export async function readSettings() {

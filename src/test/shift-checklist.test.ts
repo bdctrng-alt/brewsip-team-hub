@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const caller = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/v1.server", () => ({ v1Caller: caller }));
-import { startDayRuns, writeRunInfo } from "@/lib/operations.server";
+import { startDayRuns } from "@/lib/operations.server";
 import { isoWeekday, itemsForDate, templateInput, weekdayText } from "@/lib/operations";
 const store = "67b75b42-99e8-40f2-91f2-22dca56a7e19",
   id = "7eb9b03f-9faa-44b3-ad41-de6d5eb3d640";
@@ -86,15 +86,5 @@ describe("Shift checklists (SQL 13)", () => {
     await expect(startDayRuns({ store_id: store, run_date: "2026-12-14" })).rejects.toThrow(
       "Ca làm việc",
     );
-  });
-  it("busy/note only on an open run", async () => {
-    responses.push({ data: { store_id: store, status: "completed" }, error: null });
-    await expect(writeRunInfo({ id, busy: true, note: "x" })).rejects.toThrow("đã hoàn thành");
-    responses.push(
-      { data: { store_id: store, status: "open" }, error: null },
-      { data: { id }, error: null },
-    );
-    expect(await writeRunInfo({ id, busy: true, note: "" })).toEqual({ saved: true });
-    expect(chain["update"]).toHaveBeenCalledWith({ busy: true, note: null });
   });
 });

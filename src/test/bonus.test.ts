@@ -148,6 +148,24 @@ describe("shift revenue bonus", () => {
   });
 });
 
+describe("coefficient 1,1", () => {
+  const p = (employee_id: string, coef: number) => ({
+    employee_id,
+    hours: 100,
+    coef,
+    eligible: true,
+  });
+  it("is paid from money left over: nobody else gets less", () => {
+    const r = splitFund(1_000_000, [p("a", 1.1), p("b", 0.5)]);
+    expect(r.shares.map((s) => s.amount)).toEqual([550_000, 250_000]);
+  });
+  it("shares the whole fund in proportion when nothing is left over", () => {
+    const r = splitFund(1_000_000, [p("a", 1.1), p("b", 1)]);
+    expect(r.shares.map((s) => s.amount)).toEqual([523_810, 476_190]);
+    expect(r.paid).toBe(1_000_000);
+  });
+});
+
 describe("rounding and budget", () => {
   it("never pays more than the fund, whatever the hours", () => {
     let seed = 7;
@@ -156,7 +174,7 @@ describe("rounding and budget", () => {
       const rows = Array.from({ length: 1 + Math.floor(rnd() * 20) }, (_, i) => ({
         employee_id: String(i),
         hours: Math.round(rnd() * 25000) / 100,
-        coef: rnd() < 0.3 ? 1 : ([0, 0.5, 0.7, 0.85, 0.95][Math.floor(rnd() * 5)] ?? 0),
+        coef: rnd() < 0.3 ? 1 : ([0, 0.5, 0.7, 0.85, 0.95, 1.1][Math.floor(rnd() * 6)] ?? 0),
         eligible: rnd() > 0.1,
       }));
       const fund = Math.floor(rnd() * 3_000_000);
@@ -187,6 +205,9 @@ describe("checklist and KPI score", () => {
   it("KPI = max(0, checklist − violation points) and the scale bands", () => {
     expect(kpiScore(92, 5)).toBe(87);
     expect(kpiScore(40, 50)).toBe(0);
+    expect(kpiScore(100, 0, 8)).toBe(108);
+    expect(kpiScore(40, 50, 5)).toBe(0);
+    expect([110, 105, 104.9].map((s) => kpiCoef(s))).toEqual([1.1, 1.1, 1]);
     expect([100, 95, 94.6, 90, 89, 80, 79, 70, 69, 60, 59.9, 0].map((s) => kpiCoef(s))).toEqual([
       1, 1, 0.95, 0.95, 0.85, 0.85, 0.7, 0.7, 0.5, 0.5, 0, 0,
     ]);
