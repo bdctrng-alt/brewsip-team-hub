@@ -45,6 +45,7 @@ export function BillPhoto({ store, onDone }: { store: string; onDone: () => void
     },
     [STOCK],
     onDone,
+    { doing: "Đang gửi ảnh bill…", done: () => "Đã gửi bill cho quản lý" },
   );
   return (
     <div className="space-y-2">
@@ -78,7 +79,10 @@ export function BillPhoto({ store, onDone }: { store: string; onDone: () => void
 
 function useVoid() {
   const fn = useServerFn(voidBill);
-  return useSave((id: string) => fn({ data: { id } }), [STOCK]);
+  return useSave((id: string) => fn({ data: { id } }), [STOCK], undefined, {
+    doing: "Đang bỏ…",
+    done: () => "Đã bỏ bill",
+  });
 }
 /** Staff: the bills sent today. */
 export function BillsSent({ bills }: { bills: Bill[] }) {

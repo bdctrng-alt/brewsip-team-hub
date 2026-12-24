@@ -9,7 +9,9 @@ import { Input } from "./ui/input";
 import {
   byArea,
   num,
+  parsePicks,
   parseQty,
+  PICKS,
   TAPS,
   type Item,
   type ItemInput,
@@ -110,6 +112,7 @@ function ItemForm({
     min: show(old?.order_min),
     supplier: old?.supplier ?? "",
     batch: old?.batch_unit ?? (made ? "mẻ" : ""),
+    picks: (old?.picks ?? PICKS).join(", "),
     days: old?.shelf_hours ? show(Math.round((old.shelf_hours / 24) * 100) / 100) : "",
   });
   const [tap, setTap] = useState<Tap>(old?.tap ?? "one");
@@ -143,6 +146,9 @@ function ItemForm({
       return setWrong("Ô số chỉ gõ số, ví dụ 180 hoặc 2,5");
     if (!f.name.trim() || !f.unit.trim() || (made && !f.batch.trim()))
       return setWrong("Nhập tên món và đơn vị");
+    const picks = made && tap === "pick" ? parsePicks(f.picks) : null;
+    if (picks === undefined)
+      return setWrong("Các số trên nút: gõ từ 1 đến 12 số, ví dụ 2, 4, 6, 8");
     setWrong("");
     const sub = f.sub_unit.trim() || null;
     save.run({
@@ -161,6 +167,7 @@ function ItemForm({
       order_min: made ? null : min || null,
       batch_unit: made ? f.batch : null,
       tap: made ? tap : null,
+      picks,
       shelf_hours: made && days ? Math.max(0.5, Math.round(days * 240) / 10) : null,
       is_active: active,
     });
@@ -203,6 +210,14 @@ function ItemForm({
                   ))}
                 </select>
               </label>
+              {tap === "pick" && (
+                <>
+                  {text("picks", "Các số hiện trên nút", "ví dụ 2, 4, 6, 8")}
+                  <p className="text-xs text-muted-foreground">
+                    Nhân viên luôn có thêm nút Số khác để gõ số không có sẵn.
+                  </p>
+                </>
+              )}
               {text("days", "Dùng được mấy ngày", "để trống nếu không cần nhắc")}
             </>
           )}
@@ -226,7 +241,12 @@ function ItemForm({
                 <option value="week">Mỗi tuần một lần</option>
               </select>
             </label>
-            {text("area", "Chỗ để", "Tủ mát, Quầy pha…", "stock-area")}
+            {text(
+              "area",
+              "Chỗ để (gom món khi đi kiểm, trống cũng được)",
+              "Tủ mát, Quầy pha…",
+              "stock-area",
+            )}
             <datalist id="stock-area">
               {[...new Set(items.map((i) => i.area).filter(Boolean))].map((x) => (
                 <option key={x} value={x} />

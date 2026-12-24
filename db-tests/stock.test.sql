@@ -142,6 +142,15 @@ delete from stock_count_lines where item_id in(n(61),n(62),n(63)); delete from s
 set role authenticated;
 select t('saved with the item',p(4,$$select brewsip_stock_item_save(n(64),u(901),'{"name":"T moi","kind":"bought","unit":"goi","supplier":" Uy Vu ","order_min":6}')$$)='OK'
  and exists(select 1 from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') x where x->>'supplier'='Uy Vu' and (x->>'order_min')::numeric=6));
+-- 69: the numbers on the buttons.
+reset role;
+create function pk() returns text language sql as $$ select x->>'picks' from jsonb_array_elements(v(6,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(65)::text $$;
+grant execute on function pk() to authenticated;
+set role authenticated;
+select t('own numbers', stk(65,'{"name":"T phin","kind":"made","unit":"g","batch_unit":"phin","tap":"pick","picks":[2,4,7.5]}')='OK' and replace(pk(),'.0','')='[2, 4, 7.5]');
+select t('kept by an app that does not send them', stk(65,'{"name":"T phin","kind":"made","unit":"g","batch_unit":"phin","tap":"pick"}')='OK' and replace(pk(),'.0','')='[2, 4, 7.5]');
+select t('back to 1 to 6', stk(65,'{"name":"T phin","kind":"made","unit":"g","batch_unit":"phin","tap":"pick","picks":null}')='OK' and pk() is null);
+select t('bad numbers refused '||x, stk(65,('{"name":"T phin","kind":"made","unit":"g","batch_unit":"phin","tap":"pick","picks":'||x||'}')::jsonb)<>'OK') from unnest(array['[]','[0]','[-1,2]','[2000]','[null]','["a"]']) x;
 reset role;
 insert into kiosk_devices(store_id,name,token_hash,code_key,created_by) select u(901),'Q','stock','stock',u(1);
 set role authenticated;
