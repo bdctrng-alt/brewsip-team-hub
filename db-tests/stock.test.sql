@@ -89,6 +89,53 @@ insert into stock_moves(id,store_id,item_id,action,work_date,actor_id,qty,unit,e
 set role authenticated;
 select t('warning, then used up', jsonb_array_length(v(7,'brewsip_stock_day(u(901))')->'expiring')=1 and p(7,'select brewsip_stock_batch_done(n(310))')='OK' and jsonb_array_length(v(7,'brewsip_stock_day(u(901))')->'expiring')=0);
 select t('staff only see today', v(6,$$brewsip_stock_day(u(901),'2026-12-19')$$)->>'date'='2026-12-23' and v(4,$$brewsip_stock_day(u(901),'2026-12-19')$$)->>'date'='2026-12-19');
+-- Bills (66).
+reset role;
+create function pic(i int,s int default 901) returns text language sql as $$ select u(s)||'/bills/'||n(i)||'/'||n(i)||'.jpg' $$;
+create function bill(who int,i int,s int default 901) returns text language sql as $$ select p(who,format('select brewsip_stock_bill_add(n(%s),u(%s),array[pic(%s,%s)])',i,s,i,s)) $$;
+create function bl(who int) returns jsonb language sql as $$ select v(who,'brewsip_stock_day(u(901))')->'bills' $$;
+grant execute on function pic(int,int),bill(int,int,int),bl(int) to authenticated;
+
+insert into storage.objects(bucket_id,name) select 'brewsip-checklists',pic(g) from unnest(array[401,402,403]) g;
+create function rd(who int,path text,w boolean) returns boolean language plpgsql security definer as $$ begin perform public.act(who); return private.v1_asset_access('brewsip-checklists',path,w); end $$;
+grant execute on function rd(int,text,boolean) to authenticated;
+set role authenticated;
+select t('photo of a bill: own store only', rd(6,pic(401),true) and not rd(6,pic(401,902),true) and not rd(6,replace(pic(401),'.jpg','.pdf'),true));
+select t('no photo, no bill '||e, e like '%chưa tải lên%') from bill(6,499) e;
+select t('photo of another bill refused '||e, e like '%chưa tải lên%') from p(6,'select brewsip_stock_bill_add(n(402),u(901),array[pic(401)])') e;
+select t('bill of another store refused '||e, e like '%không có quyền%') from bill(6,401,902) e;
+select t('staff send a bill, twice counts once', bill(6,401)='OK' and bill(6,401)='OK' and jsonb_array_length(bl(6))=1 and not (bl(6)->0->>'done')::boolean);
+select t('who may look: Quản lý and the one who took it', rd(6,pic(401),false) and rd(4,pic(401),false) and rd(2,pic(401),false) and not rd(7,pic(401),false) and not rd(6,pic(401),true));
+select t('own bill can be dropped, a colleague''s not', p(7,'select brewsip_stock_bill_void(n(401))') like '%Nhờ quản lý%' and bill(6,402)='OK' and p(6,'select brewsip_stock_bill_void(n(402))')='OK' and jsonb_array_length(bl(4))=1);
+select t('staff do not take a bill in '||e, e like '%Chỉ Quản lý%') from p(6,$$select brewsip_stock_bill_done(n(401),'[]')$$) e;
+select t('order two', p(4,$$select brewsip_stock_order(u(901),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2),jsonb_build_object('item',n(1),'qty',3)))$$)='OK');
+select t('a wrong line saves nothing '||e, e like '%Nhập số lượng%' and ord(4) is not null and not (bl(4)->0->>'done')::boolean) from p(4,format($$select brewsip_stock_bill_done(n(401),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2,'order',%L),jsonb_build_object('item',n(5),'qty',0)))$$,ord(4))) e;
+select t('taken in: one ordered, one missing, one not ordered', p(4,format($$select brewsip_stock_bill_done(n(401),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2,'order',%L),jsonb_build_object('item',n(1),'qty',0,'order',%L),jsonb_build_object('item',n(5),'qty',1)))$$,ord(4),ord(1)))='OK');
+select t('orders closed, bill done', ord(4) is null and ord(1) is null and (bl(4)->0->>'done')::boolean);
+select t('three lines by bill', (select count(*) from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'moves') x where (x->>'by_bill')::boolean)=3);
+select t('not twice, not dropped', p(4,$$select brewsip_stock_bill_done(n(401),'[]')$$) like '%đã có người nhập%' and p(4,'select brewsip_stock_bill_void(n(401))') like '%đã nhập rồi%');
+select t('bill from last night', bill(6,403)='OK');
+reset role; update stock_bills set at='2026-12-22 15:00+07',work_date='2026-12-22' where id=n(403); set role authenticated;
+select t('still waiting today, for managers', bl(4)->1->>'date'='2026-12-22' and jsonb_array_length(bl(6))=1);
+select t('taken in later, counts from the photo', p(4,$$select brewsip_stock_bill_done(n(403),jsonb_build_array(jsonb_build_object('item',n(1),'qty',2)))$$)='OK');
+select t('before last night''s count', exists(select 1 from jsonb_array_elements(v(4,$q$brewsip_stock_day(u(901),'2026-12-22')$q$)->'moves') x where (x->>'by_bill')::boolean and (x->>'at')::timestamptz='2026-12-22 15:00+07'));
+-- Suppliers and order sizes (67). Own items, so the counts above stay as they are.
+reset role;
+insert into stock_items(id,store_id,name,kind,unit,level_qty,supplier,order_min,created_by) values
+ (n(61),u(901),'T sua','bought','hop',15,'Uy Vu',10,u(1)),(n(62),u(901),'T siro','bought','chai',4,'uy vu',6,u(1)),(n(63),u(901),'T tui','bought','goi',5,'',10,u(1));
+create function lf(i int,q numeric) returns jsonb language plpgsql as $$ begin
+  delete from stock_count_lines where item_id=n(i);
+  insert into stock_count_lines(count_id,item_id,qty,sub,total,unit) select c.id,n(i),q,0,q,'x' from stock_counts c where c.store_id=u(901) and c.voided_at is null order by c.at desc limit 1;
+  return nd(i); end $$;
+select t('milk: level 15, 7 or 6 left, order 10',(lf(61,7)->>'suggest')::numeric=10 and (lf(61,6)->>'suggest')::numeric=10);
+select t('2 left, order 13',(lf(61,2)->>'suggest')::numeric=13 and nd(61)->>'supplier'='Uy Vu');
+select t('same supplier shown too, without a number',lf(62,9)->>'why' is null and nd(62)->>'left' is not null and nd(62)->>'suggest' is null);
+select t('nothing needed there: not shown',lf(61,20) is null and nd(62) is null);
+select t('no supplier: not pulled in',lf(63,9) is null);
+delete from stock_count_lines where item_id in(n(61),n(62),n(63)); delete from stock_items where id in(n(61),n(62),n(63));
+set role authenticated;
+select t('saved with the item',p(4,$$select brewsip_stock_item_save(n(64),u(901),'{"name":"T moi","kind":"bought","unit":"goi","supplier":" Uy Vu ","order_min":6}')$$)='OK'
+ and exists(select 1 from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') x where x->>'supplier'='Uy Vu' and (x->>'order_min')::numeric=6));
 reset role;
 insert into kiosk_devices(store_id,name,token_hash,code_key,created_by) select u(901),'Q','stock','stock',u(1);
 set role authenticated;

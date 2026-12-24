@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
 import { LoadError } from "./LoadError";
+import { BillList } from "./StockBills";
 import { OperationError } from "./OperationalUI";
 import { AmountFields, CARD, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
 import { useSave } from "./useSave";
@@ -13,9 +14,11 @@ import { dm, dmhm, hm } from "@/lib/checklist";
 import {
   ACTIONS,
   amount,
+  bySupplier,
   countCsv,
   netAmount,
   num,
+  orderText,
   parseQty,
   type Action,
   type Change,
@@ -86,6 +89,7 @@ export function StockToday({
         max={d.today}
         onChange={(e) => e.target.value && onDate(e.target.value)}
       />
+      <BillList d={d} />
       {(["in", "make", "waste", "out", "last"] as Action[]).map((a) => {
         const list = d.moves.filter((m) => m.action === a);
         return (
@@ -339,20 +343,21 @@ const why = (n: Need) =>
     ? "Đã hết"
     : n.why === "last"
       ? `${n.last_by} mở chai cuối, gói cuối ${dmhm(n.last_at!)}`
-      : `Còn ${num(n.left ?? 0)} ${n.unit}, mức cần có ${num(n.level ?? 0)}`;
+      : [
+          n.left === null ? "Chưa kiểm" : `Còn ${num(n.left)} ${n.unit}`,
+          n.level && `tối thiểu ${num(n.level)}`,
+        ]
+          .filter(Boolean)
+          .join(", ");
 
-/** The morning list: what is out, below its level or on its last bottle, from the latest count. */
+type Sent = { text: string; copied: boolean };
+/** What is out, below its level or on its last bottle, one block per supplier so that one delivery carries everything. */
 export function StockOrder({ store }: { store: string }) {
+  const { access } = useAuth();
   const day = useStockDay(store);
   const report = useStockReport(store);
-  const [qty, setQty] = useState<Record<string, string>>({});
-  const orderFn = useServerFn(orderStock);
+  const [sent, setSent] = useState<Sent | null>(null);
   const cancelFn = useServerFn(cancelOrder);
-  const save = useSave(
-    (lines: { item: string; qty: number }[]) => orderFn({ data: { store, lines } }),
-    [STOCK],
-    () => setQty({}),
-  );
   const cancel = useSave((id: string) => cancelFn({ data: { id } }), [STOCK]);
   const error = day.error ?? report.error;
   if (error)
@@ -367,9 +372,24 @@ export function StockOrder({ store }: { store: string }) {
     );
   if (!day.data || !report.data) return <p role="status">Đang tải…</p>;
   const r = report.data;
-  const typed = (n: Need) => qty[n.item_id] ?? (n.suggest ? num2(n.suggest) : "");
-  const chosen = r.need.filter((n) => typed(n).trim() && parseQty(typed(n)) !== 0);
-  const bad = chosen.some((n) => parseQty(typed(n)) === undefined);
+  const items = day.data.items;
+  const name = access?.stores.find((s) => s.id === store)?.store_name ?? "";
+  const waiting = bySupplier(
+    day.data.orders.map((o) => ({
+      ...o,
+      supplier: items.find((i) => i.id === o.item_id)?.supplier ?? "",
+    })),
+  );
+  const copy = async (text: string) => {
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      // The browser refused: the text is shown to copy by hand.
+    }
+    setSent({ text, copied });
+  };
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
@@ -377,84 +397,146 @@ export function StockOrder({ store }: { store: string }) {
           ? `Theo lần kiểm ${dm(r.last_count.date)}, ${r.last_count.by} gửi lúc ${hm(r.last_count.at)}.`
           : "Chưa có lần kiểm hàng nào."}
       </p>
-      <Block title={`Cần đặt (${r.need.length})`}>
-        {r.need.map((n) => (
-          <label
-            key={n.item_id}
-            className="flex items-center justify-between gap-3 border-t py-2 first-of-type:border-0"
-          >
-            <span>
-              {n.item}
-              <span
-                className={`block text-sm ${n.why === "out" ? "font-medium text-red-700" : "text-muted-foreground"}`}
-              >
-                {why(n)}
-              </span>
-            </span>
-            <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
-              <Input
-                inputMode="decimal"
-                aria-label={`Đặt ${n.item}, ${n.unit}`}
-                className="h-11 w-20 text-center text-lg text-foreground"
-                value={typed(n)}
-                onChange={(e) => setQty((q) => ({ ...q, [n.item_id]: e.target.value }))}
-              />
-              <span className="w-9">{n.unit}</span>
-            </span>
-          </label>
-        ))}
-        {!r.need.length && (
+      {sent && (
+        <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 p-4">
+          <p className="font-medium">
+            {sent.copied ? "Đã chép đơn. Mở Zalo và dán gửi." : "Chép tay đoạn này gửi Zalo:"}
+          </p>
+          <pre className="mt-2 whitespace-pre-wrap font-sans text-sm">{sent.text}</pre>
+        </div>
+      )}
+      {!r.need.length && (
+        <Block title="Cần đặt">
           <p className="text-sm text-muted-foreground">Không có món nào cần đặt.</p>
-        )}
-        {r.need.length > 0 && (
-          <>
-            <p className="my-2 text-xs text-muted-foreground">
-              Sửa số nếu cần, để trống món không đặt. Bạn vẫn gọi nhà cung cấp như mọi khi, nút dưới
-              để nhân viên biết hàng gì sắp về.
-            </p>
-            <OperationError error={save.error} />
-            <Button
-              className="min-h-12 w-full"
-              disabled={save.pending || bad || !chosen.length}
-              onClick={() =>
-                save.run(chosen.map((n) => ({ item: n.item_id, qty: parseQty(typed(n))! })))
-              }
+        </Block>
+      )}
+      {bySupplier(r.need).map((g) => (
+        <SupplierOrder
+          key={g.supplier.toLowerCase()}
+          store={store}
+          name={name}
+          supplier={g.supplier}
+          rows={g.rows}
+          copy={copy}
+        />
+      ))}
+      {waiting.length > 0 && (
+        <h2 className="pt-2 font-semibold">Đã đặt, chờ hàng về ({day.data.orders.length})</h2>
+      )}
+      <OperationError error={cancel.error} />
+      {waiting.map((g) => (
+        <Block key={g.supplier.toLowerCase()} title={g.supplier || "Chưa ghi mua ở đâu"}>
+          {g.rows.map((o) => (
+            <div
+              key={o.id}
+              className="flex items-center justify-between gap-3 border-t py-2 text-sm first-of-type:border-0"
             >
-              Đã đặt {chosen.length} món
-            </Button>
-          </>
-        )}
-      </Block>
-      <Block title={`Đang chờ hàng về (${day.data.orders.length})`}>
-        <OperationError error={cancel.error} />
-        {day.data.orders.map((o) => (
-          <div
-            key={o.id}
-            className="flex items-center justify-between gap-3 border-t py-2 text-sm first-of-type:border-0"
+              <span>
+                <span className="text-base">
+                  {o.item}: {num(o.qty)} {o.unit}
+                </span>
+                <span className="block text-muted-foreground">
+                  {o.by} đặt {dmhm(o.at)}
+                </span>
+              </span>
+              <Button
+                variant="outline"
+                className="min-h-11"
+                aria-label={`Bỏ đặt ${o.item}`}
+                disabled={cancel.pending}
+                onClick={() => cancel.run(o.id)}
+              >
+                Bỏ đặt
+              </Button>
+            </div>
+          ))}
+          <Button
+            variant="outline"
+            className="mt-2 min-h-11 w-full"
+            onClick={() => void copy(orderText(name, g.rows))}
           >
-            <span>
-              <span className="text-base">
-                {o.item}: {num(o.qty)} {o.unit}
-              </span>
-              <span className="block text-muted-foreground">
-                {o.by} đặt {dmhm(o.at)}
-              </span>
-            </span>
-            <Button
-              variant="outline"
-              className="min-h-11"
-              aria-label={`Bỏ đặt ${o.item}`}
-              disabled={cancel.pending}
-              onClick={() => cancel.run(o.id)}
-            >
-              Bỏ đặt
-            </Button>
-          </div>
-        ))}
-        {!day.data.orders.length && (
-          <p className="text-sm text-muted-foreground">Không có món nào đang chờ.</p>
-        )}
-      </Block>
+            Chép lại đơn
+          </Button>
+        </Block>
+      ))}
     </div>
+  );
+}
+
+function SupplierOrder({
+  store,
+  name,
+  supplier,
+  rows,
+  copy,
+}: {
+  store: string;
+  name: string;
+  supplier: string;
+  rows: Need[];
+  copy: (text: string) => Promise<void>;
+}) {
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const orderFn = useServerFn(orderStock);
+  const save = useSave(
+    (lines: { item: string; qty: number }[]) => orderFn({ data: { store, lines } }),
+    [STOCK],
+    () => setQty({}),
+  );
+  const typed = (n: Need) => qty[n.item_id] ?? (n.suggest ? num2(n.suggest) : "");
+  const chosen = rows.filter((n) => typed(n).trim() && parseQty(typed(n)) !== 0);
+  const bad = chosen.some((n) => parseQty(typed(n)) === undefined);
+  const need = rows.filter((n) => n.why);
+  const more = rows.filter((n) => !n.why);
+  const row = (n: Need) => (
+    <label
+      key={n.item_id}
+      className="flex items-center justify-between gap-3 border-t py-2 first-of-type:border-0"
+    >
+      <span>
+        {n.item}
+        <span
+          className={`block text-sm ${n.why === "out" ? "font-medium text-red-700" : "text-muted-foreground"}`}
+        >
+          {why(n)}
+        </span>
+      </span>
+      <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
+        <Input
+          inputMode="decimal"
+          aria-label={`Đặt ${n.item}, ${n.unit}`}
+          className="h-11 w-20 text-center text-lg text-foreground"
+          value={typed(n)}
+          onChange={(e) => setQty((q) => ({ ...q, [n.item_id]: e.target.value }))}
+        />
+        <span className="w-9">{n.unit}</span>
+      </span>
+    </label>
+  );
+  return (
+    <Block title={`${supplier || "Chưa ghi mua ở đâu"} (cần đặt ${need.length})`}>
+      {need.map(row)}
+      {more.length > 0 && (
+        <details className="mt-1 border-t pt-1">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm text-primary">
+            + Gom thêm món khác của {supplier} ({more.length})
+          </summary>
+          {more.map(row)}
+        </details>
+      )}
+      <OperationError error={save.error} />
+      <Button
+        className="mt-2 min-h-12 w-full"
+        disabled={save.pending || bad || !chosen.length}
+        onClick={() => {
+          const lines = chosen.map((n) => ({ ...n, qty: parseQty(typed(n))! }));
+          // Copied inside the tap itself: Safari refuses the clipboard after waiting for the server.
+          void copy(orderText(name, lines));
+          save.run(lines.map((l) => ({ item: l.item_id, qty: l.qty })));
+        }}
+      >
+        Chép đơn {chosen.length} món
+      </Button>
+    </Block>
   );
 }

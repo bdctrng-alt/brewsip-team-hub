@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pathSchema } from "./operations";
 
 export const ACTIONS = {
   make: "Mẻ đã làm",
@@ -34,6 +35,8 @@ export type Item = {
   tare: number | null;
   count_every: "day" | "week";
   level_qty: number | null;
+  supplier: string;
+  order_min: number | null;
   batch_unit: string | null;
   tap: Tap | null;
   shelf_hours: number | null;
@@ -67,6 +70,17 @@ export type Move = {
   ordered: number | null;
   expires_at: string | null;
   finished: boolean;
+  by_bill: boolean;
+  can_undo: boolean;
+};
+export type Bill = {
+  id: string;
+  date: string;
+  at: string;
+  by: string;
+  paths: string[];
+  done: boolean;
+  done_by: string | null;
   can_undo: boolean;
 };
 export type StockDay = {
@@ -78,6 +92,7 @@ export type StockDay = {
   orders: Order[];
   moves: Move[];
   expiring: Move[];
+  bills: Bill[];
   count: { id: string; at: string; by: string; lines: number } | null;
 };
 export type Line = {
@@ -104,7 +119,9 @@ export type Need = {
   unit: string;
   left: number | null;
   level: number | null;
-  why: "out" | "last" | "low";
+  /** null: enough left, shown because its supplier delivers something else that is needed. */
+  why: "out" | "last" | "low" | null;
+  supplier: string;
   last_at: string | null;
   last_by: string | null;
   suggest: number | null;
@@ -249,6 +266,17 @@ export const orderInput = z.object({
     .max(200),
 });
 export type OrderInput = z.infer<typeof orderInput>;
+export const billInput = z.object({
+  id: z.uuid(),
+  store: z.uuid(),
+  paths: z.array(pathSchema).min(1).max(6),
+});
+export const billDoneInput = z.object({
+  bill: z.uuid(),
+  lines: z.array(z.object({ item: z.uuid(), qty, order: z.uuid().optional() })).max(200),
+});
+export type BillInput = z.infer<typeof billInput>;
+export type BillDoneInput = z.infer<typeof billDoneInput>;
 const pos = z.number().positive().max(1_000_000).nullable();
 const unit = z.string().trim().min(1).max(20);
 export const itemInput = z.object({
@@ -263,9 +291,25 @@ export const itemInput = z.object({
   tare: pos,
   count_every: z.enum(["day", "week"]),
   level_qty: pos,
+  supplier: z.string().trim().max(60),
+  order_min: pos,
   batch_unit: unit.nullable(),
   tap: z.enum(["one", "pick", "type"]).nullable(),
   shelf_hours: z.number().min(0.5).max(2000).nullable(),
   is_active: z.boolean(),
 });
 export type ItemInput = z.infer<typeof itemInput>;
+
+/** One block per supplier in the order of the list; items without a supplier come last. */
+export function bySupplier<T extends { supplier: string }>(list: T[]) {
+  const m = new Map<string, { supplier: string; rows: T[] }>();
+  for (const x of list) {
+    const k = x.supplier.trim().toLowerCase();
+    if (!m.has(k)) m.set(k, { supplier: x.supplier.trim(), rows: [] });
+    m.get(k)!.rows.push(x);
+  }
+  return [...m.values()].sort((a, b) => Number(!a.supplier) - Number(!b.supplier));
+}
+/** The message a manager pastes into Zalo. */
+export const orderText = (store: string, lines: { item: string; qty: number; unit: string }[]) =>
+  [`${store} đặt hàng:`, ...lines.map((l) => `- ${l.item}: ${num(l.qty)} ${l.unit}`)].join("\n");

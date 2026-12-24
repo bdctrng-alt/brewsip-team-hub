@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  bySupplier,
+  orderText,
   amount,
   byArea,
   countCsv,
@@ -78,4 +80,24 @@ describe("Kho", () => {
       '\uFEFF"Tên món";"Đơn vị";"Số lượng còn";"Chi tiết"\r\n"\'=1+1 ""x""";"hộp";"2,5";"2,5 hộp"',
     );
   });
+});
+
+describe("orders", () => {
+  it("groups by supplier, items without one last", () => {
+    const g = bySupplier([
+      { supplier: "" },
+      { supplier: "Uy Vũ" },
+      { supplier: "Sữa A" },
+      { supplier: "uy vũ " },
+    ]);
+    expect(g.map((x) => [x.supplier, x.rows.length])).toEqual([
+      ["Uy Vũ", 2],
+      ["Sữa A", 1],
+      ["", 1],
+    ]);
+  });
+  it("writes the message for the supplier", () =>
+    expect(orderText("Cát Linh", [{ item: "Sữa tươi", qty: 10, unit: "hộp" }])).toBe(
+      "Cát Linh đặt hàng:\n- Sữa tươi: 10 hộp",
+    ));
 });

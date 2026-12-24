@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
+import { BillPhoto, BillsSent } from "./StockBills";
 import { OperationError } from "./OperationalUI";
 import { useSave } from "./useSave";
 import { Button } from "./ui/button";
@@ -135,7 +136,7 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
         <div className="grid grid-cols-2 gap-3">
           <BigButton
             title="Hàng về"
-            sub={d.orders.length ? `đang chờ ${d.orders.length} món` : "ghi hàng vừa nhận"}
+            sub={"chụp bill là xong"}
             disabled={off}
             onClick={() => setOpen({ kind: "in" })}
           />
@@ -160,8 +161,9 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
         </div>
       </section>
       <section aria-label="Đã ghi hôm nay">
-        <h2 className="mb-2 font-semibold">Đã ghi hôm nay ({d.moves.length})</h2>
-        <MoveList moves={d.moves} />
+        <h2 className="mb-2 font-semibold">Đã ghi hôm nay ({d.moves.length + d.bills.length})</h2>
+        <BillsSent bills={d.bills} />
+        {(d.moves.length > 0 || !d.bills.length) && <MoveList moves={d.moves} />}
       </section>
       {typing && (
         <TypeAmount store={store} item={typing} action="make" onClose={() => setTyping(null)} />
@@ -252,6 +254,7 @@ export function moveInfo(m: Move) {
     `${m.by}, ${hm(m.at)}`,
     m.ordered !== null && m.ordered !== m.qty && `đặt ${num(m.ordered)}`,
     m.expires_at && `dùng đến ${dmhm(m.expires_at)}`,
+    m.by_bill && "theo bill",
     m.reason && WASTE[m.reason].toLowerCase(),
     m.note,
   ]
@@ -352,11 +355,14 @@ function TypeAmount({
   store,
   item,
   action,
+  order,
   onClose,
 }: {
   store: string;
   item: Item;
   action: "make" | "in";
+  /** The order these goods belong to. */
+  order?: string | undefined;
   onClose: () => void;
 }) {
   const [qty, setQty] = useState("");
@@ -374,7 +380,7 @@ function TypeAmount({
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (value) log.run({ item: item.id, action, ...value });
+            if (value) log.run({ item: item.id, action, ...value, ...(order ? { order } : {}) });
           }}
         >
           <AmountFields
@@ -447,99 +453,49 @@ const plain = (s: string) =>
     .trim();
 
 function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: () => void }) {
-  const [other, setOther] = useState(false);
+  const [typing, setTyping] = useState(false);
   const [item, setItem] = useState<Item | null>(null);
-  const bought = d.items.filter((i) => i.kind === "bought" && i.is_active);
   if (item)
-    return <TypeAmount store={store} item={item} action="in" onClose={() => setItem(null)} />;
+    return (
+      <TypeAmount
+        store={store}
+        item={item}
+        action="in"
+        order={d.orders.find((o) => o.item_id === item.id)?.id}
+        onClose={() => setItem(null)}
+      />
+    );
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogTitle>Hàng về</DialogTitle>
         <DialogDescription>
-          {d.orders.length
-            ? "Quản lý đã đặt những món này. Đủ thì bấm Đủ, thiếu thì gõ số nhận được."
-            : "Không có món nào đang chờ. Chọn món vừa nhận."}
+          {typing ? "Chỉ dùng khi hàng không có bill." : "Hàng có bill hay không?"}
         </DialogDescription>
-        <div className="space-y-3">
-          {d.orders.map((o) => (
-            <Arrival key={o.id} store={store} o={o} />
-          ))}
-          {d.orders.length > 0 && !other ? (
-            <Button variant="outline" className="min-h-12 w-full" onClick={() => setOther(true)}>
-              Món khác, không có trong danh sách trên
-            </Button>
-          ) : (
-            <ItemPicker items={bought} onPick={setItem} />
-          )}
-          <Button className="min-h-12 w-full" onClick={onClose}>
-            Nhận xong
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function Arrival({ store, o }: { store: string; o: Order }) {
-  const [short, setShort] = useState<string | null>(null);
-  const log = useLog(store);
-  const got = short === null ? undefined : parseQty(short);
-  const save = (qty: number) => log.run({ item: o.item_id, action: "in", qty, order: o.id });
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (got !== undefined) save(got);
-  };
-  return (
-    <div className={CARD}>
-      <div className="flex items-center justify-between gap-2">
-        <span>
-          <b>{o.item}</b>
-          <span className="block text-sm text-muted-foreground">
-            đặt {num(o.qty)} {o.unit}
-          </span>
-        </span>
-        {short === null && (
-          <span className="flex gap-2">
+        {!typing ? (
+          <div className="space-y-4">
+            <BillPhoto store={store} onDone={onClose} />
             <Button
               variant="outline"
-              className="min-h-11"
-              aria-label={`${o.item} thiếu`}
-              disabled={log.pending}
-              onClick={() => setShort("")}
+              className="min-h-14 w-full text-base"
+              onClick={() => setTyping(true)}
             >
-              Thiếu
+              Không có bill: gõ món
             </Button>
-            <Button
-              className="min-h-11 px-6"
-              aria-label={`${o.item} đủ`}
-              disabled={log.pending}
-              onClick={() => save(o.qty)}
-            >
-              Đủ
-            </Button>
-          </span>
-        )}
-      </div>
-      {short !== null && (
-        <form className="mt-3 flex items-end gap-2" onSubmit={submit}>
-          <label className="flex-1 space-y-1 text-sm">
-            <span>Nhận được mấy {o.unit}? Không có thì gõ 0</span>
-            <Input
-              autoFocus
-              inputMode="decimal"
-              className="h-11"
-              value={short}
-              onChange={(e) => setShort(e.target.value)}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <ItemPicker
+              items={d.items.filter((i) => i.kind === "bought" && i.is_active)}
+              onPick={setItem}
             />
-          </label>
-          <Button className="min-h-11" disabled={log.pending || got === undefined}>
-            Ghi
-          </Button>
-        </form>
-      )}
-      <OperationError error={log.error} />
-    </div>
+            <Button className="min-h-12 w-full" onClick={onClose}>
+              Nhận xong
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 

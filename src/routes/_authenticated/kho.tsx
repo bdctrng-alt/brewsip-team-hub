@@ -37,6 +37,7 @@ function Stock() {
   const navigate = Route.useNavigate();
   const q = useStockDay(store);
   const d = q.data;
+  const waiting = d?.bills.filter((b) => !b.done).length;
   const tabs = d?.can_manage ? MANAGER : STAFF;
   const tab = tabs.find(([k]) => k === search.tab)?.[0] ?? tabs[0][0];
   const date = z.iso.date().safeParse(search.date).success ? search.date : undefined;
@@ -61,6 +62,11 @@ function Stock() {
                   onClick={() => void navigate({ search: { tab: k } })}
                 >
                   {v}
+                  {k === "hom-nay" && !!waiting && (
+                    <span className="ml-1 rounded-full bg-amber-500 px-2 text-xs text-white">
+                      {waiting}
+                    </span>
+                  )}
                 </Button>
               ))}
             </nav>

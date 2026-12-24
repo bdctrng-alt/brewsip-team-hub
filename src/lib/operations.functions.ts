@@ -72,7 +72,7 @@ export const uploadOperationalFile = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator((data: FormData) => {
     if (!(data instanceof FormData)) throw new Error("Tệp không hợp lệ");
-    z.object({ kind: z.enum(["materials", "runs", "initiative"]), id: z.uuid() }).parse({
+    z.object({ kind: z.enum(["materials", "runs", "initiative", "bills"]), id: z.uuid() }).parse({
       kind: data.get("kind"),
       id: data.get("id"),
     });

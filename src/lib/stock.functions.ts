@@ -2,6 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { attachSession } from "./v1.functions";
 import {
+  billDoneInput,
+  billInput,
   countFixInput,
   countInput,
   dayInput,
@@ -58,3 +60,15 @@ export const saveStockItem = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(itemInput)
   .handler(async ({ data }) => (await load()).itemSave(data));
+export const addBill = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(billInput)
+  .handler(async ({ data }) => (await load()).billAdd(data));
+export const finishBill = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(billDoneInput)
+  .handler(async ({ data }) => (await load()).billDone(data));
+export const voidBill = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(one)
+  .handler(async ({ data }) => (await load()).billVoid(data.id));

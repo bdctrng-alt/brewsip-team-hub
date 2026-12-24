@@ -74,7 +74,9 @@ function describe(i: Item) {
     `đếm theo ${i.unit}${i.sub_unit ? ` + ${i.sub_unit}` : ""}`,
     i.count_every === "day" ? "mỗi tối" : "mỗi tuần",
     i.tare && `vỏ ${num(i.tare)}`,
-    i.level_qty && `cần có ${num(i.level_qty)}`,
+    i.level_qty && `tối thiểu ${num(i.level_qty)}`,
+    i.order_min && `mỗi lần đặt ít nhất ${num(i.order_min)}`,
+    i.supplier && `mua ở ${i.supplier}`,
     i.sub_unit && !i.sub_per_unit && `chưa ghi 1 ${i.unit} mấy ${i.sub_unit}`,
   ]
     .filter(Boolean)
@@ -105,6 +107,8 @@ function ItemForm({
     sub_per_unit: show(old?.sub_per_unit),
     tare: show(old?.tare),
     level: show(old?.level_qty),
+    min: show(old?.order_min),
+    supplier: old?.supplier ?? "",
     batch: old?.batch_unit ?? (made ? "mẻ" : ""),
     days: old?.shelf_hours ? show(Math.round((old.shelf_hours / 24) * 100) / 100) : "",
   });
@@ -128,8 +132,14 @@ function ItemForm({
   );
   const submit = () => {
     const n = (s: string) => (s.trim() ? parseQty(s) : null);
-    const [per, tare, level, days] = [n(f.sub_per_unit), n(f.tare), n(f.level), n(f.days)];
-    if (per === undefined || tare === undefined || level === undefined || days === undefined)
+    const [per, tare, level, min, days] = [f.sub_per_unit, f.tare, f.level, f.min, f.days].map(n);
+    if (
+      per === undefined ||
+      tare === undefined ||
+      level === undefined ||
+      min === undefined ||
+      days === undefined
+    )
       return setWrong("Ô số chỉ gõ số, ví dụ 180 hoặc 2,5");
     if (!f.name.trim() || !f.unit.trim() || (made && !f.batch.trim()))
       return setWrong("Nhập tên món và đơn vị");
@@ -147,6 +157,8 @@ function ItemForm({
       tare: tare || null,
       count_every: every,
       level_qty: made ? null : level || null,
+      supplier: made ? "" : f.supplier,
+      order_min: made ? null : min || null,
       batch_unit: made ? f.batch : null,
       tap: made ? tap : null,
       shelf_hours: made && days ? Math.max(0.5, Math.round(days * 240) / 10) : null,
@@ -214,8 +226,6 @@ function ItemForm({
                 <option value="week">Mỗi tuần một lần</option>
               </select>
             </label>
-            {!made &&
-              text("level", `Mức cần có (${f.unit || "đơn vị"})`, "dưới mức này thì nhắc đặt")}
             {text("area", "Chỗ để", "Tủ mát, Quầy pha…", "stock-area")}
             <datalist id="stock-area">
               {[...new Set(items.map((i) => i.area).filter(Boolean))].map((x) => (
@@ -223,6 +233,24 @@ function ItemForm({
               ))}
             </datalist>
           </fieldset>
+          {!made && (
+            <fieldset className="space-y-3 rounded-lg border p-3">
+              <legend className="px-1 text-sm font-medium">Khi đặt hàng</legend>
+              <div className="grid grid-cols-2 gap-3">
+                {text("level", `Tồn tối thiểu (${f.unit || "đơn vị"})`, "ví dụ 15")}
+                {text("min", `Mỗi lần đặt ít nhất (${f.unit || "đơn vị"})`, "ví dụ 10")}
+              </div>
+              {text("supplier", "Mua ở đâu", "Uy Vũ…", "stock-supplier")}
+              <datalist id="stock-supplier">
+                {[...new Set(items.map((i) => i.supplier).filter(Boolean))].map((x) => (
+                  <option key={x} value={x} />
+                ))}
+              </datalist>
+              <p className="text-xs text-muted-foreground">
+                Còn ít hơn mức tối thiểu thì món hiện ở Cần đặt, kèm số nên đặt.
+              </p>
+            </fieldset>
+          )}
           <label className="flex min-h-11 items-center gap-3 text-sm">
             <input
               type="checkbox"
