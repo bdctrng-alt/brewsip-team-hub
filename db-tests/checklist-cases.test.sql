@@ -40,6 +40,12 @@ select t('nor straight in the table', err($$update checklist_tasks set status='b
   and err($$update checklist_tasks set status='blocked', block_reason='other', block_note=' ' where store_id=u(904) and label='D khách đông'$$) like '%other_note%');
 select t('case 3: khách đông', gd(6,'D khách đông','block','{"reason":"busy"}')='OK');
 select t('case 4: thiếu nguyên liệu', gd(6,'D hết hàng','block','{"reason":"no_stock","note":"Hết sữa"}')='OK');
+select t('K1 a sent reason is final, for everybody', gd(6,'D hết hàng','block','{"reason":"busy"}') like '%không sửa được%' and gd(9,'D hết hàng','block','{"reason":"busy"}') like '%không sửa được%' and gd(12,'D hết hàng','block','{"reason":"busy"}') like '%không sửa được%');
+select t('K1 ticking and unticking does not open it', gd(6,'D hết hàng','done')='OK' and gd(6,'D hết hàng','undo')='OK' and gd(6,'D hết hàng','block','{"reason":"busy"}') like '%không sửa được%');
+select t('K1 still there', k.status='blocked' and k.block_reason='no_stock' and k.block_note='Hết sữa' and k.blocked_by=u(6)) from td('D hết hàng') k;
+select t('K1 can be added to in the shift', gd(6,'D khách đông','explain','{"reason":"understaffed","note":"Nghỉ 1 người"}')='OK');
+select t('K1 beside the first', k.block_reason='busy' and k.review_status='none' and private.v1_cl_json(k)->'extra_reasons'->0->>'reason'='understaffed') from td('D khách đông') k;
+select t('K1 nothing to add to', gd(6,'D quên tick','explain','{"reason":"busy"}') like '%không cần ghi%' and gd(6,'D quên tick','explain','{"reason":"busy","seq":3}') like '%Chưa có lý do%');
 select t('new reason: chưa được hướng dẫn', gd(9,'D nhiều ca','block','{"reason":"untrained"}')='OK');
 select t('done in its own shift', gd(6,'D đúng ca','done')='OK' and gd(6,'D chấm tay','done')='OK');
 
@@ -49,12 +55,15 @@ select t('case 7: next shift takes it and does it, no extra step', gd(9,'D ca sa
 select t('case 7: origin, real doer and real shift are all kept', k.status='completed' and k.origin_slot='morning' and k.done_slot='afternoon' and k.done_by=u(9) and k.review_status='pending' and k.id=(select id from dids where label=k.label)) from td('D ca sau làm') k;
 select t('case 7: first shift still explains', gd(6,'D ca sau làm','explain','{"reason":"understaffed"}')='OK');
 
+select t('K2 after the shift too: added, not replaced', gd(6,'D ca sau làm','explain','{"reason":"busy"}')='OK' and (select reason='understaffed' from checklist_task_transfers where task_id=(td('D ca sau làm')).id and seq=1) and not (td('D ca sau làm')).review_again);
+select t('K2 a reason of the first shift goes along', m.reason='busy' and jsonb_array_length(private.v1_cl_json(k)->'extra_reasons')=1) from td('D khách đông') k join checklist_task_transfers m on m.task_id=k.id and m.seq=1;
+
 -- 1. The rest of the day passes
 select hours_d('05:00','06:00','07:00','08:00'); select day_d(9) is not null;
 select t('case 1: three moves, one task', k.carry_count=3 and k.holder_date='2026-12-24' and k.holder_slot='morning' and k.origin_date='2026-12-23' and k.origin_slot='morning' and k.id=(select id from dids where label=k.label)
   and (select count(*)=1 from checklist_tasks c where c.store_id=k.store_id and c.item_id=k.item_id)) from td('D nhiều ca') k;
 select t('case 1: every move on record, none skipped', (select array_agg(from_slot||'>'||to_slot order by seq)=array['morning>afternoon','afternoon>evening','evening>morning'] and bool_and(reason is not null)=false and (array_agg(reason order by seq))[1]='untrained' from checklist_task_transfers where task_id=(td('D nhiều ca')).id));
-select t('later move can be explained too', gd(9,'D nhiều ca','explain','{"reason":"busy","seq":2}')='OK' and gd(9,'D nhiều ca','explain','{"reason":"busy","seq":2}') like '%đã có lý do%'
+select t('later move can be explained too', gd(9,'D nhiều ca','explain','{"reason":"busy","seq":2}')='OK' and gd(9,'D nhiều ca','explain','{"reason":"equipment","seq":2}')='OK'
   and (td('D nhiều ca')).review_status='pending');
 select t('later move, as stored', (select reason='busy' from checklist_task_transfers where task_id=(td('D nhiều ca')).id and seq=2));
 
@@ -84,8 +93,8 @@ select t('case 1: and still can be done', gd(9,'D nhiều ca','done')='OK');
 select t('case 1: done, moves kept', k.status='completed' and k.done_by=u(9) and k.origin_date='2026-12-16' and (select count(*)=k.carry_count from checklist_task_transfers m where m.task_id=k.id)) from td('D nhiều ca') k;
 
 -- Review, 6. and changing it
-select t('tính lỗi, no staff reason: the manager must write why', gd(12,'D chưa rõ lý do','review','{"decision":"subjective"}') like '%Ghi căn cứ%' and gd(12,'D chưa rõ lý do','review','{"decision":"subjective","basis":"agree"}') like '%Ghi căn cứ%');
-select t('…and may', gd(12,'D chưa rõ lý do','review','{"decision":"subjective","note":"Camera: không ai làm"}')='OK' and (td('D chưa rõ lý do')).review_basis='other');
+select t('tính lỗi, no staff reason: the manager must write why', gd(12,'D chưa rõ lý do','review','{"decision":"subjective"}') like '%Ghi lý do%');
+select t('…and may', gd(12,'D chưa rõ lý do','review','{"decision":"subjective","note":"Camera: không ai làm"}')='OK');
 select t('không tính lỗi needs no reason at all', gd(12,'D chưa rõ lý do','review','{"decision":"objective"}')='OK' and (select reason is null from checklist_task_transfers where task_id=(td('D chưa rõ lý do')).id and seq=1));
 select t('the manager may write the missing cause', gd(12,'D chưa rõ lý do','review','{"decision":"objective","reason":"equipment"}')='OK');
 select t('…marked as the manager''s words', (select reason='equipment' and reason_by_manager and reported_by=u(12) from checklist_task_transfers where task_id=(td('D chưa rõ lý do')).id and seq=1));
@@ -93,11 +102,11 @@ select t('changing the decision', gd(12,'D chưa rõ lý do','review','{"decisio
 select t('…its note is not mixed into the cause', (select reason='equipment' and note='' from checklist_task_transfers where task_id=(td('D chưa rõ lý do')).id and seq=1));
 select t('case 3, 4: khách quan', gd(12,'D khách đông','review','{"decision":"objective"}')='OK' and gd(12,'D hết hàng','review','{"decision":"objective"}')='OK');
 select t('case 3, 4: costs nothing', private.v1_cl_result(td('D khách đông'))='exempt' and private.v1_cl_result(td('D hết hàng'))='exempt' and not exists(select 1 from violation_records where store_id=u(904)));
-select t('a cause written by staff is not overwritten', gd(12,'D hết hàng','review','{"decision":"subjective","basis":"other","reason":"busy","note":"Có hàng trong kho"}')='OK');
+select t('a cause written by staff is not overwritten', gd(12,'D hết hàng','review','{"decision":"subjective","reason":"busy","note":"Có hàng trong kho"}')='OK');
 select t('…still the staff reason', (select reason='no_stock' and reported_by=u(6) from checklist_task_transfers where task_id=(td('D hết hàng')).id and seq=1));
 select t('case 6: khách quan to chủ quan', k.review_status='subjective' and private.v1_cl_result(k)='missed' and k.reviewed_by=u(12)) from td('D hết hàng') k;
 select t('case 6: no violation by itself', not exists(select 1 from violation_records where store_id=u(904)));
-select t('case 6: same answer twice is refused', gd(12,'D hết hàng','review','{"decision":"subjective","basis":"other","note":"Có hàng trong kho"}') like '%như vậy rồi%');
+select t('case 6: same answer twice is refused', gd(12,'D hết hàng','review','{"decision":"subjective","note":"Có hàng trong kho"}') like '%như vậy rồi%');
 select t('case 6: both decisions in the history', (select array_agg(coalesce(e->'detail'->>'from','-')||'>'||(e->'detail'->>'decision') order by e->>'at')=array['->objective','objective>subjective'] from jsonb_array_elements(brewsip_checklist_task_history((td('D hết hàng')).id)->'events') e where e->>'action'='review'));
 select t('forgot to tick', gd(12,'D quên tick','review','{"decision":"done"}')='OK');
 select t('forgot to tick: finished in its own shift', k.status='completed' and k.done_slot='morning' and k.reviewed_by=u(12) and k.reviewed_at is not null and not private.v1_cl_stuck(k)) from td('D quên tick') k;
@@ -109,30 +118,26 @@ select t('staff cannot decide', gd(6,'D chốt két','review','{"decision":"obje
 -- Owner 2026-12-24 14:46: three conclusions; a staff reason is never retyped, never replaced, and never decides
 create function rv(l text,d jsonb,p int default 12) returns text language sql as $$ select public.gd(p,l,'review',d) $$;
 select t('S1 thiếu nguyên liệu, không tính lỗi', rv('D hết hàng','{"decision":"objective"}')='OK');
-select t('S1 as stored', k.review_note='' and k.review_basis is null and k.reviewed_by=u(12) and private.v1_cl_result(k)='exempt') from td('D hết hàng') k;
-select t('S2 tính lỗi, đồng ý lý do: nothing to type', rv('D hết hàng','{"decision":"subjective","basis":"agree"}')='OK');
-select t('S2 as stored', k.review_basis='agree' and k.review_note='' and k.reviewed_by=u(12) and private.v1_cl_result(k)='missed') from td('D hết hàng') k;
-select t('S3 other basis must be written', rv('D hết hàng','{"decision":"subjective","basis":"other"}') like '%Ghi lý do kết luận%' and rv('D hết hàng','{"decision":"subjective","basis":"other","note":"Kho còn 5 hộp"}')='OK');
+select t('S1 as stored', k.review_note='' and k.reviewed_by=u(12) and private.v1_cl_result(k)='exempt') from td('D hết hàng') k;
+select t('S3 tính lỗi: the manager writes why, also when staff gave a reason', rv('D hết hàng','{"decision":"subjective"}') like '%Ghi lý do%' and rv('D hết hàng','{"decision":"subjective","note":"Kho còn 5 hộp"}')='OK');
 select t('S1-3 staff reason untouched', reason='no_stock' and note='Hết sữa' and reported_by=u(6) and not reason_by_manager and reported_at is not null) from checklist_task_transfers where task_id=(td('D hết hàng')).id and seq=1;
 select t('S5 tính lỗi to không tính lỗi', rv('D hết hàng','{"decision":"objective"}')='OK' and private.v1_cl_result(td('D hết hàng'))='exempt');
-select t('S5 every conclusion kept, in order', (select string_agg(x->>'decision'||coalesce(':'||(x->>'basis'),''),',' order by n)='objective,subjective:other,objective,subjective:agree,subjective:other,objective' and bool_and(x->>'by' is not null and x->>'at' is not null)
+select t('S5 every conclusion kept, in order', (select string_agg(x->>'decision'||'',',' order by n)='objective,subjective,objective,subjective,objective' and bool_and(x->>'by' is not null and x->>'at' is not null)
   from jsonb_array_elements(private.v1_cl_json(td('D hết hàng'))->'decisions') with ordinality z(x,n)));
 select t('S5 history cannot be edited', err($$update checklist_task_events set detail='{}' where action='review'$$)<>'NO ERROR' and err($$delete from checklist_task_events where action='review'$$)<>'NO ERROR');
-select t('chờ xác minh: no reason, no fault', rv('D hết hàng','{"decision":"pending"}')='OK');
-select t('…as stored', k.review_status='pending' and private.v1_cl_result(k)='pending' and k.reviewed_by=u(12) and not k.review_again) from td('D hết hàng') k;
-select t('…from the start too', rv('D chốt két','{"decision":"pending"}')='OK' and rv('D chốt két','{"decision":"pending"}') like '%như vậy rồi%');
-select t('S6 set up', rv('D hết hàng','{"decision":"subjective","basis":"agree"}')='OK');
+select t('waiting = not concluded yet, no fault', k.review_status='pending' and k.reviewed_at is null and private.v1_cl_result(k)='pending') from td('D chốt két') k;
+select t('S6 set up', rv('D hết hàng','{"decision":"subjective","note":"Kho còn 5 hộp"}')='OK');
 select t('S6 staff add a reason after the conclusion', gd(6,'D hết hàng','explain','{"reason":"equipment","note":"Tủ hỏng"}')='OK');
 select t('S6 conclusion stands, first reason stands, manager looks again', k.review_status='subjective' and k.review_again and private.v1_cl_result(k)='missed' and m.reason='no_stock'
-  and private.v1_cl_json(k)->'extra_reasons'->0->>'reason'='equipment') from td('D hết hàng') k join checklist_task_transfers m on m.task_id=k.id and m.seq=1;
+  and private.v1_cl_json(k)->'extra_reasons'->0->>'reason'='equipment' and k.block_reason is null) from td('D hết hàng') k join checklist_task_transfers m on m.task_id=k.id and m.seq=1;
 select act(12); select t('S6 on the manager''s list', jsonb_path_exists(brewsip_checklist_backlog(u(904),'2026-12-23','2026-12-23'),'$.tasks[*] ? (@.label=="D hết hàng" && @.review_again==true)'));
-select t('S6 the same conclusion can be confirmed again', rv('D hết hàng','{"decision":"subjective","basis":"agree"}')='OK' and not (td('D hết hàng')).review_again);
+select t('S6 the same conclusion can be confirmed again', rv('D hết hàng','{"decision":"subjective","note":"Kho còn 5 hộp"}')='OK' and not (td('D hết hàng')).review_again);
 select t('S6 reason missing at the time: filled in, conclusion stands', rv('D chốt két','{"decision":"subjective","note":"Quên"}')='OK' and gd(6,'D chốt két','explain','{"reason":"busy"}')='OK');
 select t('…as stored', k.review_status='subjective' and k.review_again and m.reason='busy' and m.reported_by=u(6)) from td('D chốt két') k join checklist_task_transfers m on m.task_id=k.id and m.seq=1;
-select t('only Quản lý of the store concludes', rv('D hết hàng','{"decision":"pending"}',6) like '%Quản lý%' and rv('D hết hàng','{"decision":"pending"}',11) like '%Quản lý%' and rv('D hết hàng','{"decision":"pending"}',4) like '%quyền%');
+select t('only Quản lý of the store concludes', rv('D hết hàng','{"decision":"objective"}',6) like '%Quản lý%' and rv('D hết hàng','{"decision":"objective"}',11) like '%Quản lý%' and rv('D hết hàng','{"decision":"objective"}',4) like '%quyền%');
 
 -- Back to unexplained and waiting, for the figures below.
-update checklist_tasks set review_status='pending', reviewed_at=null, reviewed_by=null, review_note='', review_basis=null, review_again=false where id=(td('D chốt két')).id;
+update checklist_tasks set review_status='pending', reviewed_at=null, reviewed_by=null, review_note='', review_again=false where id=(td('D chốt két')).id;
 update checklist_task_transfers set reason=null, note='', reported_by=null, reported_at=null where task_id=(td('D chốt két')).id and seq=1;
 
 -- One place decides: "Chấm điểm ca" cannot say something else, KPI follows the decision
@@ -153,7 +158,7 @@ select t('…rejected = chủ quan', (td('D chấm tay')).review_status='subject
 select t('…then the machine breaks', gd(6,'D chấm tay','block','{"reason":"equipment"}')='OK');
 select t('…the conclusion stays, the manager is asked to look again', k.review_status='subjective' and k.review_again and k.block_reason='equipment' and private.v1_cl_result(k)='missed') from td('D chấm tay') k;
 select act(12); select t('…reported under its own reason', jsonb_path_exists(report_d(),'$.reasons[*] ? (@.key=="equipment" && @.subjective==1)'));
-select t('…chủ quan with a staff reason: agree or say why', gd(12,'D chấm tay','review','{"decision":"subjective"}') like '%Chọn đồng ý%');
+select t('…chủ quan with a staff reason: say why', gd(12,'D chấm tay','review','{"decision":"subjective"}') like '%Ghi lý do%');
 select t('…khách quan needs nothing more', gd(12,'D chấm tay','review','{"decision":"objective"}')='OK');
 select t('…reason and decision both kept', k.review_status='objective' and k.block_reason='equipment') from td('D chấm tay') k;
 select t('…ticking afterwards does not wipe a decision', gd(6,'D chấm tay','done')='OK');
@@ -169,7 +174,7 @@ select t('case 9: each kind on its own', (j#>>'{total,on_time}')::int=1 and (j#>
 select t('case 9: kinds add up everywhere', adds_up(j)) from rd;
 select t('case 9: shift, store, category = card', bool_and(same_sum(j,p,c))) from rd, unnest(array['slots','stores','categories']) p, unnest(array['assigned','on_time','early','forgot','objective','subjective','waiting','moved','undone','missed']) c;
 select t('case 9: reasons = card', bool_and(same_sum(j,'reasons',c))) from rd, unnest(array['objective','subjective','waiting','missed']) c;
-select t('no reason is shown, not dropped', (select sum((x->>'missed')::int) from jsonb_array_elements(j->'reasons') x where x->>'key'='none')=1 and jsonb_path_exists(j,'$.reasons[*] ? (@.key=="graded" && @.subjective==1)')) from rd;
+select t('no reason is shown, not dropped', (select sum((x->>'missed')::int) from jsonb_array_elements(j->'reasons') x where x->>'key'='none')=1 and jsonb_path_exists(j,'$.reasons[*] ? (@.key=="equipment" && @.subjective==1)')) from rd;
 select t('case 9: người làm hộ', jsonb_path_exists(j,'$.people[*] ? (@.name=="N9" && @.rescued==2)') and jsonb_path_exists(j,'$.people[*] ? (@.name=="N6" && @.ahead==1)')) from rd;
 select t('còn tồn: list = card', (j#>>'{total,undone}')::int=(select count(*) from checklist_tasks c where c.store_id=u(904) and private.v1_cl_stuck(c))) from rd;
 

@@ -75,8 +75,6 @@ CREATE TABLE public.checklist_tasks (
   reviewed_by uuid REFERENCES public.profiles(id) ON DELETE RESTRICT,
   reviewed_at timestamptz,
   review_note text NOT NULL DEFAULT '',
-  -- "Tính lỗi" only. agree = the staff reason is true and it is still a fault; other = review_note says what it rests on.
-  review_basis text CHECK (review_basis IN ('agree','other')),
   -- Something changed after the conclusion (a new staff reason, an undone tick): the conclusion stands, the manager looks again.
   review_again boolean NOT NULL DEFAULT false,
   created_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
@@ -408,7 +406,7 @@ END $do$;
 CREATE FUNCTION private.v1_cl_moves(_task uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_object('seq', m.seq, 'from_date', m.from_date, 'from_slot', m.from_slot, 'to_date', m.to_date, 'to_slot', m.to_slot,
-    'reason', m.reason, 'note', m.note, 'paths', m.evidence_paths, 'reported_by', private.v1_person_label(m.reported_by), 'reported_at', m.reported_at, 'by_manager', m.reason_by_manager, 'started_by', private.v1_person_label(m.started_by),
+    'reason', m.reason, 'note', m.note, 'paths', m.evidence_paths, 'reported_by', private.v1_person_label(m.reported_by), 'reported_at', m.reported_at, 'by_manager', m.reason_by_manager, 'mine', coalesce(m.reported_by = auth.uid(), false) AND NOT m.reason_by_manager, 'started_by', private.v1_person_label(m.started_by),
     'assigned_to', (SELECT e.full_name FROM public.employees e WHERE e.id = m.assigned_to), 'at', m.transferred_at) ORDER BY m.seq), '[]'::jsonb)
   FROM public.checklist_task_transfers m WHERE m.task_id = _task $$;
 CREATE FUNCTION private.v1_cl_json(k public.checklist_tasks) RETURNS jsonb
@@ -419,8 +417,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       'first_name', private.v1_person_label(k.first_by), 'started_name', private.v1_person_label(k.started_by),
       'blocked_name', private.v1_person_label(k.blocked_by), 'done_name', private.v1_person_label(k.done_by), 'reviewed_name', private.v1_person_label(k.reviewed_by),
       'mine', coalesce(k.done_by = auth.uid(), false),
-      -- What staff added after a manager had concluded, and every conclusion so far: neither replaces what was there.
-      'extra_reasons', CASE WHEN k.reviewed_at IS NULL THEN '[]'::jsonb ELSE (SELECT coalesce(jsonb_agg(v.detail || jsonb_build_object('by', private.v1_person_label(v.actor_id), 'at', v.created_at)
+      -- What staff added to a reason already sent (seq = the shift it is about), and every conclusion so far: neither replaces what was there.
+      'extra_reasons', CASE WHEN k.carry_count = 0 AND k.block_reason IS NULL THEN '[]'::jsonb ELSE (SELECT coalesce(jsonb_agg(v.detail || jsonb_build_object('by', private.v1_person_label(v.actor_id), 'at', v.created_at)
           ORDER BY v.created_at), '[]') FROM public.checklist_task_events v WHERE v.task_id = k.id AND v.action = 'explain' AND v.detail ? 'extra') END,
       'decisions', CASE WHEN k.reviewed_at IS NULL THEN '[]'::jsonb ELSE (SELECT coalesce(jsonb_agg(v.detail || jsonb_build_object('by', private.v1_person_label(v.actor_id), 'at', v.created_at)
           ORDER BY v.created_at), '[]') FROM public.checklist_task_events v WHERE v.task_id = k.id AND v.action IN ('review','reject') AND v.detail ? 'decision') END,
@@ -546,9 +544,9 @@ BEGIN
       THEN 'Việc này đã được cộng điểm chủ động. Hãy thu hồi điểm ở mục Điểm chủ động trước.' ELSE 'Quản lý đã xem việc này. Hãy nhờ Quản lý mở lại.' END; END IF;
   -- Done again later, maybe by somebody else: the manager looks again.
   DELETE FROM public.initiative_points WHERE task_id = k.id AND status = 'skipped';
-  UPDATE public.checklist_tasks SET status = CASE WHEN carry_count > 0 AND transferable THEN 'transferred' ELSE 'pending' END,
+  UPDATE public.checklist_tasks SET status = CASE WHEN block_reason IS NOT NULL THEN 'blocked' WHEN carry_count > 0 AND transferable THEN 'transferred' ELSE 'pending' END,
     done_by = NULL, done_at = NULL, done_date = NULL, done_slot = NULL, done_note = '', evidence_paths = '{}', expires_at = NULL,
-    block_reason = NULL, block_note = '', block_paths = '{}', blocked_by = NULL, blocked_at = NULL, started_by = NULL, started_at = NULL,
+    started_by = NULL, started_at = NULL,
     review_again = review_again OR review_status = 'done',
     review_status = CASE WHEN review_status = 'done' OR (review_status = 'none' AND carry_count > 0) THEN 'pending' ELSE review_status END
     WHERE id = k.id RETURNING * INTO k;
@@ -557,7 +555,7 @@ END $$;
 
 CREATE FUNCTION public.brewsip_checklist_act(_task uuid, _action text, _data jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE k public.checklist_tasks; uid uuid := auth.uid(); mgr boolean; lead boolean; who uuid; why text; txt text := left(btrim(coalesce(_data->>'note','')), 1000);
-  paths text[] := coalesce((SELECT array_agg(x) FROM jsonb_array_elements_text(_data->'paths') x), '{}'); own boolean; was text; pre text; n integer; m public.checklist_task_transfers; basis text := _data->>'basis'; said boolean; extra boolean;
+  paths text[] := coalesce((SELECT array_agg(x) FROM jsonb_array_elements_text(_data->'paths') x), '{}'); own boolean; was text; pre text; n integer; m public.checklist_task_transfers; extra boolean;
 BEGIN
   SELECT * INTO k FROM public.checklist_tasks WHERE id = _task;
   PERFORM private.v1_cl_require(k.store_id);
@@ -579,8 +577,7 @@ BEGIN
   IF _action = 'start' THEN
     IF NOT private.v1_cl_open(k.status) OR (k.stopped_at IS NOT NULL AND NOT k.transferable) THEN RAISE EXCEPTION 'Việc này không còn mở'; END IF;
     IF k.status = 'in_progress' THEN RAISE EXCEPTION '% đang làm việc này', private.v1_person_label(k.started_by); END IF;
-    UPDATE public.checklist_tasks SET status = 'in_progress', started_by = uid, started_at = now(), first_by = coalesce(first_by, uid),
-      block_reason = NULL, block_note = '', block_paths = '{}', blocked_by = NULL, blocked_at = NULL WHERE id = k.id;
+    UPDATE public.checklist_tasks SET status = 'in_progress', started_by = uid, started_at = now(), first_by = coalesce(first_by, uid) WHERE id = k.id;
     PERFORM private.v1_cl_event(k, 'start', '{}');
   ELSIF _action = 'done' THEN
     PERFORM private.v1_cl_finish(k, _data);
@@ -602,20 +599,24 @@ BEGIN
     PERFORM private.v1_cl_check_paths(k.store_id, 'runs', k.run_id, paths);
     IF _action = 'block' THEN
       IF NOT private.v1_cl_open(k.status) OR (k.stopped_at IS NOT NULL AND NOT k.transferable) THEN RAISE EXCEPTION 'Việc này không còn mở'; END IF;
+      -- Owner 2026-12-24: a reason that was sent is final. More can only be added beside it ("explain").
+      IF k.block_reason IS NOT NULL THEN RAISE EXCEPTION 'Lý do đã gửi thì không sửa được. Hãy bấm Bổ sung lý do.'; END IF;
       UPDATE public.checklist_tasks SET status = 'blocked', block_reason = why, block_note = txt, block_paths = paths, blocked_by = uid, blocked_at = now(),
         first_by = coalesce(first_by, uid),
         -- A reason never changes a conclusion by itself: the conclusion stays and the manager is asked to look again.
         review_again = review_again OR (carry_count = 0 AND reviewed_at IS NOT NULL) WHERE id = k.id;
     ELSE
-      -- The first hand-over is what a manager judges; later ones only complete the record.
+      -- seq = the shift it is about: a hand-over, or carry_count + 1 for the shift that has the task now.
+      -- The first one is what a manager judges; later ones only complete the record.
       n := coalesce((_data->>'seq')::int, 1);
-      IF n = 1 AND k.review_status IN ('none','done') THEN RAISE EXCEPTION 'Việc này không cần ghi lý do'; END IF;
+      own := n = k.carry_count + 1 AND k.block_reason IS NOT NULL AND private.v1_cl_open(k.status);
+      IF n = 1 AND k.review_status IN ('none','done') AND NOT own THEN RAISE EXCEPTION 'Việc này không cần ghi lý do'; END IF;
       IF n = 1 AND k.reviewed_at IS NOT NULL THEN PERFORM private.v1_require_open(k.store_id, k.origin_date); END IF;
       UPDATE public.checklist_task_transfers SET reason = why, note = txt, evidence_paths = paths, reported_by = uid, reported_at = now()
         WHERE task_id = k.id AND seq = n AND reason IS NULL;
       IF NOT FOUND THEN
-        -- After a conclusion staff may add to what they said. The first reason stays; this one goes beside it.
-        IF n <> 1 OR k.reviewed_at IS NULL THEN RAISE EXCEPTION 'Lần chuyển này đã có lý do'; END IF;
+        -- There is a reason already: it stays, this one goes beside it.
+        IF NOT own AND NOT EXISTS (SELECT 1 FROM public.checklist_task_transfers x WHERE x.task_id = k.id AND x.seq = n) THEN RAISE EXCEPTION 'Chưa có lý do nào để bổ sung'; END IF;
         extra := true;
       END IF;
       IF n = 1 AND k.reviewed_at IS NOT NULL THEN UPDATE public.checklist_tasks SET review_again = true WHERE id = k.id; END IF;
@@ -639,21 +640,13 @@ BEGIN
     PERFORM private.v1_cl_event(k, 'cancel', jsonb_build_object('note', txt));
   ELSIF _action = 'review' THEN
     was := _data->>'decision';
-    IF was IS NULL OR was NOT IN ('objective','subjective','pending','done') THEN RAISE EXCEPTION 'Chọn Không tính lỗi, Tính lỗi hoặc Chờ xác minh'; END IF;
+    IF was IS NULL OR was NOT IN ('objective','subjective','done') THEN RAISE EXCEPTION 'Chọn Không tính lỗi hoặc Tính lỗi'; END IF;
     IF k.review_status = 'none' THEN RAISE EXCEPTION 'Việc này chưa cần xác nhận'; END IF;
     SELECT * INTO m FROM public.checklist_task_transfers x WHERE x.task_id = k.id AND x.seq = 1;
     IF own OR (NOT private.is_owner() AND ((m.reported_by = uid AND NOT m.reason_by_manager) OR (m.id IS NULL AND k.blocked_by = uid))) THEN
       RAISE EXCEPTION 'Không tự xác nhận lý do của chính mình' USING ERRCODE = '42501'; END IF;
-    -- "Tính lỗi": either the staff reason is accepted as it is, or the manager writes what the conclusion rests on.
-    said := CASE WHEN m.id IS NULL THEN k.block_reason IS NOT NULL ELSE m.reason IS NOT NULL AND NOT m.reason_by_manager END
-      OR EXISTS (SELECT 1 FROM public.checklist_task_events v WHERE v.task_id = k.id AND v.action = 'explain' AND v.detail ? 'extra');
-    IF was <> 'subjective' THEN basis := NULL;
-    ELSIF NOT said THEN
-      IF txt = '' THEN RAISE EXCEPTION 'Nhân viên chưa báo lý do. Ghi căn cứ để tính lỗi.'; END IF;
-      basis := 'other';
-    ELSIF basis IS NULL OR basis NOT IN ('agree','other') THEN RAISE EXCEPTION 'Chọn đồng ý với lý do nhân viên đã báo hay kết luận có căn cứ khác';
-    ELSIF basis = 'other' AND txt = '' THEN RAISE EXCEPTION 'Ghi lý do kết luận của quản lý';
-    ELSIF basis = 'agree' THEN txt := ''; END IF;
+    -- Owner 2026-12-24: the reason sounds right = no fault, nothing to write. It does not = a fault, and the manager writes why.
+    IF was = 'subjective' AND txt = '' THEN RAISE EXCEPTION 'Ghi lý do vì sao tính lỗi'; END IF;
     PERFORM private.v1_require_open(k.store_id, k.origin_date);
     -- Nobody wrote why: the manager may pick the cause. Never guessed; without one it stays "chưa ghi lý do".
     why := _data->>'reason';
@@ -664,7 +657,7 @@ BEGIN
         UPDATE public.checklist_task_transfers SET reason = why, note = CASE WHEN why = 'other' THEN txt ELSE '' END, reported_by = uid, reported_at = now(), reason_by_manager = true WHERE id = m.id;
       ELSE why := NULL; END IF;
     ELSE why := NULL; END IF;
-    IF k.review_status = was AND k.reviewed_at IS NOT NULL AND NOT k.review_again AND why IS NULL AND k.review_basis IS NOT DISTINCT FROM basis AND k.review_note = txt THEN
+    IF k.review_status = was AND k.reviewed_at IS NOT NULL AND NOT k.review_again AND why IS NULL AND k.review_note = txt THEN
       RAISE EXCEPTION 'Việc này đang được kết luận như vậy rồi'; END IF;
     pre := CASE WHEN k.reviewed_at IS NOT NULL THEN k.review_status END;
     IF was = 'done' THEN
@@ -674,11 +667,11 @@ BEGIN
       -- Not done after all: the task is open again where it was.
       k := private.v1_cl_reopen(k);
     END IF;
-    UPDATE public.checklist_tasks SET review_status = was, reviewed_by = uid, reviewed_at = now(), review_note = txt, review_basis = basis, review_again = false WHERE id = k.id;
-    UPDATE public.checklist_task_results SET result = CASE was WHEN 'objective' THEN 'exempt' WHEN 'subjective' THEN 'missed' WHEN 'done' THEN 'done' END,
-      result_reason = coalesce(nullif(txt,''), CASE was WHEN 'objective' THEN 'Không tính lỗi' WHEN 'subjective' THEN 'Đồng ý với lý do nhân viên đã báo' ELSE '' END), verified_by = uid, verified_at = now(), updated_at = now()
+    UPDATE public.checklist_tasks SET review_status = was, reviewed_by = uid, reviewed_at = now(), review_note = txt, review_again = false WHERE id = k.id;
+    UPDATE public.checklist_task_results SET result = CASE was WHEN 'objective' THEN 'exempt' WHEN 'subjective' THEN 'missed' ELSE 'done' END,
+      result_reason = coalesce(nullif(txt,''), 'Không tính lỗi'), verified_by = uid, verified_at = now(), updated_at = now()
       WHERE run_id = k.run_id AND item_id = k.item_id AND result IS NOT NULL;
-    PERFORM private.v1_cl_event(k, 'review', jsonb_build_object('decision', was, 'from', pre, 'basis', basis, 'reason', why, 'note', nullif(txt,'')));
+    PERFORM private.v1_cl_event(k, 'review', jsonb_build_object('decision', was, 'from', pre, 'reason', why, 'note', nullif(txt,'')));
     PERFORM private.v1_cl_sync(k.store_id);
   ELSIF _action = 'reject' THEN
     IF k.status NOT IN ('completed','completed_early') THEN RAISE EXCEPTION 'Việc này chưa được đánh dấu xong'; END IF;
@@ -688,11 +681,11 @@ BEGIN
     was := k.review_status;
     own := k.done_date = k.origin_date AND k.done_slot = k.origin_slot;
     PERFORM private.v1_cl_event(k, 'reject', jsonb_build_object('note', txt, 'done_by', private.v1_person_label(k.done_by), 'done_at', k.done_at,
-      'decision', CASE WHEN own AND was IN ('none','done') THEN 'subjective' END, 'basis', CASE WHEN own AND was IN ('none','done') THEN 'other' END));
+      'decision', CASE WHEN own AND was IN ('none','done') THEN 'subjective' END));
     k := private.v1_cl_reopen(k);
     -- Ticked by its own shift without being done: chủ quan. Ticked by another shift: the shift it belongs to is not to blame.
     IF own AND was IN ('none','done') THEN
-      UPDATE public.checklist_tasks SET review_status = 'subjective', reviewed_by = uid, reviewed_at = now(), review_note = txt, review_basis = 'other', review_again = false WHERE id = k.id RETURNING * INTO k;
+      UPDATE public.checklist_tasks SET review_status = 'subjective', reviewed_by = uid, reviewed_at = now(), review_note = txt, review_again = false WHERE id = k.id RETURNING * INTO k;
       UPDATE public.checklist_task_results SET result = 'failed', result_reason = txt, verified_by = uid, verified_at = now(), updated_at = now()
         WHERE run_id = k.run_id AND item_id = k.item_id AND result IS NOT NULL;
     END IF;

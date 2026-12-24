@@ -33,7 +33,7 @@ import {
   staffLists,
   STATUS,
   unexplained,
-  canAddReason,
+  addReasonTo,
   type ActInput,
   type ChecklistDay as Day,
   type Move,
@@ -422,7 +422,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
   const first = t.moves[0];
   const moved = t.moves.filter((m) => m.to_slot).length;
   const missing = unexplained(t);
-  const adding = !missing && !d.can_manage && canAddReason(t) ? t.moves[0] : undefined;
+  const addTo = missing || d.can_manage ? undefined : addReasonTo(t);
   return (
     <article
       className={`rounded-lg border border-l-4 p-3 ${cardTone(t, ahead)}`}
@@ -530,7 +530,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
           )}
           {t.extra_reasons.map((x) => (
             <p key={x.at} className="mt-1 text-sm">
-              <span className="text-muted-foreground">Bổ sung sau: </span>
+              <span className="text-muted-foreground">Bổ sung thêm: </span>
               {reasonText(x.reason)}
               {x.note ? ` (${x.note})` : ""}
             </p>
@@ -538,7 +538,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {d.can_perform && open && !ahead && (
+        {d.can_perform && open && !ahead && !t.block_reason && (
           <Button
             size="sm"
             variant="outline"
@@ -549,7 +549,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
             Chưa làm được
           </Button>
         )}
-        {d.can_perform && (missing || adding) && (
+        {d.can_perform && (missing || addTo) && (
           <Button
             size="sm"
             variant="outline"
@@ -557,7 +557,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
             disabled={pending}
             onClick={() => setPanel(panel === "explain" ? null : "explain")}
           >
-            {adding ? "Bổ sung lý do" : "Ghi lý do"}
+            {addTo ? "Bổ sung lý do" : "Ghi lý do"}
           </Button>
         )}
         <Button
@@ -578,7 +578,8 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
         <ReasonPanel
           t={t}
           action={panel}
-          {...(panel === "explain" && (missing ?? adding) ? { move: (missing ?? adding)! } : {})}
+          {...(panel === "explain" && missing ? { move: missing } : {})}
+          {...(panel === "explain" && addTo ? { addTo } : {})}
           pending={pending}
           onCancel={() => setPanel(null)}
           onSave={act}
@@ -675,6 +676,7 @@ function ReasonPanel({
   t,
   action,
   move,
+  addTo,
   pending,
   onCancel,
   onSave,
@@ -682,6 +684,8 @@ function ReasonPanel({
   t: Task;
   action: "block" | "explain";
   move?: Move;
+  /** Adds to the reason of this shift instead of giving the first one. */
+  addTo?: number;
   pending: boolean;
   onCancel: () => void;
   onSave: Save;
@@ -693,9 +697,11 @@ function ReasonPanel({
     <div className="mt-3 space-y-3 rounded-lg bg-muted/60 p-3 text-sm">
       <fieldset className="space-y-1">
         <legend className="mb-1 font-medium">
-          {move
-            ? `Vì sao ${SLOTS[move.from_slot].toLowerCase()} ${dm(move.from_date)} chưa xong?`
-            : "Vì sao chưa làm được?"}
+          {addTo
+            ? "Bổ sung thêm lý do gì? Lý do đã gửi vẫn giữ nguyên."
+            : move
+              ? `Vì sao ${SLOTS[move.from_slot].toLowerCase()} ${dm(move.from_date)} chưa xong?`
+              : "Vì sao chưa làm được?"}
         </legend>
         {Object.entries(REASONS).map(([k, v]) => (
           <label
@@ -724,6 +730,7 @@ function ReasonPanel({
         <summary className="min-h-10 cursor-pointer">Thêm ảnh ({paths.length})</summary>
         <FileUpload kind="runs" id={t.run_id} onUploaded={(p) => setPaths((x) => [...x, p])} />
       </details>
+      <p className="text-xs">Gửi rồi thì không sửa được. Hãy xem lại trước khi gửi.</p>
       <div className="flex gap-2">
         <Button
           className="min-h-11 flex-1"
@@ -736,7 +743,7 @@ function ReasonPanel({
               reason,
               note,
               paths,
-              ...(move ? { seq: move.seq } : {}),
+              ...(move || addTo ? { seq: move?.seq ?? addTo } : {}),
             })
           }
         >
@@ -951,7 +958,6 @@ function TaskDialog({
                     {e.action === "review" && e.detail["decision"]
                       ? `: ${e.detail["from"] ? `đổi từ “${REVIEW[e.detail["from"] as "done"]?.label ?? ""}” thành ` : ""}“${REVIEW[e.detail["decision"] as "done"]?.label ?? ""}”`
                       : ""}
-                    {e.detail["basis"] === "agree" ? ", đồng ý với lý do nhân viên đã báo" : ""}
                     {e.detail["reason"] ? `: ${reasonText(String(e.detail["reason"]))}` : ""}
                     {e.detail["done_by"] ? ` (người đã tick: ${e.detail["done_by"]})` : ""}
                     {e.detail["note"] ? ` · ${e.detail["note"]}` : ""}

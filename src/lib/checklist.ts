@@ -66,6 +66,8 @@ export type Move = {
   reported_at: string | null;
   /** Nobody of that shift wrote a reason, so the manager did when confirming. */
   by_manager: boolean;
+  /** Written by the person looking at it. */
+  mine: boolean;
   started_by: string | null;
   assigned_to: string | null;
   at: string;
@@ -73,14 +75,11 @@ export type Move = {
 /** One conclusion of a manager. Never changed afterwards: a new one is added. */
 export type Decision = {
   decision: Exclude<ReviewStatus, "none">;
-  /** "Tính lỗi" only: agrees with the staff reason, or rests on the manager's own note. */
-  basis?: Basis;
   reason?: Reason;
   note?: string;
   by: string | null;
   at: string;
 };
-export type Basis = "agree" | "other";
 export type Task = {
   id: string;
   store_id: string;
@@ -117,13 +116,12 @@ export type Task = {
   review_status: ReviewStatus;
   reviewed_at: string | null;
   review_note: string;
-  review_basis: Basis | null;
   /** Something changed after the conclusion. It stands until a manager looks again. */
   review_again: boolean;
   /** Oldest first. */
   decisions: Decision[];
-  /** What staff added after a conclusion, beside their first reason. */
-  extra_reasons: { reason: Reason; note?: string; by: string | null; at: string }[];
+  /** What staff added to a reason already sent. seq = the shift it is about, 1 = the one a manager judges. */
+  extra_reasons: { seq: number; reason: Reason; note?: string; by: string | null; at: string }[];
   assigned_to: string | null;
   assigned_name: string | null;
   first_name: string | null;
@@ -205,20 +203,24 @@ export const unexplained = (t: Pick<Task, "moves" | "review_status">) =>
   t.moves.find(
     (m) => !m.reason && (m.seq > 1 || ["pending", "subjective"].includes(t.review_status)),
   );
-/** A manager concluded "Tính lỗi" or "Chờ xác minh" on a reason already given: staff may add to it. */
-export const canAddReason = (t: Pick<Task, "moves" | "review_status" | "reviewed_at">) =>
-  !!t.reviewed_at && !!t.moves[0]?.reason && ["pending", "subjective"].includes(t.review_status);
-/** What staff said, which a manager can agree with. A reason the manager wrote is not one. */
-export const staffReason = (t: Pick<Task, "moves" | "block_reason" | "extra_reasons">) => {
+/**
+ * A reason that was sent cannot be changed (Owner 2026-12-24), only added to: which shift the addition is about.
+ * The shift that reported "Chưa làm được" now, or the first shift when it is the reader's own reason or a manager concluded on it.
+ */
+export const addReasonTo = (
+  t: Pick<
+    Task,
+    "status" | "moves" | "carry_count" | "block_reason" | "review_status" | "reviewed_at"
+  >,
+) => {
+  if (t.status === "blocked" && t.block_reason) return t.carry_count + 1;
   const m = t.moves[0];
-  return (m ? (m.by_manager ? null : m.reason) : t.block_reason) ?? t.extra_reasons[0]?.reason;
+  return m?.reason &&
+    (m.mine || t.reviewed_at) &&
+    ["pending", "subjective"].includes(t.review_status)
+    ? 1
+    : undefined;
 };
-/** Same rule as brewsip_checklist_act: only "Tính lỗi" can need words from the manager. */
-export const needsBasisNote = (
-  decision: ReviewStatus,
-  basis: Basis | null,
-  said: Reason | null | undefined,
-) => decision === "subjective" && (!said || basis === "other");
 /** Waits for a manager: no conclusion yet, "Chờ xác minh", or something changed after the conclusion. */
 export const needsReview = (t: Pick<Task, "review_status" | "review_again">) =>
   t.review_status === "pending" || t.review_again;
@@ -321,12 +323,15 @@ export const actInput = z
     paths: z.array(pathSchema).max(10).optional(),
     sop_ok: z.boolean().optional(),
     employee: z.uuid().nullable().optional(),
-    decision: z.enum(["objective", "subjective", "pending", "done"]).optional(),
-    basis: z.enum(["agree", "other"]).optional(),
+    decision: z.enum(["objective", "subjective", "done"]).optional(),
   })
   .refine((d) => !["block", "explain"].includes(d.action) || !!d.reason, {
     message: "Chọn lý do chưa làm được.",
     path: ["reason"],
+  })
+  .refine((d) => d.decision !== "subjective" || !!d.note?.trim(), {
+    message: "Ghi lý do vì sao tính lỗi.",
+    path: ["note"],
   })
   .refine((d) => d.reason !== "other" || !!d.note?.trim(), {
     message: "Ghi rõ lý do khác là gì.",

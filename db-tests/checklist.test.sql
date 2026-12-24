@@ -75,7 +75,7 @@ select t('unfinished costs nothing by itself', (select bool_and(private.v1_cl_re
 select t('a handed-over task given to somebody: allowed', go(11,'Lau quầy','assign',jsonb_build_object('employee',u(109)))='OK');
 select t('…the person it belonged to stays responsible', k.helper_id=u(109) and (select q.assigned_to=u(106) from checklist_task_results q where q.run_id=k.run_id and q.item_id=k.item_id)
   and (select x->>'assigned_to'=u(109)::text and not x ? 'helper_id' from jsonb_array_elements(day(9)->'tasks') x where x->>'label'='Lau quầy')) from task('Lau quầy') k;
-select t('explain later, once', go(6,'Lau quầy','explain','{"reason":"understaffed"}')='OK' and go(6,'Lau quầy','explain','{"reason":"busy"}') like '%đã có lý do%');
+select t('explain later; a second one is added, the first stays', go(6,'Lau quầy','explain','{"reason":"understaffed"}')='OK' and go(6,'Lau quầy','explain','{"reason":"busy"}') ='OK');
 select t('explanation stored', (select reason='understaffed' and reported_by=u(6) from checklist_task_transfers where task_id=(task('Lau quầy')).id and seq=1));
 select t('next shift finishes the original: allowed', go(9,'Lau quầy','done')='OK');
 select t('next shift finishes the original', k.status='completed' and k.done_slot='afternoon' and k.done_by=u(9) and k.review_status='pending') from task('Lau quầy') k;
@@ -86,7 +86,7 @@ select t('own shift working on late = still a miss: allowed', go(6,'Cân bột',
 select t('own shift working on late = still a miss', k.review_status='pending' and k.done_by=u(6)) from task('Cân bột') k;
 
 -- Review
-select t('reviewer needs a note for chủ quan', go(4,'Cân bột','review','{"decision":"subjective"}') like '%Ghi căn cứ%');
+select t('reviewer needs a note for chủ quan', go(4,'Cân bột','review','{"decision":"subjective"}') like '%Ghi lý do%');
 select t('chủ quan', go(4,'Cân bột','review','{"decision":"subjective","note":"Có thời gian"}')='OK' and private.v1_cl_result(task('Cân bột'))='missed');
 select t('khách quan', go(4,'Rửa máy','review','{"decision":"objective"}')='OK' and private.v1_cl_result(task('Rửa máy'))='exempt');
 insert into shift_run_details(run_id,store_id,staff_ids,shift_revenue,entered_by) select run_id,u(903),array[u(106),u(109)],5000000,u(4) from task('Rửa máy') r;
