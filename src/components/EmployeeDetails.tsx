@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -163,7 +164,7 @@ const pay = (base: number | null, hourly: number | null) =>
  * N1: salary of one employee. The database decides who sees it (Owner; Operating Partner and
  * Partner of the store; Manager with the Owner's tick; the person themself) and who may change it
  * (Owner; Operating Partner of the store for anyone below OP; Partner of the store for lower roles;
- * never themself). Every change is kept in history.
+ * Manager only the first salary of a Staff / Shift Leader; never themself). Every change is kept in history.
  */
 function SalarySection({ employeeId }: { employeeId: string }) {
   const { access } = useAuth();
@@ -194,7 +195,21 @@ function SalarySection({ employeeId }: { employeeId: string }) {
         </Button>
       )}
       {editing && (
-        <SalaryForm employeeId={employeeId} current={c.current} onDone={() => setEditing(false)} />
+        <SalaryForm
+          employeeId={employeeId}
+          current={c.current}
+          firstOnly={!!c.first_only}
+          onDone={() => setEditing(false)}
+        />
+      )}
+      {c.by_proposal && c.current && (
+        <p className="text-sm text-muted-foreground">
+          Muốn đổi mức lương này, bạn gửi đề xuất ở{" "}
+          <Link to="/xet-tang-luong" className="underline">
+            Xét tăng lương
+          </Link>{" "}
+          để cấp trên duyệt.
+        </p>
       )}
       {c.history.length > 0 && (
         <details className="text-sm">
@@ -230,10 +245,12 @@ function SalarySection({ employeeId }: { employeeId: string }) {
 function SalaryForm({
   employeeId,
   current,
+  firstOnly,
   onDone,
 }: {
   employeeId: string;
   current: { base_salary: number | null; hourly_rate: number | null } | null;
+  firstOnly: boolean;
   onDone: () => void;
 }) {
   const save = useServerFn(saveCompensation);
@@ -326,6 +343,12 @@ function SalaryForm({
         Bảng lương tính mức mới từ ngày áp dụng, các ngày trước đó giữ mức cũ. Người mới thì nhập
         đúng ngày bắt đầu làm.
       </p>
+      {firstOnly && (
+        <p className="text-sm font-medium">
+          Kiểm tra kỹ trước khi lưu: lưu xong bạn không tự sửa được nữa, muốn đổi phải gửi đề xuất ở
+          Xét tăng lương.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={m.isPending || (!hourly.trim() && !base.trim())}>
