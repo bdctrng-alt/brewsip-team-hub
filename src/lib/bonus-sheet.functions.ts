@@ -8,8 +8,6 @@ import {
   sheetDecideInput,
   sheetReopenInput,
   sheetSaveInput,
-  shiftDetailInput,
-  taskResultInput,
   timesheetInput,
 } from "./bonus-sheet";
 
@@ -46,18 +44,6 @@ export const saveBonusSettings = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(settingsInput)
   .handler(async ({ data }) => (await load()).saveSettings(data));
-export const getRunKpi = createServerFn({ method: "GET" })
-  .middleware([attachSession])
-  .inputValidator(z.object({ run: z.uuid() }))
-  .handler(async ({ data }) => (await load()).readRunKpi(data.run));
-export const saveShiftDetail = createServerFn({ method: "POST" })
-  .middleware([attachSession])
-  .inputValidator(shiftDetailInput)
-  .handler(async ({ data }) => (await load()).saveShiftDetail(data));
-export const saveTaskResult = createServerFn({ method: "POST" })
-  .middleware([attachSession])
-  .inputValidator(taskResultInput)
-  .handler(async ({ data }) => (await load()).saveTaskResult(data));
 export const getBonusSettings = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .handler(async () => (await load()).readSettings());

@@ -152,7 +152,7 @@ function StoreSheet({
           </>
         )}
         {open && saved && (
-          <PersonDetail p={open} settings={saved.settings} onClose={() => setOpen(null)} />
+          <PersonDetail p={open} settings={saved.settings} own onClose={() => setOpen(null)} />
         )}
       </section>
     );
@@ -254,7 +254,8 @@ function StoreSheet({
       )}
       <p className="text-sm text-muted-foreground">
         Tổng điểm (KPI) = Điểm checklist (tạm tính 100 nếu chưa được giao việc) − Điểm trừ vi phạm
-        đã duyệt, thấp nhất là 0. Tiền thưởng chỉ tính khi đã nhập giờ làm.
+        đã duyệt + Điểm chủ động, thấp nhất là 0, có thể vượt 100. Tiền thưởng chỉ tính khi đã nhập
+        giờ làm.
       </p>
       <div className="overflow-x-auto rounded-xl border">
         <Table className="stack-table">
@@ -328,6 +329,7 @@ function StoreSheet({
                       <b>{pct(p.kpi_score)}</b>
                       <span className="block text-xs text-muted-foreground">
                         {pct(p.checklist_score)} − {p.violation_points}
+                        {p.initiative_points ? ` + ${p.initiative_points}` : ""}
                       </span>
                     </>
                   )}
@@ -395,7 +397,9 @@ function StoreSheet({
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
         Bấm vào tên nhân viên để xem chi tiết checklist, vi phạm và cách tính từng khoản thưởng.
-        Quản lý, Partner, Operating Partner không được chia các quỹ thưởng này.
+        Quản lý, Partner, Operating Partner không được chia các quỹ thưởng này. Quỹ không tăng khi
+        có người hệ số trên 1: phần thêm lấy từ tiền quỹ còn dư, thiếu thì mọi người giảm đều theo
+        tỷ lệ.
       </p>
       {open && settings && (
         <PersonDetail p={open} settings={settings} onClose={() => setOpen(null)} />
@@ -428,7 +432,7 @@ function PersonSummary({ p }: { p: BonusPerson }) {
   return (
     <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
       <Fact label="Giờ làm" value={`${hrs(p.hours)} giờ`} />
-      <Fact label="Tổng điểm (KPI)" value={`${pct(p.kpi_score)} · hệ số ${coefText(p.coef)}`} />
+      <Fact label="Điểm checklist và vi phạm" value={pct(p.kpi_score)} />
       <Fact label="Vi phạm" value={`${p.violation_count} lần · ${p.violation_points} điểm`} />
       <Fact label="Tổng thưởng" value={vnd(p.total)} />
     </dl>
@@ -438,15 +442,20 @@ function PersonSummary({ p }: { p: BonusPerson }) {
 function PersonDetail({
   p,
   settings,
+  own = false,
   onClose,
 }: {
   p: BonusPerson;
   settings: BonusSettings;
+  /** The person's own page: amounts without the coefficient, which also counts points they are not told about (Owner 2026-12-24). */
+  own?: boolean;
   onClose: () => void;
 }) {
   const share = (fund: number, coef: number, amount: number, ok: boolean, why: string | null) =>
     ok
-      ? `${vnd(fund)} × ${hrs(p.hours)} giờ / tổng giờ cả cửa hàng × hệ số ${coefText(coef)} = ${vnd(amount)}`
+      ? own
+        ? vnd(amount)
+        : `${vnd(fund)} × ${hrs(p.hours)} giờ / tổng giờ cả cửa hàng × hệ số ${coefText(coef)} = ${vnd(amount)}`
       : `0 đ${why ? ` (${why})` : ""}`;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -457,7 +466,9 @@ function PersonDetail({
           đi muộn {p.late_count} lần / {p.late_minutes} phút · nghỉ không phép {p.absences} · bỏ ca{" "}
           {p.abandoned}
         </DialogDescription>
-        <h3 className="mt-2 font-semibold">1. Tổng điểm (KPI)</h3>
+        <h3 className="mt-2 font-semibold">
+          1. {own ? "Điểm checklist và vi phạm" : "Tổng điểm (KPI)"}
+        </h3>
         <ul className="list-disc pl-5 text-sm">
           <li>
             Điểm checklist ={" "}
@@ -466,10 +477,18 @@ function PersonDetail({
               : `${p.weight_done} / ${p.weight_assigned} điểm việc × 100 = ${pct(p.checklist_score)}`}
           </li>
           <li>Tổng điểm vi phạm (đã duyệt) = {p.violation_points}</li>
+          {!own && !!p.initiative_points && (
+            <li>Điểm chủ động (Quản lý cộng, nhân viên không thấy) = {p.initiative_points}</li>
+          )}
           <li>
-            Tổng điểm (KPI) = MAX(0, {pct(p.checklist_score ?? 100)} − {p.violation_points}) ={" "}
-            <b>{pct(p.kpi_score)}</b>
-            {" → "}hệ số <b>{coefText(p.coef)}</b>
+            {own ? "Còn lại" : "Tổng điểm (KPI)"} = {pct(p.checklist_score ?? 100)} −{" "}
+            {p.violation_points}
+            {p.initiative_points ? ` + ${p.initiative_points}` : ""} = <b>{pct(p.kpi_score)}</b>
+            {!own && (
+              <>
+                {" → "}hệ số <b>{coefText(p.coef)}</b>
+              </>
+            )}
             {!p.eligible && p.ineligible_reason
               ? ` (không xét thưởng: ${p.ineligible_reason})`
               : ""}
@@ -864,7 +883,7 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
         Nghỉ không phép hoặc tự ý bỏ ca thì mất thưởng chuyên cần
       </label>
       <h3 className="mt-4 text-sm font-semibold">
-        Thang hệ số KPI (điểm từ … trở lên → hệ số, tối đa 1,0)
+        Thang hệ số KPI (điểm từ … trở lên → hệ số, tối đa 1,5)
       </h3>
       <div className="mt-2 flex flex-wrap gap-3">
         {f.bands.map((b, i) => (

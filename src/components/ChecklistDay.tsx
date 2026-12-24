@@ -41,7 +41,6 @@ import {
   type SlotInfo,
   type Task,
 } from "@/lib/checklist";
-import { vnd } from "@/lib/revenue";
 
 const SELECT = "h-11 w-full rounded-md border bg-background px-3";
 const CHIP = "rounded-full px-2 py-0.5 text-xs font-medium";
@@ -82,7 +81,6 @@ export function useTaskAction(onDone?: (t: Task) => void) {
           "v1-checklist-report",
           "v1-inbox",
           "v1-shift",
-          "v1-run-kpi",
           "v1-progress",
         ].map((k) => client.invalidateQueries({ queryKey: [k] })),
       ),
@@ -292,8 +290,7 @@ function ManagerDay({ d }: { d: Day }) {
           <SlotCard key={s.slot} s={s} tasks={d.tasks.filter((t) => ofSlot(t, d.date, s.slot))} />
         ))}
         <p className="text-xs text-muted-foreground md:col-span-3">
-          Doanh thu và số người chỉ để tham khảo khi xem lý do chưa xong, không tự miễn trách nhiệm.
-          Nhập doanh thu ca ở tab “Chấm điểm ca”.
+          Số người chỉ để tham khảo khi xem lý do chưa xong, không tự miễn trách nhiệm.
         </p>
       </section>
       {backlog.length > 0 && (
@@ -334,9 +331,6 @@ function SlotCard({ s, tasks }: { s: SlotInfo; tasks: Task[] }) {
       </div>
       <p>
         Xong {done}/{all.length} việc
-      </p>
-      <p>
-        Doanh thu: <b>{s.revenue === null ? "chưa nhập" : vnd(s.revenue)}</b>
       </p>
       <p>
         Nhân viên: {s.present} người đã chấm công

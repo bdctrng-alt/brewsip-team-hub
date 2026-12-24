@@ -74,6 +74,32 @@ it("a month without checklist is 'Chưa đủ dữ liệu', not 100 points", asy
   expect(screen.queryByText("/ 100 điểm")).toBeNull();
 });
 
+it("staff see checklist and violations only, no word about points a manager adds", async () => {
+  call.mockResolvedValue([
+    {
+      store_id: "s",
+      store_name: "TP",
+      month: "2026-12",
+      kpi_score: 92,
+      checklist_score: 97,
+      tasks_done: 30,
+      tasks_assigned: 31,
+      violation_points: 5,
+      violations: [{ date: "2026-12-02", name: "Đi muộn", points: 5 }],
+      coef: 1,
+      coef_bands: [{ min: 95, coef: 1 }],
+      late_count: 1,
+      eligible: true,
+      ineligible_reason: null,
+    },
+  ]);
+  show(<MyKpiCard />);
+  expect(await screen.findByText("92")).toBeInTheDocument();
+  const text = document.body.textContent ?? "";
+  expect(text).toContain("Điểm này = điểm checklist − điểm vi phạm");
+  expect(text).not.toMatch(/chủ động|quản lý|hệ số|Điểm KPI/i);
+});
+
 it("P2: the month table asks for the whole month once", async () => {
   call.mockResolvedValue([]);
   show(<AttendanceMonth store="s" today="2026-12-23" onPick={() => {}} />);

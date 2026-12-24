@@ -2,7 +2,6 @@ import { v1Caller } from "./v1.server";
 import { contractOf } from "./contract.server";
 import { can } from "./access";
 import {
-  completionReady,
   fileExtension,
   type MaterialInput,
   type TemplateInput,
@@ -10,8 +9,6 @@ import {
   type Completion,
   type Category,
   type Template,
-  type Run,
-  type ItemResponse,
 } from "./operations";
 async function caller() {
   const ctx = await v1Caller();
@@ -189,7 +186,6 @@ export async function acknowledge(input: { id: string; revision: number }) {
 }
 export async function readChecklists(input: {
   store?: string | undefined;
-  date: string;
   kind?: string | undefined;
   q?: string | undefined;
   page?: number | undefined;
@@ -202,30 +198,14 @@ export async function readChecklists(input: {
     .order("updated_at", { ascending: false })
     .order("id")
     .range((page - 1) * 20, page * 20 - 1);
-  let r = supabase
-    .from("checklist_shift_runs")
-    .select("*", { count: "exact" })
-    .eq("run_date", input.date)
-    .order("created_at", { ascending: false })
-    .order("id")
-    .range((page - 1) * 20, page * 20 - 1);
-  if (input.store) {
-    t = t.eq("store_id", input.store);
-    r = r.eq("store_id", input.store);
-  }
-  if (input.kind) {
-    t = t.eq("kind", input.kind);
-    r = r.eq("kind", input.kind);
-  }
+  if (input.store) t = t.eq("store_id", input.store);
+  if (input.kind) t = t.eq("kind", input.kind);
   if (input.q) t = t.ilike("name", `%${input.q.replace(/[%_]/g, "")}%`);
-  const [templates, runs] = await Promise.all([t, r]);
+  const templates = await t;
   failure(templates.error, "Không tải được mẫu checklist.");
-  failure(runs.error, "Không tải được phiên checklist.");
   return {
     templates: (templates.data ?? []) as Template[],
-    runs: (runs.data ?? []) as Run[],
     templateCount: templates.count ?? 0,
-    runCount: runs.count ?? 0,
   };
 }
 export async function writeTemplate(input: TemplateInput) {
@@ -318,84 +298,6 @@ export async function startDayRuns(input: { store_id: string; run_date: string }
     ids.push(run.id);
   }
   return { count: ids.length };
-}
-export async function readRun(id: string) {
-  const { supabase } = await caller();
-  const [r, q] = await Promise.all([
-    supabase.from("checklist_shift_runs").select("*").eq("id", id).single(),
-    supabase.from("checklist_item_responses").select("*").eq("run_id", id),
-  ]);
-  failure(r.error, "Không có quyền xem phiên checklist.");
-  failure(q.error);
-  return { run: r.data as Run, responses: (q.data ?? []) as ItemResponse[] };
-}
-export async function writeResponse(input: {
-  run_id: string;
-  item_id: string;
-  completed: boolean;
-  note: string;
-  evidence_paths: string[];
-}) {
-  const { supabase, access } = await caller();
-  const run = await supabase
-    .from("checklist_shift_runs")
-    .select("store_id,status")
-    .eq("id", input.run_id)
-    .single();
-  failure(run.error);
-  if (!run.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
-  if (run.data.status !== "open" || !can(access, "checklist.perform", run.data.store_id))
-    throw new Error("Phiên đã hoàn thành hoặc bạn không có quyền thực hiện.");
-  const r = await supabase
-    .from("checklist_item_responses")
-    .upsert(
-      { ...input, store_id: run.data.store_id, performed_by: access.userId },
-      { onConflict: "run_id,item_id" },
-    );
-  failure(r.error);
-  return { saved: true };
-}
-/** "Khách đông" + "Ghi chú" for a shift; the database allows it only while the run is open. */
-export async function writeRunInfo(input: { id: string; busy: boolean; note: string }) {
-  const { supabase, access } = await caller();
-  const r = await supabase
-    .from("checklist_shift_runs")
-    .select("store_id,status")
-    .eq("id", input.id)
-    .single();
-  failure(r.error);
-  if (!r.data || r.data.status !== "open" || !can(access, "checklist.perform", r.data.store_id))
-    throw new Error("Phiên ca đã hoàn thành hoặc bạn không có quyền ghi.");
-  const saved = await supabase
-    .from("checklist_shift_runs")
-    .update({ busy: input.busy, note: input.note || null })
-    .eq("id", input.id)
-    .eq("status", "open")
-    .select("id")
-    .single();
-  failure(saved.error);
-  return { saved: true };
-}
-export async function finishRun(id: string) {
-  const { supabase, access } = await caller();
-  const r = await supabase.from("checklist_shift_runs").select("*").eq("id", id).single();
-  failure(r.error);
-  if (!r.data) throw new Error("Không tìm thấy bản ghi hoặc không có quyền truy cập.");
-  if (!can(access, "checklist.close", r.data.store_id))
-    throw new Error("Chỉ Trưởng ca hoặc Quản lý được xác nhận hoàn thành và đóng ca.");
-  const q = await supabase.from("checklist_item_responses").select("*").eq("run_id", id);
-  failure(q.error);
-  if (!completionReady((r.data as Run).template_snapshot.items, (q.data ?? []) as ItemResponse[]))
-    throw new Error("Chưa hoàn thành hạng mục bắt buộc hoặc thiếu ảnh bằng chứng.");
-  const saved = await supabase
-    .from("checklist_shift_runs")
-    .update({ status: "completed" })
-    .eq("id", id)
-    .eq("status", "open")
-    .select("id")
-    .single();
-  failure(saved.error);
-  return { saved: true };
 }
 export async function uploadFile(data: FormData) {
   const { supabase, access } = await caller();

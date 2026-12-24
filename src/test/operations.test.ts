@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  completionReady,
   currentCompletion,
   fileExtension,
   materialInput,
@@ -27,28 +26,6 @@ describe("Training revision acknowledgments", () => {
       currentCompletion({ id, revision: 1 }, [{ material_id: store, material_revision: 1 }]),
     ).toBe(false);
   });
-});
-describe("Shared checklist required items", () => {
-  it("missing a mandatory response blocks finalization", () =>
-    expect(completionReady([item], [])).toBe(false));
-  it("an unfinished response blocks finalization", () =>
-    expect(
-      completionReady([item], [{ item_id: id, completed: false, evidence_paths: ["photo"] }]),
-    ).toBe(false));
-  it("required evidence cannot be replaced by an empty list", () =>
-    expect(completionReady([item], [{ item_id: id, completed: true, evidence_paths: [] }])).toBe(
-      false,
-    ));
-  it("complete mandatory response with evidence allows finalization", () =>
-    expect(
-      completionReady([item], [{ item_id: id, completed: true, evidence_paths: ["photo"] }]),
-    ).toBe(true));
-  it("optional item is not needed to finalize", () =>
-    expect(completionReady([{ ...item, required: false }], [])).toBe(true));
-  it("one response for another item never satisfies a required item", () =>
-    expect(
-      completionReady([item], [{ item_id: store, completed: true, evidence_paths: ["photo"] }]),
-    ).toBe(false));
 });
 describe("Operational role rules", () => {
   const access = (role: "partner" | "manager" | "shift_leader" | "staff"): Access => ({

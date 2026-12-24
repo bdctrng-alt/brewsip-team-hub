@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import { Gauge } from "lucide-react";
 import { getMyKpi } from "@/lib/mykpi.functions";
-import { bandsText, kpiNum, scoreTone } from "@/lib/mykpi";
+import { kpiNum, scoreTone } from "@/lib/mykpi";
 import { localDate } from "@/lib/performance";
 import { useAuth } from "@/components/AuthProvider";
 import { LoadError } from "@/components/LoadError";
@@ -17,7 +17,8 @@ const TONE = {
 
 /**
  * Owner 2026-12-20: staff see their KPI points on Tổng quan so they know how much it matters.
- * Same live numbers as Bảng thưởng tháng (SQL 46); points only, no money.
+ * Points of checklist and violations only, no money. The bonus also counts points a manager adds,
+ * which staff are not told about (Owner 2026-12-24): never write a formula for the whole KPI here.
  * `compact` (staff home) keeps the score and the bonus effect, and folds the working under a tap.
  */
 export function MyKpiCard({ compact = false }: { compact?: boolean }) {
@@ -39,10 +40,10 @@ export function MyKpiCard({ compact = false }: { compact?: boolean }) {
       className={
         compact ? "mb-4 rounded-xl border bg-card p-4" : "mb-5 rounded-xl border bg-card p-5"
       }
-      aria-label="Điểm KPI của bạn"
+      aria-label="Điểm checklist và vi phạm của bạn"
     >
       <h2 className="mb-3 flex items-center gap-2 font-semibold">
-        <Gauge className="size-5" /> Điểm KPI tháng {Number(m)}/{y} của bạn
+        <Gauge className="size-5" /> Điểm checklist và vi phạm tháng {Number(m)}/{y}
       </h2>
       <div className="space-y-4">
         {rows.map((k) => (
@@ -99,19 +100,16 @@ export function MyKpiCard({ compact = false }: { compact?: boolean }) {
                   )}
                 </li>
                 <li>
-                  Hệ số thưởng hiệu suất
+                  Thưởng hiệu suất
                   {k.checklist_score === null ? " (tạm tính theo vi phạm)" : ""}:{" "}
-                  <b className={TONE[scoreTone(k)]}>{kpiNum(k.coef)}</b>
-                  {k.coef >= 1
-                    ? " (được đủ thưởng)"
-                    : k.coef > 0
-                      ? " (thưởng bị giảm)"
-                      : " (không có thưởng hiệu suất)"}
+                  <b className={TONE[scoreTone(k)]}>
+                    {k.coef >= 1 ? "được đủ" : k.coef > 0 ? "đang bị giảm" : "chưa có"}
+                  </b>
                 </li>
               </ul>
               <p className="text-xs text-muted-foreground">
-                Điểm KPI = điểm checklist − điểm vi phạm. Điểm càng cao thưởng cuối tháng càng
-                nhiều: {bandsText(k.coef_bands)}.{" "}
+                Điểm này = điểm checklist − điểm vi phạm. Điểm càng cao thưởng cuối tháng càng
+                nhiều. Mức thưởng cuối cùng do cửa hàng chốt cuối tháng.{" "}
                 <Link to="/vi-pham" className="underline underline-offset-2">
                   Xem vi phạm
                 </Link>

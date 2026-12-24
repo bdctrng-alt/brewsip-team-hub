@@ -5,8 +5,6 @@ import {
   startRun,
   writeMaterial,
   writeTemplate,
-  writeResponse,
-  finishRun,
   uploadFile,
   signedFile,
 } from "@/lib/operations.server";
@@ -134,29 +132,6 @@ describe("Operations server paths (isolated synthetic client, not live CRUD)", (
         sort_order: 0,
       }),
     ).rejects.toThrow(/Gửi duyệt/);
-  });
-  it("closed shared run rejects response before writes", async () => {
-    responses.push({ data: { store_id: store, status: "completed" }, error: null });
-    await expect(
-      writeResponse({ run_id: id, item_id: id, completed: true, note: "", evidence_paths: [] }),
-    ).rejects.toThrow("Phiên đã hoàn thành");
-    expect(chain["upsert"]!).not.toHaveBeenCalled();
-  });
-  it("mandatory items prevent server finalization", async () => {
-    responses.push(
-      {
-        data: {
-          store_id: store,
-          template_snapshot: {
-            items: [{ id, label: "Quầy", required: true, evidence_required: true }],
-          },
-        },
-        error: null,
-      },
-      { data: [], error: null },
-    );
-    await expect(finishRun(id)).rejects.toThrow("Chưa hoàn thành hạng mục bắt buộc");
-    expect(chain["update"]!).not.toHaveBeenCalled();
   });
   it("HTML files never reach Storage upload", async () => {
     const data = new FormData();

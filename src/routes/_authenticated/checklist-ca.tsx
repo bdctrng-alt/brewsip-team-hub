@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { can } from "@/lib/access";
 import { listChecklists } from "@/lib/operations.functions";
 import { kinds, weekdayText, type Template } from "@/lib/operations";
-import { TemplateForm, ShiftDetails } from "@/components/ChecklistForms";
+import { TemplateForm } from "@/components/ChecklistForms";
 import { OperationError, Pagination } from "@/components/OperationalUI";
 import { ChecklistDay, useChecklistDay } from "@/components/ChecklistDay";
 import { ChecklistBacklog } from "@/components/ChecklistBacklog";
@@ -52,7 +52,6 @@ function Checklists() {
   const fetch = useServerFn(listChecklists);
   const data: Parameters<typeof fetch>[0]["data"] = {
     ...(store && store !== "all" ? { store } : {}),
-    date,
     ...(search.q ? { q: search.q } : {}),
     ...(search.kind === "shift" ||
     search.kind === "opening" ||
@@ -65,11 +64,10 @@ function Checklists() {
   const rows = useQuery({
     queryKey: ["v1-checklists", access?.userId, data],
     queryFn: () => fetch({ data }),
-    enabled: !!access && (search.tab === "runs" || search.tab === "templates"),
+    enabled: !!access && search.tab === "templates",
     retry: false,
   });
   const [edit, setEdit] = useState<Template | null | undefined>();
-  const [detail, setDetail] = useState<string | null>(null);
   const manage = store !== "all" && can(access, "content.manage", store);
   const day = useChecklistDay(store);
   const waiting = day.data?.tasks.filter((t) => t.review_status === "pending").length;
@@ -87,7 +85,6 @@ function Checklists() {
         ]
       : []),
     ...(reports ? [["bao-cao", "Báo cáo"]] : []),
-    ["runs", "Chấm điểm ca"],
     ["templates", "Mẫu checklist"],
   ] as [string, string][];
   const tab = tabs.some(([k]) => k === search.tab) ? search.tab! : "today";
@@ -140,17 +137,9 @@ function Checklists() {
       {tab === "ton-dong" && <ChecklistBacklog store={store} />}
       {tab === "chu-dong" && <InitiativePoints store={store} />}
       {tab === "bao-cao" && <ChecklistReport store={store} />}
-      {(templates || tab === "runs") && (
+      {templates && (
         <>
-          <div className="mb-4 grid gap-3 sm:grid-cols-3">
-            <Input
-              type="date"
-              aria-label="Ngày checklist"
-              value={date}
-              onChange={(e) => {
-                void navigate({ search: (p) => ({ ...p, date: e.target.value, page: 1 }) });
-              }}
-            />
+          <div className="mb-4 grid gap-3 sm:grid-cols-2">
             <select
               aria-label="Lọc loại checklist"
               className="h-10 rounded-md border bg-background px-3"
@@ -166,19 +155,17 @@ function Checklists() {
                 </option>
               ))}
             </select>
-            {templates && (
-              <Input
-                aria-label="Tìm mẫu checklist"
-                placeholder="Tìm mẫu checklist…"
-                value={search.q ?? ""}
-                onChange={(e) => {
-                  void navigate({
-                    search: (p) => ({ ...p, q: e.target.value, page: 1 }),
-                    replace: true,
-                  });
-                }}
-              />
-            )}
+            <Input
+              aria-label="Tìm mẫu checklist"
+              placeholder="Tìm mẫu checklist…"
+              value={search.q ?? ""}
+              onChange={(e) => {
+                void navigate({
+                  search: (p) => ({ ...p, q: e.target.value, page: 1 }),
+                  replace: true,
+                });
+              }}
+            />
           </div>
           {rows.isPending ? (
             <p role="status">Đang tải checklist…</p>
@@ -194,7 +181,7 @@ function Checklists() {
                 Thử lại
               </Button>
             </div>
-          ) : templates ? (
+          ) : (
             <>
               <div className="grid gap-4 md:grid-cols-2">
                 {rows.data?.templates.map((t) => (
@@ -245,46 +232,6 @@ function Checklists() {
                 }}
               />
             </>
-          ) : (
-            <>
-              <div className="space-y-3">
-                {rows.data?.runs.map((r) => (
-                  <article
-                    key={r.id}
-                    className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-[1fr_auto]"
-                  >
-                    <div>
-                      <h2 className="font-semibold">
-                        {r.template_snapshot.name}
-                        {r.shift && r.shift !== r.template_snapshot.name ? ` · ${r.shift}` : ""}
-                      </h2>
-                      <p className="text-sm text-muted-foreground">
-                        {access?.stores.find((s) => s.id === r.store_id)?.store_name} ·{" "}
-                        {kinds[r.kind]}
-                      </p>
-                      <p className="mt-1 text-sm">
-                        {r.status === "completed" ? "Đã xong" : "Đang làm"}
-                      </p>
-                    </div>
-                    <Button variant="outline" onClick={() => setDetail(r.id)}>
-                      Xem và chấm điểm
-                    </Button>
-                  </article>
-                ))}
-              </div>
-              {!rows.data?.runs.length && (
-                <p className="rounded-xl border p-8 text-center text-muted-foreground">
-                  Ngày này chưa có checklist nào.
-                </p>
-              )}
-              <Pagination
-                page={page}
-                count={rows.data?.runCount ?? 0}
-                onPage={(p) => {
-                  void navigate({ search: (prev) => ({ ...prev, page: p }) });
-                }}
-              />
-            </>
           )}
         </>
       )}
@@ -295,7 +242,6 @@ function Checklists() {
           onClose={() => setEdit(undefined)}
         />
       )}
-      {detail && <ShiftDetails id={detail} onClose={() => setDetail(null)} />}
     </>
   );
 }

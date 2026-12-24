@@ -39,8 +39,8 @@ function useInitiativeWrite<T>(action: (d: T) => Promise<unknown>, onSaved?: () 
     onSuccess: async () => {
       setError("");
       await Promise.all(
-        ["v1-initiative", "v1-checklist-report", "v1-inbox"].map((k) =>
-          client.invalidateQueries({ queryKey: [k] }),
+        ["v1-initiative", "v1-checklist-report", "v1-inbox", "v1-bonus", "v1-staff-scores"].map(
+          (k) => client.invalidateQueries({ queryKey: [k] }),
         ),
       );
       onSaved?.();
@@ -77,7 +77,7 @@ export function InitiativePoints({ store }: { store: string }) {
     <>
       <p className="mb-4 rounded-lg bg-muted p-3 text-sm">
         Chỉ Quản lý trở lên thấy mục này. Nhân viên tick xong việc không tự được điểm, bạn xem rồi
-        mới cộng. Điểm được ghi riêng, chưa tính vào KPI hay tiền thưởng.
+        mới cộng. Điểm này cộng vào điểm KPI của tháng, tổng có thể vượt 100.
       </p>
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">

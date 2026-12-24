@@ -44,7 +44,6 @@ export const listChecklists = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
       store: z.uuid().optional(),
-      date: z.iso.date(),
       kind: z.enum(["shift", "opening", "handover", "closing"]).optional(),
       q: z.string().max(200).optional(),
       page: z.number().int().positive().optional(),
@@ -69,30 +68,6 @@ export const startDay = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(z.object({ store_id: z.uuid(), run_date: z.iso.date() }))
   .handler(async ({ data }) => (await import("./operations.server")).startDayRuns(data));
-export const getShift = createServerFn({ method: "GET" })
-  .middleware([attachSession])
-  .inputValidator(z.object({ id: z.uuid() }))
-  .handler(async ({ data }) => (await import("./operations.server")).readRun(data.id));
-export const saveResponse = createServerFn({ method: "POST" })
-  .middleware([attachSession])
-  .inputValidator(
-    z.object({
-      run_id: z.uuid(),
-      item_id: z.uuid(),
-      completed: z.boolean(),
-      note: z.string().max(2000),
-      evidence_paths: z.array(pathSchema).max(10),
-    }),
-  )
-  .handler(async ({ data }) => (await import("./operations.server")).writeResponse(data));
-export const saveShiftInfo = createServerFn({ method: "POST" })
-  .middleware([attachSession])
-  .inputValidator(z.object({ id: z.uuid(), busy: z.boolean(), note: z.string().trim().max(2000) }))
-  .handler(async ({ data }) => (await import("./operations.server")).writeRunInfo(data));
-export const completeShift = createServerFn({ method: "POST" })
-  .middleware([attachSession])
-  .inputValidator(z.object({ id: z.uuid() }))
-  .handler(async ({ data }) => (await import("./operations.server")).finishRun(data.id));
 export const uploadOperationalFile = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator((data: FormData) => {
