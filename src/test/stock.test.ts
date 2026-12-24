@@ -7,8 +7,10 @@ import {
   countCsv,
   countLines,
   entryState,
+  logText,
   netAmount,
   num,
+  parsePicks,
   parseQty,
 } from "@/lib/stock";
 import type { Item, Line } from "@/lib/stock";
@@ -25,6 +27,19 @@ describe("Kho", () => {
       undefined,
       undefined,
     ]);
+  });
+  it("says what was just written", () => {
+    const phin = { name: "Phin", unit: "g", sub_unit: null, batch_unit: "phin" };
+    const cup = { name: "Cốc M", unit: "dây", sub_unit: "cái", batch_unit: null };
+    expect(logText(phin, { action: "make", qty: 4 })).toBe("Đã ghi Phin: 4 phin");
+    expect(logText(phin, { action: "waste", qty: 300 })).toBe("Đã ghi đổ bỏ Phin: 300 g");
+    expect(logText(cup, { action: "in", qty: 2, sub: 10 })).toBe("Đã nhận Cốc M: 2 dây + 10 cái");
+    expect(logText(cup, { action: "last" })).toBe("Đã báo sắp hết: Cốc M");
+  });
+  it("reads the numbers for the buttons", () => {
+    expect(parsePicks("8,2, 4  2;0.5")).toEqual([0.5, 2, 4, 8]);
+    for (const bad of ["", "a", "0", "1, -2", "2000", "1 2 3 4 5 6 7 8 9 10 11 12 13"])
+      expect(parsePicks(bad)).toBeUndefined();
   });
   it("writes amounts", () => {
     const m = { unit: "gói", sub_unit: "g" };

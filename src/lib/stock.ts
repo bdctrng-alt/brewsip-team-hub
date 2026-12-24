@@ -19,7 +19,7 @@ export const WASTE = {
 export type Waste = keyof typeof WASTE;
 export const TAPS = {
   one: "Ghi luôn 1",
-  pick: "Chọn số có sẵn 1 đến 6",
+  pick: "Chọn số có sẵn",
   type: "Gõ số",
 } as const;
 export type Tap = keyof typeof TAPS;
@@ -41,6 +41,8 @@ export type Item = {
   last_in: number | null;
   batch_unit: string | null;
   tap: Tap | null;
+  /** The numbers on the buttons; null = 1 to 6. */
+  picks: number[] | null;
   shelf_hours: number | null;
   sort_order: number;
   is_active: boolean;
@@ -159,10 +161,37 @@ export const num = (n: number) =>
   String(Math.round(n * 10) / 10)
     .replace("-0", "0")
     .replace(".", ",");
+export const PICKS = [1, 2, 3, 4, 5, 6];
+/** "2,4, 6 8" as numbers from small to large; undefined = not a list of 1 to 12 numbers. Here a comma only separates. */
+export function parsePicks(text: string) {
+  const list = text
+    .split(/[\s,;]+/)
+    .filter(Boolean)
+    .map(parseQty);
+  if (!list.length || list.length > 12 || list.some((n) => !n || n > 1000)) return undefined;
+  return [...new Set(list as number[])].sort((a, b) => a - b);
+}
 type Amount = { qty: number; sub: number; unit: string; sub_unit: string | null };
 export function amount(a: Amount) {
   const sub = a.sub > 0 ? `${num(a.sub)} ${a.sub_unit ?? ""}` : "";
   return a.qty > 0 || !sub ? `${num(a.qty)} ${a.unit}${sub ? ` + ${sub}` : ""}` : sub;
+}
+/** The notice after one entry of "Ghi nhanh": "Đã ghi Phin: 4 phin". */
+export function logText(
+  i: Pick<Item, "name" | "unit" | "sub_unit" | "batch_unit">,
+  d: { action: Action; qty?: number | undefined; sub?: number | undefined },
+) {
+  if (d.action === "last") return `Đã báo sắp hết: ${i.name}`;
+  const made = d.action === "make";
+  const unit = made ? (i.batch_unit ?? "") : i.unit;
+  const much = amount({
+    qty: d.qty ?? 0,
+    sub: made ? 0 : (d.sub ?? 0),
+    unit,
+    sub_unit: i.sub_unit,
+  });
+  const what = { make: "ghi", in: "nhận", waste: "ghi đổ bỏ", out: "ghi chuyển quán" }[d.action];
+  return `Đã ${what} ${i.name}: ${much}`;
 }
 /** What is really left of a counted item: the box is taken off what the scale showed. */
 export const netAmount = (l: Amount & { tare: number }) =>
@@ -299,6 +328,7 @@ export const itemInput = z.object({
   order_min: pos,
   batch_unit: unit.nullable(),
   tap: z.enum(["one", "pick", "type"]).nullable(),
+  picks: z.array(z.number().positive().max(1000)).min(1).max(12).nullable(),
   shelf_hours: z.number().min(0.5).max(2000).nullable(),
   is_active: z.boolean(),
 });

@@ -12,8 +12,10 @@ import { dmhm, hm } from "@/lib/checklist";
 import {
   ACTIONS,
   amount,
+  logText,
   num,
   parseQty,
+  PICKS,
   plain,
   WASTE,
   type Item,
@@ -42,21 +44,45 @@ export function useStockDay(store: string, date?: string) {
   });
 }
 
+const WRITING = "Đang ghi…";
+/** Takes back one's own entry of the last 10 minutes. */
+function useUndo() {
+  const fn = useServerFn(fixStock);
+  return useSave(
+    (d: { move: string; name: string }) => fn({ data: { move: d.move, reason: "" } }),
+    [STOCK],
+    undefined,
+    { doing: "Đang bỏ…", done: (d) => `Đã bỏ lần ghi ${d.name}` },
+  );
+}
+type Entry = Omit<LogInput, "id" | "store" | "item"> & { item: Item };
 /** The same entry sent again after a lost connection keeps its id, so it is written once. */
 function useLog(store: string, onDone?: () => void) {
   const fn = useServerFn(logStock);
+  const undo = useUndo();
   const last = useRef<{ key: string; id: string } | null>(null);
-  const save = useSave(
-    async (d: Omit<LogInput, "id" | "store">) => {
+  const written = useRef("");
+  return useSave(
+    async ({ item, ...rest }: Entry) => {
+      const d = { ...rest, item: item.id };
       const key = JSON.stringify(d);
       if (last.current?.key !== key) last.current = { key, id: crypto.randomUUID() };
+      written.current = last.current.id;
       await fn({ data: { ...d, store, id: last.current.id } });
       last.current = null;
     },
     [STOCK],
     onDone,
+    {
+      doing: WRITING,
+      done: (d) => logText(d.item, d),
+      undo: (d) => {
+        const move = written.current;
+        // Goods without a bill are typed one after another in a window that stays open.
+        return d.action === "in" ? undefined : () => undo.run({ move, name: d.item.name });
+      },
+    },
   );
-  return save;
 }
 
 type Open = { kind: "in" | "last" } | { kind: "waste" | "out"; item?: Item; batch?: string } | null;
@@ -64,14 +90,17 @@ type Open = { kind: "in" | "last" } | { kind: "waste" | "out"; item?: Item; batc
 export function StockQuick({ store, d }: { store: string; d: StockDay }) {
   const log = useLog(store);
   const doneFn = useServerFn(finishBatch);
-  const finish = useSave((id: string) => doneFn({ data: { id } }), [STOCK]);
+  const finish = useSave((m: Move) => doneFn({ data: { id: m.id } }), [STOCK], undefined, {
+    doing: WRITING,
+    done: (m) => `Đã ghi dùng hết ${m.item}`,
+  });
   const [open, setOpen] = useState<Open>(null);
   const [typing, setTyping] = useState<Item | null>(null);
   const made = d.items.filter((i) => i.kind === "made" && i.is_active);
   // What Quản lý took in from a bill is on their own page; here the bill itself is enough.
   const own = d.moves.filter((m) => !m.by_bill);
   const off = d.must_punch || log.pending;
-  const make = (i: Item, qty: number) => log.run({ item: i.id, action: "make", qty });
+  const make = (i: Item, qty: number) => log.run({ item: i, action: "make", qty });
   return (
     <div className="space-y-5">
       {d.must_punch && (
@@ -84,7 +113,7 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
           key={m.id}
           m={m}
           disabled={d.must_punch || finish.pending}
-          onFinished={() => finish.run(m.id)}
+          onFinished={() => finish.run(m)}
           onWaste={() => {
             const item = d.items.find((i) => i.id === m.item_id);
             setOpen({ kind: "waste", ...(item ? { item } : {}), batch: m.id });
@@ -112,7 +141,7 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
                   <span className="text-sm text-muted-foreground">mấy {i.batch_unit}?</span>
                 </p>
                 <div className="grid grid-cols-6 gap-2">
-                  {[1, 2, 3, 4, 5, 6].map((n) => (
+                  {(i.picks ?? PICKS).map((n) => (
                     <Button
                       key={n}
                       variant="outline"
@@ -121,10 +150,19 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
                       disabled={off}
                       onClick={() => make(i, n)}
                     >
-                      {n}
+                      {num(n)}
                     </Button>
                   ))}
                 </div>
+                <Button
+                  variant="ghost"
+                  className="mt-2 min-h-11 w-full text-primary"
+                  aria-label={`${i.name} số khác`}
+                  disabled={off}
+                  onClick={() => setTyping(i)}
+                >
+                  Số khác
+                </Button>
               </div>
             ) : (
               <BigButton
@@ -274,8 +312,7 @@ export function moveInfo(m: Move) {
 }
 
 function MoveList({ moves }: { moves: Move[] }) {
-  const fn = useServerFn(fixStock);
-  const undo = useSave((move: string) => fn({ data: { move, reason: "" } }), [STOCK]);
+  const undo = useUndo();
   if (!moves.length)
     return <p className={`${CARD} text-sm text-muted-foreground`}>Chưa ghi gì hôm nay.</p>;
   return (
@@ -299,7 +336,7 @@ function MoveList({ moves }: { moves: Move[] }) {
                 className="min-h-11 shrink-0"
                 aria-label={`Hoàn tác ${m.item}`}
                 disabled={undo.pending}
-                onClick={() => undo.run(m.id)}
+                onClick={() => undo.run({ move: m.id, name: m.item })}
               >
                 Hoàn tác
               </Button>
@@ -391,7 +428,7 @@ function TypeAmount({
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (value) log.run({ item: item.id, action, ...value, ...(order ? { order } : {}) });
+            if (value) log.run({ item, action, ...value, ...(order ? { order } : {}) });
           }}
         >
           <AmountFields
@@ -513,7 +550,7 @@ function LastOne({ store, d, onClose }: { store: string; d: StockDay; onClose: (
         <ItemPicker
           items={d.items.filter((i) => i.kind === "bought" && i.is_active)}
           disabled={log.pending}
-          onPick={(i) => log.run({ item: i.id, action: "last" })}
+          onPick={(i) => log.run({ item: i, action: "last" })}
         />
         <OperationError error={log.error} />
       </DialogContent>
@@ -560,7 +597,7 @@ function GoneForm({
               e.preventDefault();
               if (!value) return;
               log.run({
-                item: item.id,
+                item,
                 action: kind,
                 ...value,
                 note,
