@@ -61,10 +61,14 @@ function Checklists() {
       : {}),
     page,
   };
+  const manager =
+    store === "all"
+      ? !!access?.stores.some((s) => can(access, "employees.read", s.id))
+      : can(access, "employees.read", store);
   const rows = useQuery({
     queryKey: ["v1-checklists", access?.userId, data],
     queryFn: () => fetch({ data }),
-    enabled: !!access && search.tab === "templates",
+    enabled: manager && search.tab === "templates",
     retry: false,
   });
   const [edit, setEdit] = useState<Template | null | undefined>();
@@ -85,7 +89,8 @@ function Checklists() {
         ]
       : []),
     ...(reports ? [["bao-cao", "Báo cáo"]] : []),
-    ["templates", "Mẫu checklist"],
+    // The templates are for Quản lý and above; the work of a shift is all in "Hôm nay" (Owner 2026-12-25).
+    ...(manager ? [["templates", "Mẫu checklist"]] : []),
   ] as [string, string][];
   const tab = tabs.some(([k]) => k === search.tab) ? search.tab! : "today";
   const templates = tab === "templates";
@@ -99,24 +104,26 @@ function Checklists() {
         }
       />
       <PickStoreNotice what="xem và làm checklist" />
-      <nav className="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Các mục của checklist">
-        {tabs.map(([k, v]) => (
-          <Button
-            key={k}
-            className="min-h-11 shrink-0"
-            variant={tab === k ? "default" : "outline"}
-            aria-current={tab === k ? "page" : undefined}
-            onClick={() => void navigate({ search: { tab: k } })}
-          >
-            {v}
-            {k === "ton-dong" && !!waiting && (
-              <span className="ml-1 rounded-full bg-violet-600 px-2 text-xs text-white">
-                {waiting}
-              </span>
-            )}
-          </Button>
-        ))}
-      </nav>
+      {tabs.length > 1 && (
+        <nav className="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Các mục của checklist">
+          {tabs.map(([k, v]) => (
+            <Button
+              key={k}
+              className="min-h-11 shrink-0"
+              variant={tab === k ? "default" : "outline"}
+              aria-current={tab === k ? "page" : undefined}
+              onClick={() => void navigate({ search: { tab: k } })}
+            >
+              {v}
+              {k === "ton-dong" && !!waiting && (
+                <span className="ml-1 rounded-full bg-violet-600 px-2 text-xs text-white">
+                  {waiting}
+                </span>
+              )}
+            </Button>
+          ))}
+        </nav>
+      )}
       {tab === "today" && store !== "all" && (
         <>
           {reports && (
