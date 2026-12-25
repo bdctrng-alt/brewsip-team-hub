@@ -33,6 +33,7 @@ import { localDate } from "@/lib/performance";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ScheduleGrid, ScheduleView } from "@/components/ScheduleGrid";
 import { AttendanceTab } from "@/components/AttendanceAdmin";
+import { RegisterReminder } from "@/components/RegisterReminder";
 import { RequestsNotice, ShiftRequestsTab } from "@/components/ShiftRequests";
 import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
@@ -124,6 +125,10 @@ function SchedulePage() {
     <>
       <PageHeader title="Lịch làm" desc="Đăng ký ca, xếp lịch và xem lịch làm theo tuần" />
       <PickStoreNotice what="xem lịch làm" />
+      <RegisterReminder
+        today={today}
+        except={tab === "dang-ky" && week === nextWeek ? store : undefined}
+      />
       {store !== "all" && (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2">
