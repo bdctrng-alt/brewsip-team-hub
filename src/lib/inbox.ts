@@ -1,5 +1,6 @@
 /** SQL 44: what is waiting for the signed-in person's decision, per store. */
 export type InboxKind =
+  | "no_count"
   | "violation"
   | "shift_request"
   | "attendance"
@@ -19,10 +20,12 @@ export type InboxItem = {
   store_id: string | null;
   store_name: string;
   count: number;
-  /** SQL 60, make_up: who and which day, e.g. "Khải 20/12". */
+  /** Who and when: SQL 60, make_up, "Khải 20/12"; SQL 82, no_count, "Tối nay: Khải ra ca 22:34". */
   note?: string | null;
 };
 export const INBOX: Record<InboxKind, { label: string; href: string }> = {
+  // SQL 82: the last one out chose "Vẫn ra ca". First, because it can still be counted tonight.
+  no_count: { label: "Chưa kiểm hàng cuối ngày", href: "/kho?tab=hom-nay" },
   violation: { label: "Biên bản vi phạm chờ duyệt", href: "/vi-pham?status=pending" },
   shift_request: { label: "Xin nghỉ / đổi ca chờ duyệt", href: "/lich-lam?tab=xin-nghi" },
   attendance: { label: "Chấm công cần xử lý (31 ngày qua)", href: "/lich-lam?tab=cham-cong" },
