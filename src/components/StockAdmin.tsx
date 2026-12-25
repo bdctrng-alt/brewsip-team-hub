@@ -7,19 +7,17 @@ import { LoadError } from "./LoadError";
 import { BillList } from "./StockBills";
 import { OperationError } from "./OperationalUI";
 import { AmountFields, CARD, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
+import { CountLeft, CountUsed } from "./StockResult";
 import { useSave } from "./useSave";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
-import { dm, dmhm, hm } from "@/lib/checklist";
+import { dmhm, hm } from "@/lib/checklist";
 import { addDays, dayLabel, shortDate } from "@/lib/schedule";
 import {
   ACTIONS,
   amount,
-  countCsv,
-  netAmount,
   num,
-  recipeText,
   type Action,
   type Change,
   type Line,
@@ -80,8 +78,15 @@ export function StockToday({
     <div className="space-y-4">
       <DayNav date={d.date} today={d.today} onDate={onDate} />
       <BillList d={d} show="waiting" />
+      <CountLeft
+        r={r}
+        today={isToday}
+        onFix={(l, count) => setFixing({ kind: "line", l, count })}
+        onReopen={(count) => setFixing({ kind: "reopen", count })}
+        onDate={onDate}
+      />
+      <CountUsed key={d.date} r={r} today={isToday} />
       {isToday && <Running need={r.need.filter((n) => n.why)} />}
-      <CountResult r={r} today={isToday} onFix={setFixing} onDate={onDate} />
       {(["in", "make", "waste", "out", "last"] as Action[]).map((a) => {
         const list = d.moves.filter((m) => m.action === a);
         return (
@@ -259,14 +264,12 @@ function Row({
   sub,
   value,
   red = false,
-  note,
   onFix,
 }: {
   title: string;
   sub: string;
   value: string;
   red?: boolean;
-  note?: { text: string; off: boolean } | null;
   onFix: () => void;
 }) {
   return (
@@ -274,13 +277,6 @@ function Row({
       <span className="min-w-0">
         <span className="text-base">{title}</span>
         <span className="block text-muted-foreground">{sub}</span>
-        {note && (
-          <span
-            className={`block ${note.off ? "font-medium text-red-700" : "text-muted-foreground"}`}
-          >
-            {note.text}
-          </span>
-        )}
       </span>
       <span className="flex shrink-0 items-center gap-2">
         <b className={red ? "text-red-700" : undefined}>{value}</b>
@@ -296,99 +292,6 @@ function Row({
     </div>
   );
 }
-const usedText = (l: Line) => {
-  if (l.total === null) return `chưa cài 1 ${l.unit} bằng bao nhiêu ${l.sub_unit ?? ""}`;
-  if (l.used === null) return "";
-  const span = (l.days ?? 1) > 1 ? ` trong ${l.days} ngày` : "";
-  if (l.odd === "more")
-    return `nhiều hơn số có thể có ${num(-l.used)} ${l.unit}, chắc quên ghi nhập hàng`;
-  return [span.trim(), l.odd === "much" && `mọi khi khoảng ${num(l.usual ?? 0)}`]
-    .filter(Boolean)
-    .join(", ");
-};
-
-/** Used that day, from the closing count: the odd ones first, then what was used most compared with usual. */
-function CountResult({
-  r,
-  today,
-  onFix,
-  onDate,
-}: {
-  r: StockReport;
-  today: boolean;
-  onFix: (f: Fixing) => void;
-  onDate: (d: string) => void;
-}) {
-  const [all, setAll] = useState(false);
-  const id = r.count_id;
-  const last = r.last_count;
-  if (!id)
-    return (
-      <Block title="Nguyên liệu đã dùng">
-        <p className="text-sm text-muted-foreground">
-          {today ? "Có số sau khi ca tối kiểm hàng." : "Ngày này không có kiểm hàng."}
-        </p>
-        {today && last && (
-          <Button variant="outline" className="mt-2 min-h-11" onClick={() => onDate(last.date)}>
-            Xem ngày {dm(last.date)}
-          </Button>
-        )}
-      </Block>
-    );
-  // First what needs a question, then what has a recipe, then what was used.
-  const rank = (l: Line) =>
-    l.odd || recipeText(l)?.off ? 0 : recipeText(l) ? 1 : (l.used ?? 0) > 0 ? 2 : 3;
-  const lines = [...r.lines].sort((a, b) => rank(a) - rank(b));
-  const odd = r.lines.filter((l) => rank(l) === 0).length;
-  const shown = all ? lines : lines.slice(0, Math.max(odd, 6));
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([countCsv(r)], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `kiem-hang-${r.date}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-  return (
-    <Block title="Nguyên liệu đã dùng">
-      <p className="text-sm text-muted-foreground">
-        Theo lần kiểm của {r.counted_by} lúc {hm(r.counted_at!)}.
-        {odd > 0 && <b className="text-red-700"> {odd} món có số lạ, nên hỏi lại.</b>}
-      </p>
-      {shown.map((l) => (
-        <Row
-          key={l.item_id}
-          title={l.item}
-          sub={`${usedText(l) ? `${usedText(l)}, ` : ""}còn ${netAmount(l)}`}
-          value={l.used !== null && l.used >= 0 ? `${num(l.used)} ${l.unit}` : ""}
-          red={!!l.odd}
-          note={recipeText(l)}
-          onFix={() => onFix({ kind: "line", l, count: id })}
-        />
-      ))}
-      <div className="mt-3 flex flex-wrap gap-2">
-        {!all && lines.length > shown.length && (
-          <Button variant="outline" className="min-h-11" onClick={() => setAll(true)}>
-            Xem cả {lines.length} món
-          </Button>
-        )}
-        <Button variant="outline" className="min-h-11" onClick={download}>
-          Tải file Excel
-        </Button>
-        {today && (
-          <Button
-            variant="outline"
-            className="min-h-11"
-            onClick={() => onFix({ kind: "reopen", count: id })}
-          >
-            Cho kiểm lại
-          </Button>
-        )}
-      </div>
-    </Block>
-  );
-}
-
 function FixForm({ f, onClose }: { f: NonNullable<Fixing>; onClose: () => void }) {
   const old = f.kind === "move" ? f.m : f.kind === "line" ? f.l : null;
   const text = (n: number | undefined) => (n ? num2(n) : "");
