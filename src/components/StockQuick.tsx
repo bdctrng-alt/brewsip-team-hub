@@ -87,7 +87,9 @@ function useLog(store: string, onDone?: () => void) {
 
 type Open = { kind: "in" } | { kind: "waste" | "out"; item?: Item; batch?: string } | null;
 
-export function StockQuick({ store, d }: { store: string; d: StockDay }) {
+/** The three tabs in which the shift writes something down. */
+export type Part = "in" | "make" | "out";
+export function StockQuick({ store, d, part }: { store: string; d: StockDay; part: Part }) {
   const log = useLog(store);
   const doneFn = useServerFn(finishBatch);
   const finish = useSave((m: Move) => doneFn({ data: { id: m.id } }), [STOCK], undefined, {
@@ -96,7 +98,6 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
   });
   const [open, setOpen] = useState<Open>(null);
   const [typing, setTyping] = useState<Item | null>(null);
-  const [part, setPart] = useState<Part>("make");
   const made = d.items.filter((i) => i.kind === "made" && i.is_active);
   // What Quản lý took in from a bill is on their own page; here the bill itself is enough.
   const came = d.moves.filter((m) => m.action === "in" && !m.by_bill);
@@ -110,37 +111,21 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
           Quét QR ở quầy và bấm <b>Vào ca</b> trước, rồi mới ghi được.
         </p>
       )}
-      {d.expiring.map((m) => (
-        <Expiring
-          key={m.id}
-          m={m}
-          disabled={d.must_punch || finish.pending}
-          onFinished={() => finish.run(m)}
-          onWaste={() => {
-            const item = d.items.find((i) => i.id === m.item_id);
-            setOpen({ kind: "waste", ...(item ? { item } : {}), batch: m.id });
-          }}
-        />
-      ))}
+      {part === "make" &&
+        d.expiring.map((m) => (
+          <Expiring
+            key={m.id}
+            m={m}
+            disabled={d.must_punch || finish.pending}
+            onFinished={() => finish.run(m)}
+            onWaste={() => {
+              const item = d.items.find((i) => i.id === m.item_id);
+              setOpen({ kind: "waste", ...(item ? { item } : {}), batch: m.id });
+            }}
+          />
+        ))}
       <OperationError error={log.error || finish.error} />
-      {made.length > 0 && <MadeToday items={made} moves={d.moves} />}
-      <div role="group" aria-label="Ghi gì" className="grid grid-cols-3 gap-2">
-        {(Object.keys(PARTS) as Part[]).map((k) => {
-          const [label, icon] = PARTS[k];
-          return (
-            <Button
-              key={k}
-              variant="outline"
-              className={`h-12 gap-1.5 rounded-xl px-0 ${part === k ? "border-2 border-primary font-semibold text-primary" : ""}`}
-              aria-pressed={part === k}
-              onClick={() => setPart(k)}
-            >
-              <span aria-hidden>{icon}</span>
-              {label}
-            </Button>
-          );
-        })}
-      </div>
+      {part === "make" && made.length > 0 && <MadeToday items={made} moves={d.moves} />}
       {part === "in" && (
         <section aria-label="Nhập hàng" className="space-y-3">
           <BigButton
@@ -156,6 +141,7 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
       )}
       {part === "make" && (
         <section aria-label="Vừa làm xong">
+          <h2 className="mb-2 font-semibold">Vừa làm xong thì bấm</h2>
           <div className="grid grid-cols-2 gap-3">
             {made.map((i) =>
               i.tap === "pick" ? (
@@ -251,12 +237,6 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
   );
 }
 
-const PARTS = {
-  in: ["Nhập hàng", "📦"],
-  make: ["Vừa làm", "✅"],
-  out: ["Xuất hàng", "📤"],
-} as const;
-type Part = keyof typeof PARTS;
 const PICTURES = [
   ["matcha", "🍵"],
   ["hat de", "🌰"],
