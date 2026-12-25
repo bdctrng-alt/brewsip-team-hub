@@ -204,6 +204,10 @@ export function shiftHours(start: string, end: string) {
   const m = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
   return (m(end) - m(start)) / 60;
 }
+/** "07:00" → "7h", "14:30" → "14h30" */
+export function hourLabel(t: string) {
+  return `${Number(t.slice(0, 2))}h${t.slice(3) === "00" ? "" : t.slice(3)}`;
+}
 export function overlaps(a: { start: string; end: string }, b: { start: string; end: string }) {
   return a.start < b.end && b.start < a.end;
 }

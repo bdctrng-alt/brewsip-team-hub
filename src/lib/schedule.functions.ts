@@ -10,6 +10,7 @@ import {
   shiftTypeInput,
   weekInput,
 } from "./schedule";
+import { needsInput } from "./staffing";
 
 const load = () => import("./schedule.server");
 export const getScheduleWeek = createServerFn({ method: "GET" })
@@ -44,3 +45,11 @@ export const saveRowOrder = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(rowOrderInput)
   .handler(async ({ data }) => (await load()).saveRowOrder(data));
+export const getSchedulePlan = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(weekInput)
+  .handler(async ({ data }) => (await load()).readPlan(data));
+export const saveStaffingNeeds = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(needsInput)
+  .handler(async ({ data }) => (await load()).saveNeeds(data));

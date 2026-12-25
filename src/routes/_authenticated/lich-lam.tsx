@@ -1,6 +1,6 @@
-import { createFileRoute, useBlocker } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
-import { confirmLeave, setUnsaved } from "@/lib/unsaved";
+import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { confirmLeave } from "@/lib/unsaved";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -34,6 +34,9 @@ import {
   type Pick,
 } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
+import { useUnsavedWarning } from "@/components/useUnsavedWarning";
+import { StaffingNeeds } from "@/components/StaffingNeeds";
+import { SuggestSchedule } from "@/components/SuggestSchedule";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ScheduleGrid, ScheduleView } from "@/components/ScheduleGrid";
 import { AttendanceTab } from "@/components/AttendanceAdmin";
@@ -199,7 +202,12 @@ function SchedulePage() {
               </TabsContent>
               {d.can_manage && (
                 <TabsContent value="xep-lich">
-                  <ScheduleTab key={`${store}-${week}`} d={d} store={store} />
+                  <ScheduleTab
+                    key={`${store}-${week}`}
+                    d={d}
+                    store={store}
+                    onNeeds={() => navigate({ search: (p) => ({ ...p, tab: "khung-ca" }) })}
+                  />
                 </TabsContent>
               )}
               <TabsContent value="lich">
@@ -432,20 +440,15 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
 
 // ───────── Xếp lịch (Quản lý trở lên) ─────────
 
-/** Asks before leaving the week, the tab or the page while there are unsaved ticks. */
-function useUnsavedWarning(dirty: boolean) {
-  useEffect(() => {
-    setUnsaved(dirty);
-    return () => setUnsaved(false);
-  }, [dirty]);
-  useBlocker({
-    shouldBlockFn: () => dirty && !confirmLeave(),
-    enableBeforeUnload: () => dirty,
-    disabled: !dirty,
-  });
-}
-
-function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
+function ScheduleTab({
+  d,
+  store,
+  onNeeds,
+}: {
+  d: ScheduleWeek;
+  store: string;
+  onNeeds: () => void;
+}) {
   const [picks, setPicks] = useState(() => new Set(d.assignments.map(pickKey)));
   const [dirty, setDirty] = useState(false);
   // The saved week these ticks started from. A newer one replaces them only when nothing is unsaved.
@@ -534,6 +537,17 @@ function ScheduleTab({ d, store }: { d: ScheduleWeek; store: string }) {
           <b>Công bố lịch</b> để nhân viên thấy.
         </p>
       </div>
+      <SuggestSchedule
+        d={d}
+        store={store}
+        today={localDate()}
+        picks={picks}
+        onPicks={(next) => {
+          setDirty(true);
+          setPicks(next);
+        }}
+        onNeeds={onNeeds}
+      />
       <ScheduleGrid d={d} store={store} today={localDate()} picks={picks} onToggle={toggle} />
       <div className="sticky bottom-2 z-20 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow">
         <Button
@@ -603,6 +617,8 @@ function ShiftTypesTab({ d, store }: { d: ScheduleWeek; store: string }) {
   const [adding, setAdding] = useState(false);
   return (
     <div className="space-y-3">
+      <StaffingNeeds key={store} store={store} week={d.week_start} />
+      <h3 className="pt-2 font-semibold">Khung ca</h3>
       <p className="text-sm text-muted-foreground">
         Giờ của từng ca ở cửa hàng này. Sửa giờ ca chỉ áp dụng cho lịch xếp sau đó; lịch đã xếp giữ
         giờ cũ. Ca không dùng nữa thì bấm "Ngừng dùng", không xóa.
