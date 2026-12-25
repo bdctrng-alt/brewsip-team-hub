@@ -9,6 +9,11 @@ const WAIT = 15_000;
 const HOLD = 2_000;
 const SHOW = 6_000;
 
+let fading: ReturnType<typeof setTimeout> | undefined;
+const clearOutline = () => {
+  clearTimeout(fading);
+  document.querySelectorAll("[data-jumped]").forEach((el) => el.removeAttribute("data-jumped"));
+};
 let current: { key: string; stop: () => void } | null = null;
 
 /** True while a jump to this key is still looking for it or holding it in place. */
@@ -16,6 +21,7 @@ export const isJumping = (key: string) => current?.key === key;
 
 export function jumpTo(key: string) {
   current?.stop();
+  clearOutline(); // only the newest one is outlined
   const started = Date.now();
   let found = 0;
   let top: number | null = null;
@@ -25,8 +31,8 @@ export function jumpTo(key: string) {
     clearInterval(timer);
     events.forEach((e) => window.removeEventListener(e, release));
     if (current?.stop === stop) current = null;
-    const el = marked;
-    if (el) setTimeout(() => el.removeAttribute("data-jumped"), SHOW);
+    clearTimeout(fading);
+    fading = setTimeout(clearOutline, SHOW);
   };
   // The person takes over: once it is found, any touch or scroll of theirs ends the holding.
   const release = () => {
@@ -39,7 +45,7 @@ export function jumpTo(key: string) {
     if (!el) return;
     if (!found) found = now;
     if (el !== marked) {
-      marked?.removeAttribute("data-jumped");
+      clearOutline();
       el.setAttribute("data-jumped", "");
       marked = el;
       top = null;

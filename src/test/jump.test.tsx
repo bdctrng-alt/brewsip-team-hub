@@ -66,6 +66,16 @@ describe("jumpTo", () => {
     vi.advanceTimersByTime(500);
     expect(el.scrollIntoView).toHaveBeenCalledTimes(1);
   });
+  it("outlines only the newest one", () => {
+    const list = mark("list", "attendance");
+    const card = mark("card", "a1");
+    jumpTo("attendance");
+    vi.advanceTimersByTime(3000);
+    jumpTo("a1");
+    vi.advanceTimersByTime(4500);
+    expect(list).not.toHaveAttribute("data-jumped");
+    expect(card).toHaveAttribute("data-jumped");
+  });
   it("gives up when the thing is no longer there", () => {
     jumpTo("gone");
     vi.advanceTimersByTime(16_000);
