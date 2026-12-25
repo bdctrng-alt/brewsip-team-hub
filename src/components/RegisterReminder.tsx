@@ -16,7 +16,7 @@ import { useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
 
 /**
- * Owner 2026-12-24/25: every Friday (the last day to register) Nhân viên and Trưởng ca are told
+ * Owner 2026-12-24/25: every Thursday and Friday (the last two days to register) Nhân viên and Trưởng ca are told
  * to register next week's shifts, on Tổng quan, Chấm công and Lịch làm. One button per store they
  * have not registered at yet; the notice goes away once they have. `except` leaves out the store
  * whose Đăng ký ca form is already on screen.

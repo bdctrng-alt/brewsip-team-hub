@@ -151,8 +151,11 @@ describe("nhắc đăng ký ca tuần sau", () => {
     registrations: [],
     assignments: [],
   };
-  it("chỉ nhắc vào thứ Sáu, cho tuần kế tiếp", () => {
-    expect(weekDays("2026-12-21").filter(isRegisterReminderDay)).toEqual(["2026-12-25"]);
+  it("chỉ nhắc vào thứ Năm và thứ Sáu, cho tuần kế tiếp", () => {
+    expect(weekDays("2026-12-21").filter(isRegisterReminderDay)).toEqual([
+      "2026-12-24",
+      "2026-12-25",
+    ]);
     expect(nextWeekOf("2026-12-25")).toBe("2026-12-28");
     expect(nextWeekOf("2027-01-01")).toBe("2027-01-04");
   });

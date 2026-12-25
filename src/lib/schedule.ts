@@ -128,9 +128,10 @@ export function weekStartOf(d: string) {
 export function nextWeekOf(d: string) {
   return addDays(weekStartOf(d), 7);
 }
-/** Friday, the last day to register for next week: staff are reminded on Tổng quan. */
+/** Thursday and Friday, the last two days to register for next week: staff are reminded. */
 export function isRegisterReminderDay(d: string) {
-  return isoWeekday(d) === 5;
+  const w = isoWeekday(d);
+  return w === 4 || w === 5;
 }
 /** The caller can still register for this week at this store and has not picked any shift. */
 export function needsRegistration(w: ScheduleWeek) {
