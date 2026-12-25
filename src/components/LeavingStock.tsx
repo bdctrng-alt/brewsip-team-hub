@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { MissedCount } from "./StockCount";
 import { MyCount } from "./StockMyCount";
 import { StockQuick, useStockDay, type Part } from "./StockQuick";
 import { Button } from "./ui/button";
@@ -118,14 +117,4 @@ export function CountOrLeave({ disabled, onLeave }: { disabled: boolean; onLeave
       </div>
     </div>
   );
-}
-
-/** After Vào ca in the morning: last night's count is missing. */
-export function MissedCountAfterIn({ store }: { store: string }) {
-  const { data } = useStockDay(store);
-  return data ? (
-    <div className="mt-3">
-      <MissedCount d={data} link />
-    </div>
-  ) : null;
 }

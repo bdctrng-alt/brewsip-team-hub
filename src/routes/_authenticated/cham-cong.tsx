@@ -25,7 +25,7 @@ import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { LeavingTasks } from "@/components/LeavingTasks";
-import { CountOrLeave, LeavingStock, MissedCountAfterIn } from "@/components/LeavingStock";
+import { CountOrLeave, LeavingStock } from "@/components/LeavingStock";
 import { OtNoteBox } from "@/components/OtNoteBox";
 import { RegisterReminder } from "@/components/RegisterReminder";
 
@@ -209,9 +209,6 @@ function CheckIn() {
             <p className="mt-2">Đã chuyển {done.r.handed_over} việc chưa xong sang ca sau.</p>
           )}
           {done.action === "out" && <OtNoteBox r={done.r} />}
-          {done.action === "in" && done.r.store_id && (
-            <MissedCountAfterIn store={done.r.store_id} />
-          )}
           {done.action === "in" && (
             <p className="mt-2">
               <Link to="/checklist-ca" className="font-medium underline">

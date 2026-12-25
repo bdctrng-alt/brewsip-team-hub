@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -132,7 +131,12 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
   const blocks = countBlocks(items);
   return (
     <div ref={form} className="space-y-5 pb-24" onKeyDown={toNextBox}>
-      {lastNight && <MissedCount d={d} />}
+      {/* Only here, where the numbers go: the morning shift is not reminded elsewhere (Owner 2026-12-25). */}
+      {lastNight && (
+        <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+          <b>Tối qua chưa kiểm hàng.</b> Kiểm bù trước khi bán nhé, số này tính cho tối qua.
+        </p>
+      )}
       <p className="rounded-lg bg-muted p-3 text-sm">
         Món phải cân: chỗ ghi <b>cân cả vỏ</b> thì app tự trừ vỏ. Món còn lại chỉ đếm{" "}
         <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì bấm <b>−</b> để ra số 0. Gõ
@@ -246,24 +250,6 @@ function toNextBox(e: KeyboardEvent<HTMLDivElement>) {
   next.focus({ preventScroll: true });
   next.select();
   next.scrollIntoView({ block: "center", behavior: "smooth" });
-}
-/** Last night nobody counted: the morning shift does it before selling. Only a reminder, nothing is blocked. */
-export function MissedCount({ d, link = false }: { d: StockDay; link?: boolean }) {
-  if (d.count_day === d.today) return null;
-  return (
-    <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
-      <b>Tối qua chưa kiểm hàng.</b> Kiểm bù trước khi bán nhé, số này tính cho tối qua.
-      {link && (
-        <Link
-          to="/kho"
-          search={{ tab: "kiem-hang" }}
-          className="mt-1 block min-h-11 py-2 font-medium underline"
-        >
-          Kiểm bù ngay
-        </Link>
-      )}
-    </p>
-  );
 }
 function CountRow({
   i,
