@@ -147,6 +147,8 @@ const code = z
   .regex(/^[0-9a-f-]{36}\.\d{1,12}\.[0-9a-f]{16}(\.[0-9a-f]{16})?$/, "Mã QR không đúng");
 export const scanInput = z.object({ code });
 export const openScanInput = z.object({ code, staging: z.boolean() });
+/** What Quản lý read when the last one out chose "Vẫn ra ca" with the closing count missing. */
+export const NO_COUNT = "không ghi lý do";
 export const punchInput = z.object({
   code,
   action: z.enum(["in", "out"]),

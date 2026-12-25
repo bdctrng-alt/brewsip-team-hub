@@ -1,10 +1,8 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { MissedCount } from "./StockCount";
 import { MyCount } from "./StockMyCount";
 import { StockQuick, useStockDay, type Part } from "./StockQuick";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
 import { hm } from "@/lib/checklist";
 import { shiftNotes } from "@/lib/stock";
 
@@ -13,7 +11,6 @@ const ROWS: { part: Part; title: string }[] = [
   { part: "make", title: "Đã làm" },
   { part: "out", title: "Xuất hàng" },
 ];
-const BUSY = "Khách đông";
 
 /**
  * At Ra ca: what the shift wrote down in Kho hàng, and the same buttons on the spot for what is missing
@@ -22,17 +19,10 @@ const BUSY = "Khách đông";
 export function LeavingStock({
   store,
   since,
-  countFirst,
-  noCount,
-  onNoCount,
 }: {
   store: string;
   /** Vào ca. */
   since: string;
-  countFirst: boolean;
-  /** Why the closing count is skipped; null = not chosen. */
-  noCount: string | null;
-  onNoCount: (v: string | null) => void;
 }) {
   const q = useStockDay(store);
   const [open, setOpen] = useState<Part | "count" | null>(null);
@@ -95,62 +85,36 @@ export function LeavingStock({
           )}
         </div>
       )}
-      {countFirst && (
-        <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-          <p>
-            <b className="block text-base">Tối nay chưa kiểm hàng</b>
-            Bạn là người ra ca cuối cùng.
-          </p>
-          <Button
-            asChild
-            variant="outline"
-            className="h-auto min-h-12 w-full whitespace-normal text-foreground"
-          >
-            <Link to="/kho" search={{ tab: "kiem-hang" }}>
-              Kiểm ngay, xong quét lại mã để Ra ca
-            </Link>
-          </Button>
-          <p>Không kịp kiểm thì chọn lý do:</p>
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant={noCount === BUSY ? "default" : "outline"}
-              aria-pressed={noCount === BUSY}
-              className={`min-h-11 ${noCount === BUSY ? "" : "text-foreground"}`}
-              onClick={() => onNoCount(BUSY)}
-            >
-              {BUSY}
-            </Button>
-            <Button
-              variant={noCount !== null && noCount !== BUSY ? "default" : "outline"}
-              aria-pressed={noCount !== null && noCount !== BUSY}
-              className={`min-h-11 ${noCount !== null && noCount !== BUSY ? "" : "text-foreground"}`}
-              onClick={() => (noCount === null || noCount === BUSY ? onNoCount("") : undefined)}
-            >
-              Lý do khác
-            </Button>
-          </div>
-          {noCount !== null && noCount !== BUSY && (
-            <Input
-              aria-label="Vì sao chưa kiểm hàng?"
-              placeholder="Vì sao chưa kiểm được?"
-              className="h-11 bg-background text-foreground"
-              maxLength={500}
-              value={noCount}
-              onChange={(e) => onNoCount(e.target.value)}
-            />
-          )}
-        </div>
-      )}
     </section>
   );
 }
 
-/** After Vào ca in the morning: last night's count is missing. */
-export function MissedCountAfterIn({ store }: { store: string }) {
-  const { data } = useStockDay(store);
-  return data ? (
-    <div className="mt-3">
-      <MissedCount d={data} link />
+/**
+ * The last one out while tonight's count is missing: a reminder and two ways on, never forced and no reason
+ * asked (Owner 2026-12-25). It takes the place of the Ra ca button.
+ */
+export function CountOrLeave({ disabled, onLeave }: { disabled: boolean; onLeave: () => void }) {
+  return (
+    <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+      <p>
+        <b className="block text-base">Bạn quên chưa kiểm hàng tối nay</b>
+        Bạn là người ra ca cuối cùng. Kiểm xong thì quét lại mã để ra ca.
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        <Button asChild className="h-auto min-h-12">
+          <Link to="/kho" search={{ tab: "kiem-hang" }}>
+            Kiểm hàng
+          </Link>
+        </Button>
+        <Button
+          variant="outline"
+          className="h-auto min-h-12 text-foreground"
+          disabled={disabled}
+          onClick={onLeave}
+        >
+          Vẫn ra ca
+        </Button>
+      </div>
     </div>
-  ) : null;
+  );
 }

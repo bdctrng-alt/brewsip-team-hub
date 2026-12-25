@@ -10,6 +10,7 @@ import {
   hm,
   hoursText,
   outIsEarly,
+  NO_COUNT,
   outNeedsNote,
   reasonMissing,
   saveTicket,
@@ -24,7 +25,7 @@ import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { LeavingTasks } from "@/components/LeavingTasks";
-import { LeavingStock, MissedCountAfterIn } from "@/components/LeavingStock";
+import { CountOrLeave, LeavingStock } from "@/components/LeavingStock";
 import { OtNoteBox } from "@/components/OtNoteBox";
 import { RegisterReminder } from "@/components/RegisterReminder";
 
@@ -139,7 +140,6 @@ function CheckIn() {
   const [error, setError] = useState("");
   const [outNote, setOutNote] = useState("");
   const [why, setWhy] = useState<LeavingReasons>({});
-  const [noCount, setNoCount] = useState<string | null>(null);
   const m = useMutation({
     mutationFn: async (action: "in" | "out") => {
       try {
@@ -154,7 +154,7 @@ function CheckIn() {
             : undefined;
         const stock =
           action === "out" && status.data?.stock
-            ? { done: true as const, no_count: noCount?.trim() ?? "" }
+            ? { done: true as const, no_count: status.data.count_first ? NO_COUNT : "" }
             : undefined;
         const r = await punchFn({ data: { code: codeToSend(c), action, note, reasons, stock } });
         setDone({ action, r });
@@ -162,13 +162,23 @@ function CheckIn() {
         // The code is single-use from here on: drop it from the address bar.
         void navigate({ search: { c: "" }, replace: true });
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Không chấm công được.");
+        const text = e instanceof Error ? e.message : "Không chấm công được.";
+        // A colleague left meanwhile, so this is the last one now: the reminder comes with the refetch.
+        setError(
+          action === "out" && status.data?.stock && text.includes("Gửi Kiểm hàng")
+            ? "Bây giờ bạn là người ra ca cuối cùng. Chọn Kiểm hàng hoặc Vẫn ra ca."
+            : text,
+        );
         // Work left can change while this page is open (a colleague leaves, a shift ends).
         if (action === "out") void status.refetch();
       }
     },
   });
   const s = status.data;
+  const outBlocked =
+    m.isPending ||
+    (outNeedsNote(s) && !outNote.trim()) ||
+    leaving.tasks.some((t) => reasonMissing(why[t.id]));
   return (
     <>
       <PageHeader title="Chấm công" desc="Vào ca / Ra ca bằng mã QR ở quầy" />
@@ -199,9 +209,6 @@ function CheckIn() {
             <p className="mt-2">Đã chuyển {done.r.handed_over} việc chưa xong sang ca sau.</p>
           )}
           {done.action === "out" && <OtNoteBox r={done.r} />}
-          {done.action === "in" && done.r.store_id && (
-            <MissedCountAfterIn store={done.r.store_id} />
-          )}
           {done.action === "in" && (
             <p className="mt-2">
               <Link to="/checklist-ca" className="font-medium underline">
@@ -296,27 +303,20 @@ function CheckIn() {
                     </div>
                   )}
                   {s.stock && s.open.store_id && s.open.check_in && (
-                    <LeavingStock
-                      store={s.open.store_id}
-                      since={s.open.check_in}
-                      countFirst={!!s.count_first}
-                      noCount={noCount}
-                      onNoCount={setNoCount}
-                    />
+                    <LeavingStock store={s.open.store_id} since={s.open.check_in} />
                   )}
-                  <Button
-                    size="lg"
-                    className="h-auto min-h-12 w-full whitespace-normal"
-                    disabled={
-                      m.isPending ||
-                      (!!s.count_first && !noCount?.trim()) ||
-                      (outNeedsNote(s) && !outNote.trim()) ||
-                      leaving.tasks.some((t) => reasonMissing(why[t.id]))
-                    }
-                    onClick={() => m.mutate("out")}
-                  >
-                    {s.stock ? "Đã ghi đủ, Ra ca" : "Ra ca"}
-                  </Button>
+                  {s.count_first ? (
+                    <CountOrLeave disabled={outBlocked} onLeave={() => m.mutate("out")} />
+                  ) : (
+                    <Button
+                      size="lg"
+                      className="h-auto min-h-12 w-full whitespace-normal"
+                      disabled={outBlocked}
+                      onClick={() => m.mutate("out")}
+                    >
+                      {s.stock ? "Đã ghi đủ, Ra ca" : "Ra ca"}
+                    </Button>
+                  )}
                 </>
               ) : (
                 <Button

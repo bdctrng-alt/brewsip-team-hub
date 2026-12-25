@@ -3,7 +3,7 @@ import { z } from "zod";
 import { PageHeader } from "@/components/AppShell";
 import { LoadError } from "@/components/LoadError";
 import { StockToday } from "@/components/StockAdmin";
-import { MissedCount, StockCount } from "@/components/StockCount";
+import { StockCount } from "@/components/StockCount";
 import { StockItems } from "@/components/StockItems";
 import { StockQuick, useStockDay } from "@/components/StockQuick";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
@@ -110,11 +110,6 @@ function Stock() {
                 date={date}
                 onDate={(x) => void navigate({ search: { tab: "hom-nay", date: x } })}
               />
-            )}
-            {part && d.count_day !== d.today && (
-              <div className="mb-4">
-                <MissedCount d={d} link />
-              </div>
             )}
             {part && <StockQuick key={store} store={store} d={d} part={part} late={!!search.bu} />}
             {tab === "kiem-hang" && (
