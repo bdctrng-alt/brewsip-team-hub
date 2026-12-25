@@ -39,8 +39,15 @@ export interface ButtonProps
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
+    const base = buttonVariants({ variant, size });
+    // A height given by the caller counts on wide screens too, not only on phones.
+    const own = /(^|\s)(h|size)-/.test(className ?? "");
     return (
-      <Comp className={cn(buttonVariants({ variant, size, className }))} ref={ref} {...props} />
+      <Comp
+        className={cn(own ? base.replace(/\bsm:[hw]-\d+/g, "") : base, className)}
+        ref={ref}
+        {...props}
+      />
     );
   },
 );

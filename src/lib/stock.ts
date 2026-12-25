@@ -24,6 +24,13 @@ export const TAPS = {
 } as const;
 export type Tap = keyof typeof TAPS;
 
+export type RecipeRow = {
+  item: string;
+  qty: number;
+  unit: string;
+  /** How many of `unit` are in one unit of the ingredient, when the item itself does not say. */
+  per: number | null;
+};
 export type Item = {
   id: string;
   name: string;
@@ -34,6 +41,12 @@ export type Item = {
   sub_per_unit: number | null;
   tare: number | null;
   count_every: "day" | "week";
+  /** false = left out of the closing count (SQL 74). */
+  counted: boolean;
+  /** Goes into made items and nothing else (SQL 75). Staff always get false. */
+  made_only: boolean;
+  /** Per batch_unit of a made item, for Quản lý and up only. */
+  recipe: RecipeRow[] | null;
   level_qty: number | null;
   supplier: string;
   order_min: number | null;
@@ -97,6 +110,8 @@ export type StockDay = {
   date: string;
   today: string;
   can_manage: boolean;
+  /** Trưởng ca and up: types the numbers of a bill (SQL 76). */
+  can_take_bills: boolean;
   must_punch: boolean;
   items: Item[];
   orders: Order[];
@@ -126,6 +141,11 @@ export type Line = {
   gone: number | null;
   usual: number | null;
   odd: "more" | "much" | null;
+  /** How many sub_unit are in one unit now. */
+  per: number | null;
+  made_only: boolean;
+  /** What the batches since the count before should have taken, in `unit`. null = in no recipe, or not known. */
+  recipe: number | null;
 };
 export type Need = {
   item_id: string;
@@ -226,6 +246,63 @@ export const isMeasured = (unit: string | null) =>
   /^(g|gr|gam|gram|kg|l|lít|ml)$/i.test((unit ?? "").trim().normalize("NFC"));
 /** Two kinds of items at closing (Owner 2026-12-25): weighed, or only counted in whole numbers. */
 export const mustWeigh = (i: Pick<Item, "unit" | "sub_unit">) => isMeasured(i.sub_unit ?? i.unit);
+/** One line of a recipe as it is typed. */
+export type RecipeDraft = {
+  item: string;
+  qty: string;
+  unit: string;
+  per: string;
+  made_only: boolean;
+};
+export const recipeUnits = (i: Pick<Item, "unit" | "sub_unit">) => [
+  ...new Set([i.sub_unit, i.unit, "g", "ml"].filter((u): u is string => !!u)),
+];
+/** "1 gói là bao nhiêu g?" is asked only when the item itself does not say it. */
+export const asksPer = (i: Pick<Item, "unit" | "sub_unit" | "sub_per_unit">, unit: string) =>
+  unit !== i.unit && !(unit === i.sub_unit && i.sub_per_unit);
+/** The rows to save, or the message for the first wrong one. */
+export function readRecipe(rows: RecipeDraft[], items: Item[]) {
+  const out: NonNullable<ItemInput["recipe"]> = [];
+  for (const r of rows) {
+    const i = items.find((x) => x.id === r.item);
+    if (!i) return "Công thức: chọn nguyên liệu, hoặc bấm Bỏ ở dòng trống";
+    if (out.some((x) => x.item === i.id)) return `Công thức: ${i.name} đang ghi hai lần`;
+    const qty = parseQty(r.qty);
+    if (!qty) return `Công thức: nhập lượng ${i.name}`;
+    const per = asksPer(i, r.unit) ? parseQty(r.per) : null;
+    if (per === undefined || per === 0)
+      return `Công thức: nhập 1 ${i.unit} ${i.name} là bao nhiêu ${r.unit}`;
+    out.push({ item: i.id, qty, unit: r.unit, per, made_only: r.made_only });
+  }
+  return out;
+}
+/** Recipe against what is really gone. Only an ingredient used for nothing else can be "lệch". */
+export function recipeText(
+  l: Pick<Line, "unit" | "sub_unit" | "per" | "made_only" | "recipe" | "used">,
+) {
+  if (l.recipe === null) return null;
+  const small = l.sub_unit && l.per ? { unit: l.sub_unit, per: l.per } : { unit: l.unit, per: 1 };
+  const show = (n: number) => `${num(Math.round(n * small.per * 100) / 100)} ${small.unit}`;
+  if (!l.made_only)
+    return l.recipe > 0 ? { text: `trong đó làm món ${show(l.recipe)}`, off: false } : null;
+  const need = `Theo công thức ${show(l.recipe)}`;
+  if (l.used === null || l.used < 0) return { text: need, off: false };
+  const gap = l.used - l.recipe;
+  // Weighing is never exact: within 5% is the same.
+  if (Math.abs(gap) <= l.recipe * 0.05)
+    return { text: `${need}, thực tế ${show(l.used)}, khớp`, off: false };
+  return {
+    text: `${need}, thực tế ${show(l.used)}, lệch ${gap > 0 ? "thiếu" : "dư"} ${show(Math.abs(gap))}`,
+    off: gap > 0,
+  };
+}
+/** The + and - next to a number at closing. Minus on a blank box gives 0: "hết" is one tap. */
+export function stepped(text: string, by: 1 | -1) {
+  const n = parseQty(text);
+  return String(
+    Math.max(0, n === undefined ? (by > 0 ? 1 : 0) : by > 0 ? Math.floor(n) + 1 : Math.ceil(n) - 1),
+  );
+}
 /** Blank is not "0": an item counts as filled when one of its boxes has a number and none is wrong. */
 export function entryState(i: Pick<Item, "unit" | "sub_unit" | "tare">, e: CountEntry | undefined) {
   const parts = i.sub_unit ? [e?.qty ?? "", e?.sub ?? ""] : [e?.qty ?? ""];
@@ -393,6 +470,15 @@ export type BillInput = z.infer<typeof billInput>;
 export type BillDoneInput = z.infer<typeof billDoneInput>;
 const pos = z.number().positive().max(1_000_000).nullable();
 const unit = z.string().trim().min(1).max(20);
+const recipeInput = z.array(
+  z.object({
+    item: z.uuid(),
+    qty: z.number().positive().max(1_000_000),
+    unit,
+    per: pos,
+    made_only: z.boolean(),
+  }),
+);
 export const itemInput = z.object({
   id: z.uuid(),
   store: z.uuid(),
@@ -404,6 +490,7 @@ export const itemInput = z.object({
   sub_per_unit: pos,
   tare: pos,
   count_every: z.enum(["day", "week"]),
+  counted: z.boolean(),
   level_qty: pos,
   supplier: z.string().trim().max(60),
   order_min: pos,
@@ -412,6 +499,8 @@ export const itemInput = z.object({
   picks: z.array(z.number().positive().max(1000)).min(1).max(12).nullable(),
   shelf_hours: z.number().min(0.5).max(2000).nullable(),
   is_active: z.boolean(),
+  /** The whole recipe of a made item; left out = unchanged. */
+  recipe: recipeInput.max(30).optional(),
 });
 export type ItemInput = z.infer<typeof itemInput>;
 export const sortInput = z.object({ store: z.uuid(), items: z.array(z.uuid()).min(1).max(1000) });

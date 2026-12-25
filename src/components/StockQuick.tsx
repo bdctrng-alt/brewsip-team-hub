@@ -1,8 +1,8 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
-import { BillPhoto, BillsSent } from "./StockBills";
+import { BillList, BillPhoto, BillsSent } from "./StockBills";
 import { OperationError } from "./OperationalUI";
 import { useSave } from "./useSave";
 import { Button } from "./ui/button";
@@ -23,7 +23,6 @@ import {
   type Item,
   type LogInput,
   type Move,
-  type Order,
   type StockDay,
   type Waste,
 } from "@/lib/stock";
@@ -128,6 +127,8 @@ export function StockQuick({
     setTyping(null);
     setBack(null);
   };
+  // Quản lý and above take bills in at Hôm nay; Trưởng ca does it here.
+  const leader = d.can_take_bills && !d.can_manage && !d.must_punch;
   const make = (i: Item, qty: number) => log.run({ item: i, action: "make", qty, ...when });
   return (
     <div className={compact ? "space-y-3" : "space-y-5"}>
@@ -177,7 +178,8 @@ export function StockQuick({
               onClick={() => setOpen({ kind: "in", typing: true })}
             />
           )}
-          {!compact && <BillsSent bills={d.bills} />}
+          {!compact && leader && <BillList d={d} show="waiting" />}
+          {!compact && <BillsSent bills={leader ? d.bills.filter((b) => b.done) : d.bills} />}
           {!compact && (came.length > 0 || !d.bills.length) && <MoveList moves={came} />}
           {!compact && <LateList moves={d.late.filter((m) => m.action === "in" && !m.by_bill)} />}
         </section>

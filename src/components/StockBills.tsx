@@ -107,7 +107,7 @@ export function BillsSent({ bills }: { bills: Bill[] }) {
               <b className="text-base">Bill nhập hàng</b>
               <span className="block text-muted-foreground">
                 {b.by}, {b.entered_at ? `ghi bù ${dmhm(b.at)}` : hm(b.at)} ·{" "}
-                {b.done ? "quản lý đã nhập" : "chờ quản lý nhập"}
+                {b.done ? `${b.done_by} đã nhập số` : "chờ nhập số"}
               </span>
             </span>
             {b.can_undo && (
@@ -153,7 +153,7 @@ function BillImage({ path, big, onTap }: { path: string; big: boolean; onTap: ()
   );
 }
 
-/** Quản lý and above: bills still to be taken in, of any day, or the finished ones of the day shown. */
+/** Quản lý and above, and Trưởng ca for the waiting ones: bills still to be taken in, of any day, or the finished ones of the day shown. */
 export function BillList({ d, show }: { d: StockDay; show: "waiting" | "done" }) {
   const [open, setOpen] = useState<Bill | null>(null);
   // The oldest first: that is the order in which the goods came.
@@ -184,10 +184,13 @@ export function BillList({ d, show }: { d: StockDay; show: "waiting" | "done" })
       {show === "waiting" && waiting.length > 0 && (
         <section
           className="rounded-xl border border-amber-300 bg-amber-50 p-4"
-          aria-label="Bill chờ nhập"
+          aria-label="Bill chưa gõ số"
         >
-          <h2 className="font-semibold">Bill chờ nhập ({waiting.length})</h2>
-          <p className="text-sm">Nhập xong thì số đã dùng và món cần đặt mới đúng.</p>
+          <h2 className="font-semibold">Bill chưa gõ số ({waiting.length})</h2>
+          <p className="text-sm">
+            Hàng đã về và có ảnh bill, nhưng chưa có số trong app. Bấm Nhập hàng, nhìn ảnh rồi gõ
+            số. Chưa gõ thì app chưa cộng số hàng này vào kho.
+          </p>
           <ul className="divide-y divide-amber-200">{waiting.map(row)}</ul>
         </section>
       )}
@@ -326,7 +329,7 @@ function BillEntry({
   const on = items.filter((i) => picked[i.id] !== undefined);
   const bad = on.some((i) => !parseQty(picked[i.id]!));
   const here = place ? items.filter((i) => same(i.supplier, place)) : [];
-  // One supplier brings one delivery: what was ordered there and did not come goes back to "Cần đặt".
+  // One supplier brings one delivery: what was ordered there and did not come shows as "Sắp hết" again.
   const missing = here.filter((i) => order(i) && picked[i.id] === undefined);
   const list = find.trim()
     ? items.filter((i) => plain(i.name).includes(plain(find)))
@@ -447,7 +450,8 @@ function BillEntry({
         )}
         {!list.length && find.trim() && (
           <p className="text-sm text-muted-foreground">
-            Không thấy món này. Thêm món mới ở mục Danh sách món.
+            Không thấy món này.{" "}
+            {d.can_manage ? "Thêm món mới ở mục Danh sách món." : "Nhờ quản lý thêm món mới."}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -460,15 +464,17 @@ function BillEntry({
           >
             Dùng cho bill sửa chữa, đồ lặt vặt. Ảnh bill vẫn được giữ.
           </ConfirmButton>
-          <ConfirmButton
-            label="Bỏ bill này"
-            title="Bỏ bill này?"
-            variant="ghost"
-            disabled={busy}
-            onConfirm={() => drop.run(b.id)}
-          >
-            Dùng khi nhân viên chụp nhầm hoặc chụp trùng.
-          </ConfirmButton>
+          {b.can_undo && (
+            <ConfirmButton
+              label="Bỏ bill này"
+              title="Bỏ bill này?"
+              variant="ghost"
+              disabled={busy}
+              onConfirm={() => drop.run(b.id)}
+            >
+              Dùng khi nhân viên chụp nhầm hoặc chụp trùng.
+            </ConfirmButton>
+          )}
         </div>
       </div>
       <OperationError error={save.error || drop.error} />

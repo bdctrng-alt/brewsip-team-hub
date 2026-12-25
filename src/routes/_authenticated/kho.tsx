@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { PageHeader } from "@/components/AppShell";
 import { LoadError } from "@/components/LoadError";
-import { StockOrder, StockToday } from "@/components/StockAdmin";
+import { StockToday } from "@/components/StockAdmin";
 import { MissedCount, StockCount } from "@/components/StockCount";
 import { StockItems } from "@/components/StockItems";
 import { StockQuick, useStockDay } from "@/components/StockQuick";
@@ -35,7 +35,6 @@ const PARTS = { "nhap-hang": "in", "da-lam": "make", "xuat-hang": "out" } as con
 /** Quản lý and above, in a row of its own. */
 const MANAGER = [
   ["hom-nay", "Hôm nay"],
-  ["can-dat", "Cần đặt"],
   ["danh-sach", "Danh sách món"],
 ] as const;
 
@@ -90,7 +89,7 @@ function Stock() {
                   <Button
                     key={k}
                     variant="outline"
-                    className={`h-16 flex-col gap-0.5 rounded-xl px-0 text-[13px] max-[359px]:text-[11px] ${tab === k ? "border-2 border-primary font-semibold text-primary" : ""}`}
+                    className={`relative h-16 flex-col gap-0.5 rounded-xl px-0 text-[13px] max-[359px]:text-[11px] ${tab === k ? "border-2 border-primary font-semibold text-primary" : ""}`}
                     aria-current={tab === k ? "page" : undefined}
                     onClick={() => void navigate({ search: { tab: k } })}
                   >
@@ -98,6 +97,11 @@ function Stock() {
                       {icon}
                     </span>
                     {v}
+                    {k === "nhap-hang" && !!waiting && d.can_take_bills && !d.can_manage && (
+                      <span className="absolute right-1 top-1 rounded-full bg-amber-500 px-1.5 text-xs text-white">
+                        {waiting}
+                      </span>
+                    )}
                   </Button>
                 ))}
               </div>
@@ -108,10 +112,8 @@ function Stock() {
                 store={store}
                 date={date}
                 onDate={(x) => void navigate({ search: { tab: "hom-nay", date: x } })}
-                onOrder={() => void navigate({ search: { tab: "can-dat" } })}
               />
             )}
-            {tab === "can-dat" && <StockOrder key={store} store={store} />}
             {part && d.count_day !== d.today && (
               <div className="mb-4">
                 <MissedCount d={d} link />

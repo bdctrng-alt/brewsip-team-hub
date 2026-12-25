@@ -15,9 +15,12 @@ import {
   netAmount,
   notMade,
   num,
+  readRecipe,
+  recipeText,
   parsePicks,
   parseQty,
   shiftNotes,
+  stepped,
 } from "@/lib/stock";
 import type { Item, Line, Move, StockDay } from "@/lib/stock";
 
@@ -76,6 +79,15 @@ describe("Kho", () => {
       ] as Move[],
     };
     expect(notMade(day).map((x) => x.id)).toEqual(["b"]);
+  });
+  it("steps a number up and down at closing", () => {
+    expect([stepped("", 1), stepped("", -1), stepped("3", 1), stepped("0", -1)]).toEqual([
+      "1",
+      "0",
+      "4",
+      "0",
+    ]);
+    expect([stepped("2,5", 1), stepped("2,5", -1), stepped("x", 1)]).toEqual(["3", "2", "1"]);
   });
   it("sums up at Ra ca what the shift wrote down", () => {
     const m = (item: string, action: string, qty: number, unit: string, more = {}) => ({
@@ -198,4 +210,41 @@ describe("orders", () => {
     expect(orderText("Cát Linh", [{ item: "Sữa tươi", qty: 10, unit: "hộp" }])).toBe(
       "Cát Linh đặt hàng:\n- Sữa tươi: 10 hộp",
     ));
+});
+
+describe("recipes of made items", () => {
+  const coffee = {
+    id: "c",
+    name: "Cà phê",
+    unit: "gói",
+    sub_unit: "g",
+    sub_per_unit: 1000,
+  } as Item;
+  const rich = { id: "r", name: "Rich", unit: "hộp", sub_unit: null, sub_per_unit: null } as Item;
+  const row = (x: object) => ({ item: "c", qty: "200", unit: "g", per: "", made_only: true, ...x });
+  it("reads the typed rows, or says which one is wrong", () => {
+    const read = (...rows: object[]) => readRecipe(rows.map(row), [coffee, rich]);
+    expect(read()).toEqual([]);
+    expect(read({})).toEqual([{ item: "c", qty: 200, unit: "g", per: null, made_only: true }]);
+    expect(read({ item: "" })).toMatch("chọn nguyên liệu");
+    expect(read({}, {})).toMatch("hai lần");
+    expect(read({ qty: "0" })).toMatch("nhập lượng");
+    expect(read({ item: "r", unit: "ml" })).toMatch("1 hộp Rich là bao nhiêu ml");
+    expect(read({ item: "r", unit: "ml", per: "907" })).toMatchObject([{ per: 907 }]);
+  });
+  it("says lệch only for an ingredient used for nothing else", () => {
+    const l = { unit: "gói", sub_unit: "g", per: 1000, made_only: true, recipe: 0.8, used: 1 };
+    expect(recipeText(l)).toEqual({
+      text: "Theo công thức 800 g, thực tế 1000 g, lệch thiếu 200 g",
+      off: true,
+    });
+    expect(recipeText({ ...l, used: 0.82 })).toMatchObject({ off: false });
+    expect(recipeText({ ...l, used: 0.5 })?.text).toMatch("lệch dư 300 g");
+    expect(recipeText({ ...l, used: null })?.text).toBe("Theo công thức 800 g");
+    expect(recipeText({ ...l, made_only: false })).toEqual({
+      text: "trong đó làm món 800 g",
+      off: false,
+    });
+    expect(recipeText({ ...l, recipe: null })).toBeNull();
+  });
 });

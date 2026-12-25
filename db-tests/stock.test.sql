@@ -107,7 +107,7 @@ select t('bill of another store refused '||e, e like '%không có quyền%') fro
 select t('staff send a bill, twice counts once', bill(6,401)='OK' and bill(6,401)='OK' and jsonb_array_length(bl(6))=1 and not (bl(6)->0->>'done')::boolean);
 select t('who may look: Quản lý and the one who took it', rd(6,pic(401),false) and rd(4,pic(401),false) and rd(2,pic(401),false) and not rd(7,pic(401),false) and not rd(6,pic(401),true));
 select t('own bill can be dropped, a colleague''s not', p(7,'select brewsip_stock_bill_void(n(401))') like '%Nhờ quản lý%' and bill(6,402)='OK' and p(6,'select brewsip_stock_bill_void(n(402))')='OK' and jsonb_array_length(bl(4))=1);
-select t('staff do not take a bill in '||e, e like '%Chỉ Quản lý%') from p(6,$$select brewsip_stock_bill_done(n(401),'[]')$$) e;
+select t('staff do not take a bill in '||e, e like '%Chỉ Trưởng ca%') from p(6,$$select brewsip_stock_bill_done(n(401),'[]')$$) e;
 select t('order two', p(4,$$select brewsip_stock_order(u(901),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2),jsonb_build_object('item',n(1),'qty',3)))$$)='OK');
 select t('a wrong line saves nothing '||e, e like '%Nhập số lượng%' and ord(4) is not null and not (bl(4)->0->>'done')::boolean) from p(4,format($$select brewsip_stock_bill_done(n(401),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2,'order',%L),jsonb_build_object('item',n(5),'qty',0)))$$,ord(4))) e;
 select t('taken in: one ordered, one missing, one not ordered', p(4,format($$select brewsip_stock_bill_done(n(401),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2,'order',%L),jsonb_build_object('item',n(1),'qty',0,'order',%L),jsonb_build_object('item',n(5),'qty',1)))$$,ord(4),ord(1)))='OK');
@@ -199,6 +199,48 @@ select t('without a time it is now', log(6,736,jsonb_build_object('item',n(73),'
 reset role; insert into storage.objects(bucket_id,name) values('brewsip-checklists',pic(740)); set role authenticated;
 select t('bill photo of yesterday', p(6,$$select brewsip_stock_bill_add(n(740),u(901),array[pic(740)],'{"days":1,"time":"16:00"}')$$)='OK' and exists(select 1 from jsonb_array_elements(bl(6)) x where x->>'id'=n(740)::text and x->>'date'='2026-12-22' and (x->>'can_undo')::boolean));
 select t('its goods stand before the count', p(4,$$select brewsip_stock_bill_done(n(740),jsonb_build_array(jsonb_build_object('item',n(72),'qty',5)))$$)='OK' and us()=3);
+-- 74: never counted
+select t('not counted: not due, not in the order list', stk(74,'{"name":"Ong hut","unit":"bịch","count_every":"day","level_qty":5,"counted":false}')='OK' and (select not (x->>'due')::boolean and not (x->>'counted')::boolean from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(74)::text) and nd(74) is null);
+select t('not counted: still received', log(6,741,jsonb_build_object('item',n(74),'action','in','qty',2))='OK');
+select t('the app before 74 leaves it', stk(74,'{"name":"Ong hut","unit":"bịch","count_every":"day"}')='OK' and (select not (x->>'due')::boolean from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(74)::text));
+select t('counted again', stk(74,'{"name":"Ong hut","unit":"bịch","count_every":"day","counted":true}')='OK' and (select (x->>'due')::boolean from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(74)::text));
+-- 75: recipes
+reset role;
+create function it(who int,i int) returns jsonb language sql as $$ select x from jsonb_array_elements(v(who,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(i)::text $$;
+create function phin(r jsonb,who int default 4) returns text language sql as $$ select stk(76,jsonb_build_object('name','R phin','kind','made','unit','g','count_every','day','batch_unit','phin','tap','pick','recipe',r),901,who) $$;
+grant execute on function it(int,int),phin(jsonb,int) to authenticated;
+set role authenticated;
+select t('coffee', stk(75,'{"name":"R ca phe","unit":"gói","sub_unit":"g","sub_per_unit":1000,"count_every":"day"}')='OK' and stk(77,'{"name":"R rich","unit":"hộp","count_every":"day"}')='OK');
+select t('recipe refused '||e, e like '%'||m||'%') from (values (jsonb_build_array(jsonb_build_object('item',n(76),'qty',1,'unit','g')),'món mua về'),(jsonb_build_array(jsonb_build_object('item',n(75),'qty',0,'unit','g')),'Nhập lượng'),
+  (jsonb_build_array(jsonb_build_object('item',n(75),'qty',1,'unit','g'),jsonb_build_object('item',n(75),'qty',2,'unit','g')),'hai lần')) z(r,m), lateral phin(r) e;
+select t('staff cannot write one '||e, e like '%Chỉ Quản lý%') from phin('[]',6) e;
+select t('recipe saved', phin(jsonb_build_array(jsonb_build_object('item',n(75),'qty',200,'unit','g','made_only',true),jsonb_build_object('item',n(77),'qty',100,'unit','ml','per',1000,'made_only',false)))='OK' and jsonb_array_length(it(4,76)->'recipe')=2 and (it(4,75)->>'made_only')::boolean);
+select t('staff do not see it', it(6,76)->>'recipe' is null and not (it(6,75)->>'made_only')::boolean);
+select t('the app before 75 leaves it', stk(76,'{"name":"R phin","kind":"made","unit":"g","count_every":"day","batch_unit":"phin","tap":"pick"}')='OK' and jsonb_array_length(it(4,76)->'recipe')=2);
+reset role;
+insert into stock_counts(id,store_id,work_date,at,actor_id) values(n(751),u(901),'2026-12-01','2026-12-01 22:00+07',u(4)),(n(752),u(901),'2026-12-02','2026-12-02 22:00+07',u(4));
+insert into stock_count_lines(count_id,item_id,qty,sub,tare,unit,sub_unit,total) values(n(751),n(75),5,0,0,'gói','g',5),(n(752),n(75),4,0,0,'gói','g',4),(n(751),n(77),5,0,0,'hộp',null,5),(n(752),n(77),1,0,0,'hộp',null,1);
+insert into stock_moves(id,store_id,item_id,action,work_date,actor_id,qty,sub,unit,at) values(n(753),u(901),n(76),'make','2026-12-02',u(6),4,0,'phin','2026-12-02 08:00+07'),(n(754),u(901),n(76),'make','2026-12-01',u(6),3,0,'phin','2026-12-01 08:00+07');
+set role authenticated;
+select t('4 phin should take 0.8 gói, 1 is gone', (ln(75,'2026-12-02')->>'recipe')::numeric=0.8 and (ln(75,'2026-12-02')->>'used')::numeric=1 and (ln(75,'2026-12-02')->>'made_only')::boolean);
+select t('ml of a hộp', (ln(77,'2026-12-02')->>'recipe')::numeric=0.4 and not (ln(77,'2026-12-02')->>'made_only')::boolean);
+select t('first count: nothing to compare', ln(75,'2026-12-01')->>'recipe' is null);
+select t('recipe changed: the old one is kept', phin(jsonb_build_array(jsonb_build_object('item',n(75),'qty',250,'unit','g','made_only',true)))='OK' and (ln(75,'2026-12-02')->>'recipe')::numeric=1 and ln(77,'2026-12-02')->>'recipe' is null);
+reset role; select t('three rows, two ended', count(*)=3 and count(ended_at)=2) from stock_recipes where made_id=n(76); set role authenticated;
+select t('coffee without g per gói', stk(78,'{"name":"R cold","unit":"gói","sub_unit":"g","count_every":"day"}')='OK' and phin(jsonb_build_array(jsonb_build_object('item',n(78),'qty',50,'unit','g','per',500,'made_only',true)))='OK' and (it(4,78)->>'sub_per_unit')::numeric=500);
+select t('recipe emptied', phin('[]')='OK' and it(4,76)->>'recipe' is null);
+reset role; create function private_taker(s int) returns boolean language plpgsql security definer as $$ begin perform public.act(7); return private.v1_stock_bill_taker(u(s)); end $$; grant execute on function private_taker(int) to authenticated; set role authenticated;
+-- 76: Trưởng ca takes bills in; 7 is one from here to the end of this block
+reset role; insert into storage.objects(bucket_id,name) values('brewsip-checklists',pic(761)),('brewsip-checklists',pic(762));
+select public.act(1); update user_store_access set role='shift_leader' where user_id=u(7) and store_id=u(901);
+set role authenticated;
+select t('leader: bills yes, managing no', bill(6,761)='OK' and bill(6,762)='OK' and (v(7,'brewsip_stock_day(u(901))')->>'can_take_bills')::boolean and not (v(7,'brewsip_stock_day(u(901))')->>'can_manage')::boolean and not (v(6,'brewsip_stock_day(u(901))')->>'can_take_bills')::boolean);
+select t('leader sees the photo, staff who did not take it do not', rd(7,pic(761),false) and not rd(7,pic(761),true));
+select t('leader takes a bill in', p(7,$$select brewsip_stock_bill_done(n(761),jsonb_build_array(jsonb_build_object('item',n(5),'qty',1)))$$)='OK');
+select t('leader does not drop the bill of another', p(7,'select brewsip_stock_bill_void(n(762))') like '%Nhờ quản lý%');
+select t('leader: still no report, no list, no recipes', p(7,'select brewsip_stock_report(u(901))') like '%Chỉ Quản lý%' and stk(79,'{"name":"L","unit":"hộp","count_every":"day"}',901,7) like '%Chỉ Quản lý%' and not exists(select 1 from jsonb_array_elements(v(7,'brewsip_stock_day(u(901))')->'items') x where x->>'recipe' is not null or (x->>'made_only')::boolean));
+select t('leader of A, not of B', not private_taker(902));
+reset role; select public.act(1); update user_store_access set role='staff' where user_id=u(7) and store_id=u(901); set role authenticated;
 reset role;
 insert into kiosk_devices(store_id,name,token_hash,code_key,created_by) select u(901),'Q','stock','stock',u(1);
 set role authenticated;
