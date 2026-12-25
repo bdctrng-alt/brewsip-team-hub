@@ -151,6 +151,20 @@ select t('own numbers', stk(65,'{"name":"T phin","kind":"made","unit":"g","batch
 select t('kept by an app that does not send them', stk(65,'{"name":"T phin","kind":"made","unit":"g","batch_unit":"phin","tap":"pick"}')='OK' and replace(pk(),'.0','')='[2, 4, 7.5]');
 select t('back to 1 to 6', stk(65,'{"name":"T phin","kind":"made","unit":"g","batch_unit":"phin","tap":"pick","picks":null}')='OK' and pk() is null);
 select t('bad numbers refused '||x, stk(65,('{"name":"T phin","kind":"made","unit":"g","batch_unit":"phin","tap":"pick","picks":'||x||'}')::jsonb)<>'OK') from unnest(array['[]','[0]','[-1,2]','[2000]','[null]','["a"]']) x;
+-- 70: the order of the list.
+reset role;
+create function ids(st int) returns uuid[] language sql security definer as $$ select array_agg(id order by sort_order desc, created_at desc, id) from stock_items where store_id=u(st) $$;
+create function srt(i int, st int, a uuid[]) returns text language sql as $$ select p(i, format('select brewsip_stock_sort(u(%s),%L)', st, a)) $$;
+grant execute on function srt(int,int,uuid[]) to authenticated;
+create table want as select ids(901) a;
+grant select on want to authenticated;
+set role authenticated;
+select t('staff cannot sort', srt(6,901,(select a from want))<>'OK');
+select t('not another store', srt(4,902,(select a from want))<>'OK');
+select t('a missing item is refused', srt(4,901,(select a[2:] from want)) like '%vừa thay đổi%');
+select t('a double item is refused', srt(4,901,(select a||a[1] from want)) like '%vừa thay đổi%');
+select t('manager sorts', srt(4,901,(select a from want))='OK');
+select t('the day follows the new order', (select array_agg((x->>'id')::uuid order by o) from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') with ordinality e(x,o))=(select a from want));
 reset role;
 insert into kiosk_devices(store_id,name,token_hash,code_key,created_by) select u(901),'Q','stock','stock',u(1);
 set role authenticated;

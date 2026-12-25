@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
@@ -8,9 +8,10 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { hm } from "@/lib/checklist";
 import {
-  byArea,
   countLines,
   entryState,
+  countBlocks,
+  isMeasured,
   isWeighed,
   num,
   parseQty,
@@ -74,6 +75,7 @@ function CountForm({ store, d }: { store: string; d: StockDay }) {
   const { id, draft, set, clear } = useDraft(store, d.today);
   const [check, setCheck] = useState<string[]>([]);
   const [tried, setTried] = useState(false);
+  const form = useRef<HTMLDivElement>(null);
   const fn = useServerFn(sendCount);
   const client = useQueryClient();
   // Not useSave: "look at these numbers again" is not saved yet, so no "Đã lưu." then.
@@ -101,17 +103,18 @@ function CountForm({ store, d }: { store: string; d: StockDay }) {
         Chưa có món nào cần kiểm. Quản lý thêm ở mục Danh sách món.
       </p>
     );
-  const weekly = items.filter((i) => i.count_every === "week").length;
+  const blocks = countBlocks(items);
   return (
-    <div className="space-y-5 pb-24">
+    <div ref={form} className="space-y-5 pb-24">
       <p className="rounded-lg bg-muted p-3 text-sm">
-        Đếm cả chỗ để đồ lẫn quầy pha. Hết thì gõ <b>0</b>. Hộp, bình thì <b>cân cả vỏ</b>, app tự
-        trừ.
-        {weekly > 0 && ` Tối nay có thêm ${weekly} món cả tuần mới kiểm một lần.`}
+        Món phải cân: chỗ ghi <b>cân cả vỏ</b> thì app tự trừ vỏ. Món còn lại chỉ đếm{" "}
+        <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì chọn <b>0</b>.
       </p>
-      {byArea(items).map(([area, list]) => (
-        <section key={area} aria-label={area || "Khác"}>
-          <h2 className="mb-2 font-semibold">{area || "Khác"}</h2>
+      {blocks.map(({ key, title, list }) => (
+        <section key={key} aria-label={title}>
+          <h2 className="mb-2 font-semibold">
+            {title} ({list.length} món)
+          </h2>
           <ul className="divide-y rounded-xl border bg-card px-4">
             {list.map((i) => (
               <CountRow
@@ -153,7 +156,11 @@ function CountForm({ store, d }: { store: string; d: StockDay }) {
           disabled={save.isPending || d.must_punch}
           onClick={() => {
             setTried(true);
-            if (!left.length) save.mutate(check.length > 0);
+            if (!left.length) return save.mutate(check.length > 0);
+            const first = blocks.flatMap((b) => b.list).find((i) => state(i) !== "ok");
+            form.current
+              ?.querySelector(`[data-item="${first?.id}"]`)
+              ?.scrollIntoView({ block: "center", behavior: "smooth" });
           }}
         >
           {save.isPending
@@ -169,14 +176,17 @@ function CountForm({ store, d }: { store: string; d: StockDay }) {
     </div>
   );
 }
+const QUICK = ["0", "1", "2", "3", "4", "5", "6"];
 const hint = (s: ReturnType<typeof entryState>, i: Item) =>
   s === "empty"
-    ? "Chưa nhập, hết thì gõ 0"
+    ? "Chưa nhập, hết thì chọn 0"
     : s === "bad"
       ? "Số chưa đúng"
-      : s === "light"
-        ? `Nhẹ hơn cả vỏ hộp ${num(i.tare ?? 0)} g`
-        : "";
+      : s === "part"
+        ? `Chỉ đếm số nguyên${i.sub_unit ? "" : ` ${i.unit}`}`
+        : s === "light"
+          ? `Nhẹ hơn cả vỏ hộp ${num(i.tare ?? 0)} g`
+          : "";
 
 function CountRow({
   i,
@@ -193,10 +203,12 @@ function CountRow({
 }) {
   const gross = parseQty(i.sub_unit ? e.sub : e.qty) ?? 0;
   const unit = i.sub_unit ?? i.unit;
+  // One tap for the usual small numbers; the box is for the rest.
+  const quick = !i.sub_unit && !isMeasured(i.unit);
   const box = (label: string, k: keyof CountEntry) => (
     <label className="flex items-center gap-2 text-sm text-muted-foreground">
       <Input
-        inputMode="decimal"
+        inputMode={isMeasured(label) ? "decimal" : "numeric"}
         aria-label={`${i.name}, ${label}`}
         className={`h-11 w-20 text-center text-lg text-foreground ${warn ? "border-amber-500" : ""}`}
         value={e[k]}
@@ -206,13 +218,14 @@ function CountRow({
     </label>
   );
   return (
-    <li className="py-3">
+    <li className="py-3" data-item={i.id}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-28 flex-1 font-medium">
           {i.name}
-          {isWeighed(i) && (
+          {unit === "g" && (
             <span className="block text-xs font-normal text-muted-foreground">
-              {i.sub_unit ? "phần đang mở cân cả vỏ" : "cân cả vỏ"}
+              {i.sub_unit && "phần đang mở, "}
+              {isWeighed(i) ? "cân cả vỏ" : "không tính vỏ"}
             </span>
           )}
         </span>
@@ -221,6 +234,22 @@ function CountRow({
           {i.sub_unit && box(i.sub_unit, "sub")}
         </span>
       </div>
+      {quick && (
+        <div className="mt-2 grid grid-cols-7 gap-1.5" role="group" aria-label={`Chọn ${i.name}`}>
+          {QUICK.map((n) => (
+            <Button
+              key={n}
+              variant={e.qty.trim() === n ? "default" : "outline"}
+              className="h-11 px-0 text-base"
+              aria-label={`${i.name} ${n} ${i.unit}`}
+              aria-pressed={e.qty.trim() === n}
+              onClick={() => onChange({ qty: n, sub: "" })}
+            >
+              {n}
+            </Button>
+          ))}
+        </div>
+      )}
       {isWeighed(i) && gross > 0 && !light && (
         <p className="mt-1 text-right text-xs text-green-800">
           trừ vỏ {num(i.tare!)}, còn {num(gross - i.tare!)} {unit}

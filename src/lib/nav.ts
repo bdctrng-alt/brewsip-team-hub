@@ -43,10 +43,10 @@ export const NAV_ITEMS = [
     desc: "Việc của ca sáng, chiều, tối và việc tồn đọng",
   },
   {
-    title: "Kho",
+    title: "Kho hàng",
     url: "/kho",
     icon: Package,
-    desc: "Ghi nhanh, hàng về và kiểm hàng cuối ngày",
+    desc: "Nhập hàng, xuất hàng và kiểm hàng cuối ngày",
   },
   {
     title: "Vi phạm",

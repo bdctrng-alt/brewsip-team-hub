@@ -13,8 +13,8 @@ export const Route = createFileRoute("/_authenticated/kho")({
   validateSearch: z.object({ tab: z.string().optional(), date: z.string().optional() }),
   head: () => ({
     meta: [
-      { title: "Kho — Brewsip Staff" },
-      { name: "description", content: "Ghi nhanh, hàng về và kiểm hàng cuối ngày tại Brewsip" },
+      { title: "Kho hàng — Brewsip Staff" },
+      { name: "description", content: "Nhập hàng, xuất hàng và kiểm hàng cuối ngày tại Brewsip" },
     ],
   }),
   component: Stock,
@@ -43,7 +43,7 @@ function Stock() {
   const date = z.iso.date().safeParse(search.date).success ? search.date : undefined;
   return (
     <>
-      <PageHeader title="Kho" desc="Ghi nhanh trong ca, kiểm hàng cuối ngày" />
+      <PageHeader title="Kho hàng" desc="Ghi nhanh trong ca, kiểm hàng cuối ngày" />
       <PickStoreNotice what="xem kho" />
       {store !== "all" &&
         (q.error ? (

@@ -9,6 +9,7 @@ import {
   dayInput,
   fixInput,
   itemInput,
+  sortInput,
   logInput,
   orderInput,
   reopenInput,
@@ -60,6 +61,10 @@ export const saveStockItem = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(itemInput)
   .handler(async ({ data }) => (await load()).itemSave(data));
+export const sortStockItems = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(sortInput)
+  .handler(async ({ data }) => (await load()).itemSort(data));
 export const addBill = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(billInput)

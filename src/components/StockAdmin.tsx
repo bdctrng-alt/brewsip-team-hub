@@ -140,7 +140,8 @@ const TITLES: Record<Action, string> = {
   ...ACTIONS,
   in: "Hàng đã nhập",
   make: "Đã ủ, đã làm",
-  waste: "Đồ hỏng, đổ bỏ",
+  waste: "Hàng xuất: hỏng, đổ bỏ",
+  out: "Hàng xuất: chuyển sang quán kia",
 };
 
 /** What is running out now, in one look; amounts and suppliers are on "Cần đặt". */
@@ -223,7 +224,7 @@ const usedText = (l: Line) => {
   if (l.used === null) return "";
   const span = (l.days ?? 1) > 1 ? ` trong ${l.days} ngày` : "";
   if (l.odd === "more")
-    return `nhiều hơn số có thể có ${num(-l.used)} ${l.unit}, chắc quên ghi hàng về`;
+    return `nhiều hơn số có thể có ${num(-l.used)} ${l.unit}, chắc quên ghi nhập hàng`;
   return [span.trim(), l.odd === "much" && `mọi khi khoảng ${num(l.usual ?? 0)}`]
     .filter(Boolean)
     .join(", ");

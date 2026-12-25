@@ -3,7 +3,7 @@ import { pathSchema } from "./operations";
 
 export const ACTIONS = {
   make: "Mẻ đã làm",
-  in: "Hàng về",
+  in: "Nhập hàng",
   waste: "Đổ bỏ",
   out: "Chuyển sang quán kia",
   last: "Mở chai cuối, gói cuối",
@@ -190,7 +190,7 @@ export function logText(
     unit,
     sub_unit: i.sub_unit,
   });
-  const what = { make: "ghi", in: "nhận", waste: "ghi đổ bỏ", out: "ghi chuyển quán" }[d.action];
+  const what = { make: "ghi", in: "nhập", waste: "ghi đổ bỏ", out: "ghi chuyển quán" }[d.action];
   return `Đã ${what} ${i.name}: ${much}`;
 }
 /** What is really left of a counted item: the box is taken off what the scale showed. */
@@ -205,12 +205,20 @@ export const isWeighed = (i: Pick<Item, "tare">) => (i.tare ?? 0) > 0;
 
 export type CountEntry = { qty: string; sub: string };
 export type CountDraft = Record<string, CountEntry>;
+/** Units read off a scale or a measuring jug; everything else is counted in whole pieces. */
+export const isMeasured = (unit: string | null) =>
+  /^(g|gr|gam|gram|kg|l|lít|ml)$/i.test((unit ?? "").trim().normalize("NFC"));
+/** Two kinds of items at closing (Owner 2026-12-25): weighed, or only counted in whole numbers. */
+export const mustWeigh = (i: Pick<Item, "unit" | "sub_unit">) => isMeasured(i.sub_unit ?? i.unit);
 /** Blank is not "0": an item counts as filled when one of its boxes has a number and none is wrong. */
-export function entryState(i: Pick<Item, "sub_unit" | "tare">, e: CountEntry | undefined) {
+export function entryState(i: Pick<Item, "unit" | "sub_unit" | "tare">, e: CountEntry | undefined) {
   const parts = i.sub_unit ? [e?.qty ?? "", e?.sub ?? ""] : [e?.qty ?? ""];
   const filled = parts.filter((p) => p.trim());
   if (!filled.length) return "empty" as const;
   if (filled.some((p) => parseQty(p) === undefined)) return "bad" as const;
+  const units = [i.unit, i.sub_unit];
+  if (parts.some((p, k) => !isMeasured(units[k]!) && (parseQty(p) ?? 0) % 1 !== 0))
+    return "part" as const;
   const weighed = parseQty(parts[parts.length - 1]!) ?? 0;
   return weighed > 0 && weighed < (i.tare ?? 0) ? ("light" as const) : ("ok" as const);
 }
@@ -230,6 +238,21 @@ export function byArea<T extends { area: string }>(list: T[]) {
   const m = new Map<string, T[]>();
   for (const x of list) m.set(x.area, [...(m.get(x.area) ?? []), x]);
   return [...m.entries()];
+}
+/** The closing count as staff walk it: weighed items next to the scale, the others by shelf. */
+export function countBlocks(items: Item[]) {
+  const weigh = items.filter(mustWeigh);
+  const areas = byArea(items.filter((i) => !mustWeigh(i)));
+  return [
+    ...(weigh.length ? [{ key: "weigh", title: "Phải cân", list: weigh }] : []),
+    ...areas.map(([a, list]) => ({ key: `area:${a}`, title: a || "Khác", list })),
+  ];
+}
+/** The same list with the thing at `from` standing at `to`. */
+export function moved<T>(list: T[], from: number, to: number) {
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
 }
 /** Opens in Excel with Vietnamese letters; text starting with = + - @ must not become a formula. */
 export function countCsv(r: Pick<StockReport, "lines">) {
@@ -333,6 +356,8 @@ export const itemInput = z.object({
   is_active: z.boolean(),
 });
 export type ItemInput = z.infer<typeof itemInput>;
+export const sortInput = z.object({ store: z.uuid(), items: z.array(z.uuid()).min(1).max(1000) });
+export type SortInput = z.infer<typeof sortInput>;
 
 /** One block per supplier in the order of the list; items without a supplier come last. */
 export function bySupplier<T extends { supplier: string }>(list: T[]) {
