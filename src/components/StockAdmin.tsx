@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import { LoadError } from "./LoadError";
 import { BillList } from "./StockBills";
@@ -11,15 +12,13 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { dm, dmhm, hm } from "@/lib/checklist";
+import { addDays, dayLabel, shortDate } from "@/lib/schedule";
 import {
   ACTIONS,
   amount,
-  bySupplier,
   countCsv,
   netAmount,
   num,
-  orderText,
-  parseQty,
   type Action,
   type Change,
   type Line,
@@ -27,14 +26,7 @@ import {
   type Need,
   type StockReport,
 } from "@/lib/stock";
-import {
-  cancelOrder,
-  fixCount,
-  fixStock,
-  getStockReport,
-  orderStock,
-  reopenCount,
-} from "@/lib/stock.functions";
+import { fixCount, fixStock, getStockReport, reopenCount } from "@/lib/stock.functions";
 
 function useStockReport(store: string, date?: string) {
   const { access } = useAuth();
@@ -57,12 +49,10 @@ export function StockToday({
   store,
   date,
   onDate,
-  onOrder,
 }: {
   store: string;
   date: string | undefined;
   onDate: (d: string) => void;
-  onOrder: () => void;
 }) {
   const day = useStockDay(store, date);
   const report = useStockReport(store, date);
@@ -82,25 +72,20 @@ export function StockToday({
   const d = day.data;
   const r = report.data;
   const isToday = d.date === d.today;
+  const empty = (["in", "make", "waste"] as const)
+    .filter((a) => !d.moves.some((m) => m.action === a))
+    .map((a) => ({ in: "nhập hàng", make: "đã làm", waste: "hỏng, đổ bỏ" })[a]);
   return (
     <div className="space-y-4">
-      <Input
-        type="date"
-        aria-label="Xem ngày"
-        className="h-11 max-w-44"
-        value={d.date}
-        max={d.today}
-        onChange={(e) => e.target.value && onDate(e.target.value)}
-      />
+      <DayNav date={d.date} today={d.today} onDate={onDate} />
       <BillList d={d} show="waiting" />
-      {isToday && <Running need={r.need.filter((n) => n.why)} onOrder={onOrder} />}
+      {isToday && <Running need={r.need.filter((n) => n.why)} />}
       <CountResult r={r} today={isToday} onFix={setFixing} onDate={onDate} />
       {(["in", "make", "waste", "out", "last"] as Action[]).map((a) => {
         const list = d.moves.filter((m) => m.action === a);
-        const always = a === "in" || a === "make" || a === "waste";
         return (
-          (list.length > 0 || always) && (
-            <Block key={a} title={`${TITLES[a]}${list.length ? ` (${list.length})` : ""}`}>
+          list.length > 0 && (
+            <Block key={a} title={`${TITLES[a]} (${list.length})`}>
               {list.map((m) => (
                 <Row
                   key={m.id}
@@ -111,11 +96,13 @@ export function StockToday({
                   onFix={() => setFixing({ kind: "move", m })}
                 />
               ))}
-              {!list.length && <p className="text-sm text-muted-foreground">Chưa có gì.</p>}
             </Block>
           )
         );
       })}
+      {empty.length > 0 && (
+        <p className="px-1 text-sm text-muted-foreground">Chưa ghi gì: {empty.join(", ")}.</p>
+      )}
       {d.late.length > 0 && (
         <Block title={`Ghi bù cho hôm trước (${d.late.length})`}>
           {d.late.map((m) => (
@@ -161,6 +148,66 @@ export function StockToday({
     </div>
   );
 }
+/** One day at a time with the arrows; the day in the middle opens the calendar. */
+function DayNav({
+  date,
+  today,
+  onDate,
+}: {
+  date: string;
+  today: string;
+  onDate: (d: string) => void;
+}) {
+  const near = date === today ? "Hôm nay" : date === addDays(today, -1) ? "Hôm qua" : "";
+  return (
+    <div className="flex items-center gap-2" role="group" aria-label="Xem ngày">
+      <Button
+        variant="outline"
+        className="size-12 shrink-0 px-0"
+        aria-label="Ngày trước"
+        onClick={() => onDate(addDays(date, -1))}
+      >
+        <ChevronLeft />
+      </Button>
+      <label className="relative flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-md border bg-card focus-within:ring-2 focus-within:ring-ring">
+        <CalendarDays aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="truncate">
+          {near && <b>{near}, </b>}
+          {near ? shortDate(date) : dayLabel(date)}
+        </span>
+        <input
+          type="date"
+          aria-label="Chọn ngày"
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+          value={date}
+          max={today}
+          onClick={(e) => {
+            try {
+              e.currentTarget.showPicker();
+            } catch {
+              // Older browsers open it by themselves.
+            }
+          }}
+          onChange={(e) => e.target.value && onDate(e.target.value)}
+        />
+      </label>
+      <Button
+        variant="outline"
+        className="size-12 shrink-0 px-0"
+        aria-label="Ngày sau"
+        disabled={date >= today}
+        onClick={() => onDate(addDays(date, 1))}
+      >
+        <ChevronRight />
+      </Button>
+      {near !== "Hôm nay" && (
+        <Button variant="outline" className="h-12 shrink-0 px-3" onClick={() => onDate(today)}>
+          Hôm nay
+        </Button>
+      )}
+    </div>
+  );
+}
 const TITLES: Record<Action, string> = {
   ...ACTIONS,
   in: "Hàng đã nhập",
@@ -169,11 +216,13 @@ const TITLES: Record<Action, string> = {
   out: "Hàng xuất: chuyển sang quán kia",
 };
 
-/** What is running out now, in one look; amounts and suppliers are on "Cần đặt". */
-function Running({ need, onOrder }: { need: Need[]; onOrder: () => void }) {
+/** Everything that is out or below its level. Only to look at: ordering stays outside the app (Owner 2026-12-25). */
+function Running({ need }: { need: Need[] }) {
+  if (!need.length)
+    return <p className="px-1 text-sm text-muted-foreground">Không có món nào sắp hết.</p>;
   return (
-    <Block title={need.length ? `Sắp hết (${need.length} món)` : "Sắp hết"}>
-      {need.slice(0, 6).map((n) => (
+    <Block title={`Sắp hết (${need.length} món)`}>
+      {need.map((n) => (
         <p
           key={n.item_id}
           className="flex justify-between gap-3 border-t py-2 text-sm first-of-type:border-0"
@@ -186,13 +235,6 @@ function Running({ need, onOrder }: { need: Need[]; onOrder: () => void }) {
           </span>
         </p>
       ))}
-      {need.length ? (
-        <Button className="mt-2 min-h-11 w-full" onClick={onOrder}>
-          {need.length > 6 ? `Xem đủ ${need.length} món và đặt hàng` : "Đặt hàng"}
-        </Button>
-      ) : (
-        <p className="text-sm text-muted-foreground">Không có món nào sắp hết.</p>
-      )}
     </Block>
   );
 }
@@ -423,194 +465,3 @@ const why = (n: Need) =>
         ]
           .filter(Boolean)
           .join(", ");
-
-type Sent = { text: string; copied: boolean };
-/** What is out, below its level or on its last bottle, one block per supplier so that one delivery carries everything. */
-export function StockOrder({ store }: { store: string }) {
-  const { access } = useAuth();
-  const day = useStockDay(store);
-  const report = useStockReport(store);
-  const [sent, setSent] = useState<Sent | null>(null);
-  const cancelFn = useServerFn(cancelOrder);
-  const cancel = useSave((id: string) => cancelFn({ data: { id } }), [STOCK]);
-  const error = day.error ?? report.error;
-  if (error)
-    return (
-      <LoadError
-        text={error.message}
-        onRetry={() => {
-          void day.refetch();
-          void report.refetch();
-        }}
-      />
-    );
-  if (!day.data || !report.data) return <p role="status">Đang tải…</p>;
-  const r = report.data;
-  const items = day.data.items;
-  const name = access?.stores.find((s) => s.id === store)?.store_name ?? "";
-  const waiting = bySupplier(
-    day.data.orders.map((o) => ({
-      ...o,
-      supplier: items.find((i) => i.id === o.item_id)?.supplier ?? "",
-    })),
-  );
-  const copy = async (text: string) => {
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(text);
-      copied = true;
-    } catch {
-      // The browser refused: the text is shown to copy by hand.
-    }
-    setSent({ text, copied });
-  };
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        {r.last_count
-          ? `Theo lần kiểm ${dm(r.last_count.date)}, ${r.last_count.by} gửi lúc ${hm(r.last_count.at)}.`
-          : "Chưa có lần kiểm hàng nào."}
-      </p>
-      {sent && (
-        <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 p-4">
-          <p className="font-medium">
-            {sent.copied ? "Đã chép đơn. Mở Zalo và dán gửi." : "Chép tay đoạn này gửi Zalo:"}
-          </p>
-          <pre className="mt-2 whitespace-pre-wrap font-sans text-sm">{sent.text}</pre>
-        </div>
-      )}
-      {!r.need.length && (
-        <Block title="Cần đặt">
-          <p className="text-sm text-muted-foreground">Không có món nào cần đặt.</p>
-        </Block>
-      )}
-      {bySupplier(r.need).map((g) => (
-        <SupplierOrder
-          key={g.supplier.toLowerCase()}
-          store={store}
-          name={name}
-          supplier={g.supplier}
-          rows={g.rows}
-          copy={copy}
-        />
-      ))}
-      {waiting.length > 0 && (
-        <h2 className="pt-2 font-semibold">Đã đặt, chờ hàng về ({day.data.orders.length})</h2>
-      )}
-      <OperationError error={cancel.error} />
-      {waiting.map((g) => (
-        <Block key={g.supplier.toLowerCase()} title={g.supplier || "Chưa ghi mua ở đâu"}>
-          {g.rows.map((o) => (
-            <div
-              key={o.id}
-              className="flex items-center justify-between gap-3 border-t py-2 text-sm first-of-type:border-0"
-            >
-              <span>
-                <span className="text-base">
-                  {o.item}: {num(o.qty)} {o.unit}
-                </span>
-                <span className="block text-muted-foreground">
-                  {o.by} đặt {dmhm(o.at)}
-                </span>
-              </span>
-              <Button
-                variant="outline"
-                className="min-h-11"
-                aria-label={`Bỏ đặt ${o.item}`}
-                disabled={cancel.pending}
-                onClick={() => cancel.run(o.id)}
-              >
-                Bỏ đặt
-              </Button>
-            </div>
-          ))}
-          <Button
-            variant="outline"
-            className="mt-2 min-h-11 w-full"
-            onClick={() => void copy(orderText(name, g.rows))}
-          >
-            Chép lại đơn
-          </Button>
-        </Block>
-      ))}
-    </div>
-  );
-}
-
-function SupplierOrder({
-  store,
-  name,
-  supplier,
-  rows,
-  copy,
-}: {
-  store: string;
-  name: string;
-  supplier: string;
-  rows: Need[];
-  copy: (text: string) => Promise<void>;
-}) {
-  const [qty, setQty] = useState<Record<string, string>>({});
-  const orderFn = useServerFn(orderStock);
-  const save = useSave(
-    (lines: { item: string; qty: number }[]) => orderFn({ data: { store, lines } }),
-    [STOCK],
-    () => setQty({}),
-  );
-  const typed = (n: Need) => qty[n.item_id] ?? (n.suggest ? num2(n.suggest) : "");
-  const chosen = rows.filter((n) => typed(n).trim() && parseQty(typed(n)) !== 0);
-  const bad = chosen.some((n) => parseQty(typed(n)) === undefined);
-  const need = rows.filter((n) => n.why);
-  const more = rows.filter((n) => !n.why);
-  const row = (n: Need) => (
-    <label
-      key={n.item_id}
-      className="flex items-center justify-between gap-3 border-t py-2 first-of-type:border-0"
-    >
-      <span>
-        {n.item}
-        <span
-          className={`block text-sm ${n.why === "out" ? "font-medium text-red-700" : "text-muted-foreground"}`}
-        >
-          {why(n)}
-        </span>
-      </span>
-      <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
-        <Input
-          inputMode="decimal"
-          aria-label={`Đặt ${n.item}, ${n.unit}`}
-          className="h-11 w-20 text-center text-lg text-foreground"
-          value={typed(n)}
-          onChange={(e) => setQty((q) => ({ ...q, [n.item_id]: e.target.value }))}
-        />
-        <span className="w-9">{n.unit}</span>
-      </span>
-    </label>
-  );
-  return (
-    <Block title={`${supplier || "Chưa ghi mua ở đâu"} (cần đặt ${need.length})`}>
-      {need.map(row)}
-      {more.length > 0 && (
-        <details className="mt-1 border-t pt-1">
-          <summary className="flex min-h-11 cursor-pointer items-center text-sm text-primary">
-            + Gom thêm món khác của {supplier} ({more.length})
-          </summary>
-          {more.map(row)}
-        </details>
-      )}
-      <OperationError error={save.error} />
-      <Button
-        className="mt-2 min-h-12 w-full"
-        disabled={save.pending || bad || !chosen.length}
-        onClick={() => {
-          const lines = chosen.map((n) => ({ ...n, qty: parseQty(typed(n))! }));
-          // Copied inside the tap itself: Safari refuses the clipboard after waiting for the server.
-          void copy(orderText(name, lines));
-          save.run(lines.map((l) => ({ item: l.item_id, qty: l.qty })));
-        }}
-      >
-        Chép đơn {chosen.length} món
-      </Button>
-    </Block>
-  );
-}

@@ -187,7 +187,7 @@ export function BillList({ d, show }: { d: StockDay; show: "waiting" | "done" })
           aria-label="Bill chờ nhập"
         >
           <h2 className="font-semibold">Bill chờ nhập ({waiting.length})</h2>
-          <p className="text-sm">Nhập xong thì số đã dùng và món cần đặt mới đúng.</p>
+          <p className="text-sm">Nhập xong thì số đã dùng và món sắp hết mới đúng.</p>
           <ul className="divide-y divide-amber-200">{waiting.map(row)}</ul>
         </section>
       )}
@@ -326,7 +326,7 @@ function BillEntry({
   const on = items.filter((i) => picked[i.id] !== undefined);
   const bad = on.some((i) => !parseQty(picked[i.id]!));
   const here = place ? items.filter((i) => same(i.supplier, place)) : [];
-  // One supplier brings one delivery: what was ordered there and did not come goes back to "Cần đặt".
+  // One supplier brings one delivery: what was ordered there and did not come shows as "Sắp hết" again.
   const missing = here.filter((i) => order(i) && picked[i.id] === undefined);
   const list = find.trim()
     ? items.filter((i) => plain(i.name).includes(plain(find)))

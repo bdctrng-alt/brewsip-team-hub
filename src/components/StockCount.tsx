@@ -18,6 +18,7 @@ import {
   notMade,
   num,
   parseQty,
+  stepped,
   type CountDraft,
   type CountEntry,
   type Item,
@@ -124,7 +125,7 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
       {lastNight && <MissedCount d={d} />}
       <p className="rounded-lg bg-muted p-3 text-sm">
         Món phải cân: chỗ ghi <b>cân cả vỏ</b> thì app tự trừ vỏ. Món còn lại chỉ đếm{" "}
-        <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì chọn <b>0</b>.
+        <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì bấm <b>−</b> để ra số 0.
       </p>
       {blocks.map(({ key, title, list }) => (
         <section key={key} aria-label={title}>
@@ -238,10 +239,9 @@ export function MissedCount({ d, link = false }: { d: StockDay; link?: boolean }
     </p>
   );
 }
-const QUICK = ["0", "1", "2", "3", "4", "5", "6"];
 const hint = (s: ReturnType<typeof entryState>, i: Item) =>
   s === "empty"
-    ? "Chưa nhập, hết thì chọn 0"
+    ? "Chưa nhập, hết thì bấm − để ra 0"
     : s === "bad"
       ? "Số chưa đúng"
       : s === "part"
@@ -265,20 +265,35 @@ function CountRow({
 }) {
   const gross = parseQty(i.sub_unit ? e.sub : e.qty) ?? 0;
   const unit = i.sub_unit ?? i.unit;
-  // One tap for the usual small numbers; the box is for the rest.
-  const quick = !i.sub_unit && !isMeasured(i.unit);
-  const box = (label: string, k: keyof CountEntry) => (
-    <label className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Input
-        inputMode={isMeasured(label) ? "decimal" : "numeric"}
-        aria-label={`${i.name}, ${label}`}
-        className={`h-11 w-20 text-center text-lg text-foreground ${warn ? "border-amber-500" : ""}`}
-        value={e[k]}
-        onChange={(x) => onChange({ ...e, [k]: x.target.value })}
-      />
-      <span className="w-9">{label}</span>
-    </label>
-  );
+  const box = (label: string, k: keyof CountEntry) => {
+    const whole = !isMeasured(label);
+    // Whole pieces: − and + for the usual small numbers, the box for the rest. Weights are only typed.
+    const step = (by: 1 | -1) => (
+      <Button
+        variant="outline"
+        className="size-12 shrink-0 px-0 text-2xl"
+        aria-label={`${i.name}, ${by > 0 ? "thêm" : "bớt"} 1 ${label}`}
+        disabled={by < 0 && parseQty(e[k]) === 0}
+        onClick={() => onChange({ ...e, [k]: stepped(e[k], by) })}
+      >
+        {by > 0 ? "+" : "−"}
+      </Button>
+    );
+    return (
+      <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        {whole && step(-1)}
+        <Input
+          inputMode={whole ? "numeric" : "decimal"}
+          aria-label={`${i.name}, ${label}`}
+          className={`h-12 px-1 text-center text-lg font-semibold text-foreground ${whole ? "w-14" : "w-[9.75rem]"} ${warn ? "border-amber-500" : ""}`}
+          value={e[k]}
+          onChange={(x) => onChange({ ...e, [k]: x.target.value })}
+        />
+        {whole && step(1)}
+        <span className="w-9">{label}</span>
+      </span>
+    );
+  };
   return (
     <li className="py-3" data-item={i.id}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -296,27 +311,11 @@ function CountRow({
             </span>
           )}
         </span>
-        <span className="flex flex-wrap justify-end gap-2">
+        <span className="ml-auto flex flex-col items-end gap-2">
           {box(i.unit, "qty")}
           {i.sub_unit && box(i.sub_unit, "sub")}
         </span>
       </div>
-      {quick && (
-        <div className="mt-2 grid grid-cols-7 gap-1.5" role="group" aria-label={`Chọn ${i.name}`}>
-          {QUICK.map((n) => (
-            <Button
-              key={n}
-              variant={e.qty.trim() === n ? "default" : "outline"}
-              className="h-11 px-0 text-base"
-              aria-label={`${i.name} ${n} ${i.unit}`}
-              aria-pressed={e.qty.trim() === n}
-              onClick={() => onChange({ qty: n, sub: "" })}
-            >
-              {n}
-            </Button>
-          ))}
-        </div>
-      )}
       {isWeighed(i) && gross > 0 && !light && (
         <p className="mt-1 text-right text-xs text-green-800">
           trừ vỏ {num(i.tare!)}, còn {num(gross - i.tare!)} {unit}

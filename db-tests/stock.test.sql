@@ -199,6 +199,11 @@ select t('without a time it is now', log(6,736,jsonb_build_object('item',n(73),'
 reset role; insert into storage.objects(bucket_id,name) values('brewsip-checklists',pic(740)); set role authenticated;
 select t('bill photo of yesterday', p(6,$$select brewsip_stock_bill_add(n(740),u(901),array[pic(740)],'{"days":1,"time":"16:00"}')$$)='OK' and exists(select 1 from jsonb_array_elements(bl(6)) x where x->>'id'=n(740)::text and x->>'date'='2026-12-22' and (x->>'can_undo')::boolean));
 select t('its goods stand before the count', p(4,$$select brewsip_stock_bill_done(n(740),jsonb_build_array(jsonb_build_object('item',n(72),'qty',5)))$$)='OK' and us()=3);
+-- 74: never counted
+select t('not counted: not due, not in the order list', stk(74,'{"name":"Ong hut","unit":"bịch","count_every":"day","level_qty":5,"counted":false}')='OK' and (select not (x->>'due')::boolean and not (x->>'counted')::boolean from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(74)::text) and nd(74) is null);
+select t('not counted: still received', log(6,741,jsonb_build_object('item',n(74),'action','in','qty',2))='OK');
+select t('the app before 74 leaves it', stk(74,'{"name":"Ong hut","unit":"bịch","count_every":"day"}')='OK' and (select not (x->>'due')::boolean from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(74)::text));
+select t('counted again', stk(74,'{"name":"Ong hut","unit":"bịch","count_every":"day","counted":true}')='OK' and (select (x->>'due')::boolean from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(74)::text));
 reset role;
 insert into kiosk_devices(store_id,name,token_hash,code_key,created_by) select u(901),'Q','stock','stock',u(1);
 set role authenticated;

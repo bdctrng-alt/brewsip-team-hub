@@ -18,6 +18,7 @@ import {
   parsePicks,
   parseQty,
   shiftNotes,
+  stepped,
 } from "@/lib/stock";
 import type { Item, Line, Move, StockDay } from "@/lib/stock";
 
@@ -76,6 +77,15 @@ describe("Kho", () => {
       ] as Move[],
     };
     expect(notMade(day).map((x) => x.id)).toEqual(["b"]);
+  });
+  it("steps a number up and down at closing", () => {
+    expect([stepped("", 1), stepped("", -1), stepped("3", 1), stepped("0", -1)]).toEqual([
+      "1",
+      "0",
+      "4",
+      "0",
+    ]);
+    expect([stepped("2,5", 1), stepped("2,5", -1), stepped("x", 1)]).toEqual(["3", "2", "1"]);
   });
   it("sums up at Ra ca what the shift wrote down", () => {
     const m = (item: string, action: string, qty: number, unit: string, more = {}) => ({

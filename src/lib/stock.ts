@@ -34,6 +34,8 @@ export type Item = {
   sub_per_unit: number | null;
   tare: number | null;
   count_every: "day" | "week";
+  /** false = left out of the closing count (SQL 74). */
+  counted: boolean;
   level_qty: number | null;
   supplier: string;
   order_min: number | null;
@@ -226,6 +228,13 @@ export const isMeasured = (unit: string | null) =>
   /^(g|gr|gam|gram|kg|l|lít|ml)$/i.test((unit ?? "").trim().normalize("NFC"));
 /** Two kinds of items at closing (Owner 2026-12-25): weighed, or only counted in whole numbers. */
 export const mustWeigh = (i: Pick<Item, "unit" | "sub_unit">) => isMeasured(i.sub_unit ?? i.unit);
+/** The + and - next to a number at closing. Minus on a blank box gives 0: "hết" is one tap. */
+export function stepped(text: string, by: 1 | -1) {
+  const n = parseQty(text);
+  return String(
+    Math.max(0, n === undefined ? (by > 0 ? 1 : 0) : by > 0 ? Math.floor(n) + 1 : Math.ceil(n) - 1),
+  );
+}
 /** Blank is not "0": an item counts as filled when one of its boxes has a number and none is wrong. */
 export function entryState(i: Pick<Item, "unit" | "sub_unit" | "tare">, e: CountEntry | undefined) {
   const parts = i.sub_unit ? [e?.qty ?? "", e?.sub ?? ""] : [e?.qty ?? ""];
@@ -404,6 +413,7 @@ export const itemInput = z.object({
   sub_per_unit: pos,
   tare: pos,
   count_every: z.enum(["day", "week"]),
+  counted: z.boolean(),
   level_qty: pos,
   supplier: z.string().trim().max(60),
   order_min: pos,
