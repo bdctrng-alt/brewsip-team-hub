@@ -26,10 +26,10 @@ export const Route = createFileRoute("/_authenticated/kho")({
 
 /** One row that fits a phone, the same for everybody (Owner 2026-12-25). */
 const DAILY = [
-  ["nhap-hang", "Nhập hàng", "📦"],
-  ["da-lam", "Đã làm", "✅"],
-  ["xuat-hang", "Xuất hàng", "📤"],
-  ["kiem-hang", "Kiểm hàng", "📋"],
+  ["nhap-hang", "Nhập hàng"],
+  ["da-lam", "Đã làm"],
+  ["xuat-hang", "Xuất hàng"],
+  ["kiem-hang", "Kiểm hàng"],
 ] as const;
 const PARTS = { "nhap-hang": "in", "da-lam": "make", "xuat-hang": "out" } as const;
 /** Quản lý and above, in a row of its own. */
@@ -85,20 +85,17 @@ function Stock() {
                 </div>
               )}
               <div className="grid grid-cols-4 gap-1.5">
-                {DAILY.map(([k, v, icon]) => (
+                {DAILY.map(([k, v]) => (
                   <Button
                     key={k}
                     variant="outline"
-                    className={`relative h-16 flex-col gap-0.5 rounded-xl px-0 text-[13px] max-[359px]:text-[11px] ${tab === k ? "border-2 border-primary font-semibold text-primary" : ""}`}
+                    className={`relative h-12 rounded-xl px-0 text-[13px] max-[359px]:text-[11px] ${tab === k ? "border-2 border-primary font-semibold text-primary" : ""}`}
                     aria-current={tab === k ? "page" : undefined}
                     onClick={() => void navigate({ search: { tab: k } })}
                   >
-                    <span aria-hidden className="text-xl leading-tight">
-                      {icon}
-                    </span>
                     {v}
                     {k === "nhap-hang" && !!waiting && d.can_take_bills && !d.can_manage && (
-                      <span className="absolute right-1 top-1 rounded-full bg-amber-500 px-1.5 text-xs text-white">
+                      <span className="absolute -right-1 -top-2 rounded-full bg-amber-500 px-1.5 text-xs text-white">
                         {waiting}
                       </span>
                     )}

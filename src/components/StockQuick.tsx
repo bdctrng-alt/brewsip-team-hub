@@ -162,7 +162,6 @@ export function StockQuick({
       {part === "in" && (
         <section aria-label="Nhập hàng" className="space-y-3">
           <BigButton
-            icon="📷"
             title={compact ? "Chụp bill" : "Chụp bill nhập hàng"}
             sub={compact ? "" : "không có bill thì gõ món"}
             small={compact}
@@ -171,7 +170,6 @@ export function StockQuick({
           />
           {compact && (
             <BigButton
-              icon="✏️"
               title="Không có bill, gõ món"
               small
               disabled={off}
@@ -192,9 +190,7 @@ export function StockQuick({
               i.tap === "pick" ? (
                 <div key={i.id} className={`${CARD} col-span-2`}>
                   <p className="mb-2 flex justify-between">
-                    <b className="text-lg">
-                      <span aria-hidden>{picture(i.name)}</span> {i.name}
-                    </b>
+                    <b className="text-lg">{i.name}</b>
                     <span className="text-sm text-muted-foreground">mấy {i.batch_unit}?</span>
                   </p>
                   <div className="grid grid-cols-6 gap-2">
@@ -224,7 +220,6 @@ export function StockQuick({
               ) : (
                 <BigButton
                   key={i.id}
-                  icon={picture(i.name)}
                   title={i.name}
                   small={compact}
                   sub={i.tap === "one" ? `1 ${i.batch_unit}` : `gõ số ${i.batch_unit}`}
@@ -246,7 +241,6 @@ export function StockQuick({
         <section aria-label="Xuất hàng" className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <BigButton
-              icon="🗑️"
               title="Hỏng, đổ bỏ"
               sub="hết hạn, làm sai"
               small={compact}
@@ -254,7 +248,6 @@ export function StockQuick({
               onClick={() => setOpen({ kind: "waste" })}
             />
             <BigButton
-              icon="🚚"
               title="Chuyển quán"
               sub="đưa sang quán kia"
               small={compact}
@@ -361,18 +354,6 @@ function LateList({ moves }: { moves: Move[] }) {
   );
 }
 
-const PICTURES = [
-  ["matcha", "🍵"],
-  ["hat de", "🌰"],
-  ["chanh", "🍋"],
-  ["cold", "🧊"],
-  ["phin", "☕"],
-  ["ca phe", "☕"],
-] as const;
-/** A picture is found faster than a name; items added later get the bowl. */
-const picture = (name: string) =>
-  PICTURES.find(([word]) => plain(name).includes(word))?.[1] ?? "🥣";
-
 /**
  * What the next shift asks first: is the phin brewed, is the kem made? One short line per item;
  * who made it and the batch before open with a tap. Only batches, never what is left.
@@ -440,14 +421,12 @@ function MadeToday({ items, moves }: { items: Item[]; moves: Move[] }) {
 }
 
 function BigButton({
-  icon,
   title,
   sub = "",
   small = false,
   disabled,
   onClick,
 }: {
-  icon: string;
   title: string;
   sub?: string;
   small?: boolean;
@@ -457,13 +436,10 @@ function BigButton({
   return (
     <button
       type="button"
-      className={`flex w-full items-center border bg-card hover:bg-muted active:bg-muted disabled:opacity-50 ${small ? "min-h-14 gap-2 rounded-xl px-2.5 py-2 text-left" : "min-h-32 flex-col justify-center gap-1 rounded-2xl p-3 text-center"}`}
+      className={`flex w-full items-center border bg-card hover:bg-muted active:bg-muted disabled:opacity-50 ${small ? "min-h-14 gap-2 rounded-xl px-2.5 py-2 text-left" : "min-h-20 flex-col justify-center gap-1 rounded-2xl p-3 text-center"}`}
       disabled={disabled}
       onClick={onClick}
     >
-      <span aria-hidden className={small ? "text-2xl" : "text-3xl leading-tight"}>
-        {icon}
-      </span>
       <span className="min-w-0">
         <span className={`block leading-tight font-semibold ${small ? "" : "text-lg"}`}>
           {title}

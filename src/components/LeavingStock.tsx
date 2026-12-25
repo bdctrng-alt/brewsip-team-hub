@@ -6,10 +6,10 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { shiftNotes } from "@/lib/stock";
 
-const ROWS: { part: Part; icon: string; title: string }[] = [
-  { part: "in", icon: "📦", title: "Nhập hàng" },
-  { part: "make", icon: "✅", title: "Đã làm" },
-  { part: "out", icon: "📤", title: "Xuất hàng" },
+const ROWS: { part: Part; title: string }[] = [
+  { part: "in", title: "Nhập hàng" },
+  { part: "make", title: "Đã làm" },
+  { part: "out", title: "Xuất hàng" },
 ];
 const BUSY = "Khách đông";
 
@@ -42,12 +42,9 @@ export function LeavingStock({
       {/* Never in the way of Ra ca: without the list, the button below still works. */}
       {q.error && <p className="text-sm text-muted-foreground">Chưa tải được Kho hàng.</p>}
       {d &&
-        ROWS.map(({ part, icon, title }) => (
+        ROWS.map(({ part, title }) => (
           <div key={part} className="rounded-xl border p-3">
             <div className="flex items-center gap-3">
-              <span aria-hidden className="text-2xl">
-                {icon}
-              </span>
               <span className="min-w-0 flex-1">
                 <b className="block">{title}</b>
                 <span className="block text-sm text-muted-foreground">
