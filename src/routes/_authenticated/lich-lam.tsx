@@ -17,14 +17,18 @@ import {
   cellKey,
   coveredBy,
   dayLabel,
+  daysOffRuns,
   formatDeadline,
   shortDate,
+  missPoints,
   overlaps,
   pickKey,
+  runLabel,
   shiftHours,
   weekDays,
   weekLabel,
   weekStartOf,
+  type DayRun,
   type ScheduleWeek,
   type ShiftType,
   type Pick,
@@ -39,6 +43,7 @@ import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -276,17 +281,35 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
         .map((r) => cellKey(r.date, r.shift_type_id)),
     );
   const [picked, setPicked] = useState(() => initial(who));
+  const [dirty, setDirty] = useState(false);
+  useUnsavedWarning(dirty);
+  // Days in a row without a shift, shown once after saving (Owner 2026-12-25: only a notice).
+  const [gaps, setGaps] = useState<DayRun[]>([]);
+  const { access } = useAuth();
   const action = useServerFn(saveRegistration);
-  const m = useWrite((data: Parameters<typeof action>[0]["data"]) => action({ data }));
+  const m = useWrite(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    () => {
+      setDirty(false);
+      const off = d.off_context?.find((c) => c.employee_id === who);
+      if (!off || d.can_manage) return;
+      const days = [...picked].map((k) => k.split("|")[0]!);
+      setGaps(
+        daysOffRuns(d.week_start, off.from, new Set([...off.elsewhere, ...days]), d.off_min ?? 3),
+      );
+    },
+  );
   const locked = !d.registration_open && !d.can_manage;
   const types = active(d);
-  const toggle = (k: string) =>
+  const toggle = (k: string) => {
+    setDirty(true);
     setPicked((p) => {
       const n = new Set(p);
       if (n.has(k)) n.delete(k);
       else n.add(k);
       return n;
     });
+  };
   return (
     <div className="space-y-4">
       <div className="rounded-xl border bg-card p-4 text-sm">
@@ -294,18 +317,31 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
           Chọn <b>tất cả các ca bạn làm được</b> trong tuần này. Hạn đăng ký:{" "}
           <b>{formatDeadline(d.deadline)}</b>.
         </p>
-        {!d.registration_open && (
-          <p className="mt-1 text-amber-700">
-            {d.next_week && d.week_start > d.next_week
-              ? `Tuần này chưa mở đăng ký. Nhân viên chỉ đăng ký được tuần sau (tuần bắt đầu ${shortDate(d.next_week)}).`
-              : "Đã hết hạn đăng ký."}{" "}
-            {d.can_manage
-              ? "Bạn là Quản lý nên vẫn sửa được."
-              : d.next_week && d.week_start > d.next_week
-                ? ""
-                : "Muốn đổi, nhờ Quản lý sửa giúp."}
+        {!d.can_manage && d.registration_open && missPoints(d, who) > 0 && (
+          <p className="mt-1">
+            Hết hạn mà không đăng ký ca nào thì bị trừ <b>{missPoints(d, who)} điểm</b>.
           </p>
         )}
+        {!d.registration_open &&
+          (d.next_week && d.week_start > d.next_week ? (
+            <p className="mt-1 text-amber-700">
+              Tuần này chưa mở đăng ký. Nhân viên chỉ đăng ký được tuần sau (tuần bắt đầu{" "}
+              {shortDate(d.next_week)}).
+              {d.can_manage && " Bạn là Quản lý nên vẫn sửa được."}
+            </p>
+          ) : d.can_manage ? (
+            <p className="mt-1 text-amber-700">
+              Đã hết hạn đăng ký. Bạn là Quản lý nên vẫn sửa được.
+            </p>
+          ) : (
+            <p
+              role="alert"
+              className="mt-2 rounded-lg border border-red-300 bg-red-50 p-3 font-semibold text-red-900"
+            >
+              Đã hết hạn đăng ký ca. Muốn đăng ký hoặc đổi ca, bạn phải báo Quản lý trở lên để được
+              xếp.
+            </p>
+          ))}
         {d.can_manage && d.employees.length > 0 && (
           <div className="mt-3 max-w-sm">
             <Label htmlFor="reg-who">Đăng ký cho</Label>
@@ -314,6 +350,8 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
               className="mt-1 h-9 w-full rounded-md border bg-background px-2"
               value={who}
               onChange={(e) => {
+                if (dirty && !confirmLeave()) return;
+                setDirty(false);
                 setWho(e.target.value);
                 setPicked(initial(e.target.value));
               }}
@@ -365,9 +403,28 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
         >
           Lưu đăng ký ({picked.size} ca)
         </Button>
-        {m.saved && !m.error && <span className="text-sm text-green-700">Đã lưu.</span>}
+        {dirty && !m.isPending && (
+          <span className="text-sm text-amber-700">Chưa lưu. Bấm Lưu đăng ký thì mới tính.</span>
+        )}
+        {m.saved && !dirty && !m.error && <span className="text-sm text-green-700">Đã lưu.</span>}
         {m.error && <p role="alert">{m.error}</p>}
       </div>
+      <Dialog open={gaps.length > 0} onOpenChange={(open) => !open && setGaps([])}>
+        <DialogContent>
+          <DialogTitle>Đã lưu lịch đăng ký</DialogTitle>
+          <DialogDescription className="text-base text-foreground">
+            Bạn đang nghỉ {gaps.map(runLabel).join(" và ")}, hãy báo trước với Quản lý.
+          </DialogDescription>
+          {(access?.stores.filter((x) => x.is_active).length ?? 0) > 1 && (
+            <p className="text-sm text-muted-foreground">
+              Nếu những ngày này bạn làm ở cửa hàng khác thì nhớ đăng ký ở cửa hàng đó.
+            </p>
+          )}
+          <Button className="justify-self-end" onClick={() => setGaps([])}>
+            Đã hiểu
+          </Button>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
