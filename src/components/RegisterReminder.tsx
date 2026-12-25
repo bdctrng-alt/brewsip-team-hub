@@ -6,6 +6,7 @@ import { getScheduleWeek } from "@/lib/schedule.functions";
 import {
   formatDeadline,
   isRegisterReminderDay,
+  missPoints,
   needsRegistration,
   nextWeekOf,
   weekLabel,
@@ -45,9 +46,16 @@ export function RegisterReminder({
   });
   const todo = stores.flatMap((s, i) => {
     const d = weeks[i]?.data;
-    return s.id !== except && d && needsRegistration(d) ? [{ ...s, deadline: d.deadline }] : [];
+    return s.id !== except && d && needsRegistration(d)
+      ? [{ ...s, deadline: d.deadline, points: missPoints(d, d.my_employee_id) }]
+      : [];
   });
   if (!show || !todo.length) return null;
+  // Points are only lost by registering nowhere at all (SQL 77).
+  const nowhere = weeks.every(
+    (w) => !w.data?.registrations.some((r) => r.employee_id === w.data?.my_employee_id),
+  );
+  const points = nowhere ? todo[0]!.points : 0;
   return (
     <section
       role="alert"
@@ -58,8 +66,15 @@ export function RegisterReminder({
         <CalendarPlus className="size-4" /> Bạn chưa đăng ký ca tuần sau ({weekLabel(week)})
       </h2>
       <p className="mb-3">
-        Hạn đăng ký: <b>{formatDeadline(todo[0]!.deadline)}</b>. Quá hạn thì phải nhờ Quản lý sửa
-        giúp.
+        Hạn đăng ký: <b>{formatDeadline(todo[0]!.deadline)}</b>. Quá hạn thì phải báo Quản lý để
+        được xếp ca
+        {points > 0 && (
+          <>
+            {" "}
+            và <b>bị trừ {points} điểm</b> nếu không đăng ký ca nào
+          </>
+        )}
+        .
       </p>
       <div className="flex flex-wrap gap-2">
         {todo.map((s) => (

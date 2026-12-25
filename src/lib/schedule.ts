@@ -30,6 +30,17 @@ export type Assignment = Registration & {
   /** SQL 43: set when the person is on approved leave ("Xin nghỉ" or manager "Nghỉ có phép"). */
   leave_reason?: string | null;
 };
+/** SQL 77: what the Đăng ký ca form needs to find days in a row without a registered shift. */
+export type OffContext = {
+  employee_id: string;
+  /** First day to count; may lie in the week before (Saturday and Sunday off run on into Monday). */
+  from: string;
+  /** Days of this week registered at another store. */
+  elsewhere: string[];
+  /** Points lost for registering nothing by the deadline; null when it does not count. */
+  miss_points: number | null;
+};
+export type DayRun = { from: string; to: string };
 export type ScheduleWeek = {
   week_start: string;
   deadline: string;
@@ -45,6 +56,9 @@ export type ScheduleWeek = {
   employees: SchedPerson[];
   registrations: Registration[];
   assignments: Assignment[];
+  /** SQL 77: how many days in a row without a shift bring the notice. */
+  off_min?: number;
+  off_context?: OffContext[];
 };
 export type MyShift = {
   id: string;
@@ -142,8 +156,36 @@ export function needsRegistration(w: ScheduleWeek) {
     !w.registrations.some((r) => r.employee_id === w.my_employee_id)
   );
 }
+/** SQL 77: points this person loses by registering nothing for the week. */
+export function missPoints(w: ScheduleWeek, employee: string | null) {
+  return w.off_context?.find((c) => c.employee_id === employee)?.miss_points ?? 0;
+}
 export function weekDays(week: string) {
   return Array.from({ length: 7 }, (_, i) => addDays(week, i));
+}
+/**
+ * Owner 2026-12-25: runs of `min` or more days in a row without a registered shift that touch this
+ * week.
+ */
+export function daysOffRuns(week: string, from: string, registered: Set<string>, min: number) {
+  const runs: DayRun[] = [];
+  const last = addDays(week, 6);
+  let start = "";
+  for (let d = from; d <= addDays(last, 1); d = addDays(d, 1)) {
+    if (d <= last && !registered.has(d)) {
+      start ||= d;
+      continue;
+    }
+    if (start && d > week && d >= addDays(start, min))
+      runs.push({ from: start, to: addDays(d, -1) });
+    start = "";
+  }
+  return runs;
+}
+/** "4 ngày liên tiếp (Thứ Năm 31/12 đến Chủ Nhật 03/01)" */
+export function runLabel(r: DayRun) {
+  const n = Math.round((parts(r.to).getTime() - parts(r.from).getTime()) / 86400000) + 1;
+  return `${n} ngày liên tiếp (${dayLabel(r.from)} đến ${dayLabel(r.to)})`;
 }
 const DOW = ["", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"];
 export function dayLabel(d: string) {

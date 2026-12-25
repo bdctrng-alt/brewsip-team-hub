@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  daysOffRuns,
+  runLabel,
   addDays,
   dayLabel,
   isoWeekday,
@@ -171,5 +173,27 @@ describe("nhắc đăng ký ca tuần sau", () => {
     expect(needsRegistration({ ...week, registration_open: false })).toBe(false);
     expect(needsRegistration({ ...week, my_employee_id: null })).toBe(false);
     expect(needsRegistration({ ...week, shift_types: [] })).toBe(false);
+  });
+});
+
+describe("trống từ 3 ngày liền khi đăng ký ca (SQL 77)", () => {
+  const week = "2026-12-28";
+  const days = (...n: number[]) => new Set(n.map((i) => addDays(week, i)));
+  it("chọn thứ Hai đến thứ Tư thì thứ Năm đến Chủ Nhật phải báo", () => {
+    const runs = daysOffRuns(week, week, days(0, 1, 2), 3);
+    expect(runs).toEqual([{ from: "2026-12-31", to: "2027-01-03" }]);
+    expect(runLabel(runs[0]!)).toBe("4 ngày liên tiếp (Thứ Năm 31/12 đến Chủ Nhật 03/01)");
+  });
+  it("2 ngày liền thì không cần", () => {
+    expect(daysOffRuns(week, week, days(0, 3, 6), 3)).toEqual([]);
+  });
+  it("tính nối từ cuối tuần trước, nhưng không báo lại chuỗi chỉ nằm ở tuần trước", () => {
+    expect(daysOffRuns(week, "2026-12-26", days(1, 3, 5), 3)).toEqual([
+      { from: "2026-12-26", to: "2026-12-28" },
+    ]);
+    expect(daysOffRuns(week, "2026-12-24", days(0, 2, 4, 6), 3)).toEqual([]);
+  });
+  it("không đăng ký ngày nào", () => {
+    expect(daysOffRuns(week, week, new Set(), 3)).toEqual([{ from: week, to: "2027-01-03" }]);
   });
 });
