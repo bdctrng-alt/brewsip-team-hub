@@ -165,6 +165,40 @@ select t('a missing item is refused', srt(4,901,(select a[2:] from want)) like '
 select t('a double item is refused', srt(4,901,(select a||a[1] from want)) like '%vừa thay đổi%');
 select t('manager sorts', srt(4,901,(select a from want))='OK');
 select t('the day follows the new order', (select array_agg((x->>'id')::uuid order by o) from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') with ordinality e(x,o))=(select a from want));
+-- 71: the newest batch of each item, also for staff.
+reset role;
+create function lm(i int) returns jsonb language sql as $$ select x->'last_make' from jsonb_array_elements(v(6,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(i)::text $$;
+grant execute on function lm(int) to authenticated;
+insert into stock_moves(id,store_id,item_id,action,qty,sub,unit,actor_id,at,work_date,voided_at) values
+ (n(711),u(901),n(65),'make',4,0,'phin',u(6),'2026-01-02 09:00+07','2026-01-02',null),(n(712),u(901),n(65),'make',9,0,'phin',u(6),'2026-01-03 09:00+07','2026-01-03',now());
+set role authenticated;
+select t('newest batch, not a cancelled one', (lm(65)->>'qty')::numeric=4 and lm(65)->>'at' like '2026-01-02%');
+select t('nothing made yet', lm(64) is null or lm(64)='null'::jsonb);
+-- 72: written down later. Now is 10:00 on 23/12; the counts of 22:00 on 20/12 and 22/12 are made above (215, 217).
+reset role;
+insert into stock_items(id,store_id,name,kind,unit,count_every,created_by) values(n(72),u(901),'T bu','bought','hop','day',u(1));
+insert into stock_items(id,store_id,name,kind,unit,count_every,batch_unit,tap,shelf_hours,created_by) values(n(73),u(901),'T kem bu','made','g','day','au','one',72,u(1));
+insert into stock_count_lines(count_id,item_id,qty,sub,total,unit) values(n(215),n(72),10,0,10,'hop'),(n(217),n(72),12,0,12,'hop'),(n(217),n(73),0,0,0,'g');
+create function us() returns numeric language sql security definer as $$ select used from private.v1_stock_used(n(72),'2026-12-22 23:00+07') limit 1 $$;
+create function mv(i int) returns stock_moves language sql security definer as $$ select * from stock_moves where id=n(i) $$;
+create function dy(who int,k text) returns jsonb language sql as $$ select v(who,'brewsip_stock_day(u(901))')->k $$;
+grant execute on function us(),mv(int),dy(int,text) to authenticated;
+set role authenticated;
+select t('before: used looks like -2', us()=-2);
+select t('goods of yesterday, before the count', log(6,731,jsonb_build_object('item',n(72),'action','in','qty',5,'back','{"days":1,"time":"15:00"}'::jsonb))='OK' and (mv(731)).at='2026-12-22 15:00+07' and (mv(731)).work_date='2026-12-22' and (mv(731)).entered_at is not null);
+select t('yesterday''s used is right again', us()=3);
+select t('and nothing is added after that count', (nd(72)->>'left')::numeric is not distinct from null or (nd(72)->>'left')::numeric=12);
+select t('shown today as written later, undo within 10 minutes', dy(6,'late')->0->>'id'=n(731)::text and (dy(6,'late')->0->>'can_undo')::boolean and not exists(select 1 from jsonb_array_elements(dy(6,'moves')) x where x->>'id'=n(731)::text));
+select t('taken back', p(6,'select brewsip_stock_fix(n(731))')='OK' and us()=-2 and dy(6,'late')='[]');
+select t('today, earlier', log(6,732,jsonb_build_object('item',n(73),'action','make','qty',1,'back','{"days":0,"time":"08:10"}'::jsonb))='OK' and (m(732)->>'at')::timestamptz='2026-12-23 08:10+07' and (m(732)->>'expires_at')::timestamptz='2026-12-26 08:10+07' and not (m(732)->>'finished')::boolean);
+select t('a batch already counted as empty is over', log(6,733,jsonb_build_object('item',n(73),'action','make','qty',1,'back','{"days":1,"time":"09:00"}'::jsonb))='OK' and (mv(733)).finished_at='2026-12-22 22:00+07');
+select t('after midnight belongs to the evening', log(6,734,jsonb_build_object('item',n(73),'action','make','qty',1,'back','{"days":1,"time":"00:30"}'::jsonb))='OK' and (mv(734)).at='2026-12-23 00:30+07' and (mv(734)).work_date='2026-12-22');
+select t('not later than now '||e, e like '%chưa tới%') from log(6,735,jsonb_build_object('item',n(73),'action','make','qty',1,'back','{"days":0,"time":"10:30"}'::jsonb)) e;
+select t('refused '||b, log(6,735,jsonb_build_object('item',n(73),'action','make','qty',1,'back',b::jsonb)) like '%Chọn ngày%') from unnest(array['{"days":2,"time":"09:00"}','{"days":-1,"time":"09:00"}','{"days":1}','{"days":1,"time":"25:00"}','{}','"x"']) b;
+select t('without a time it is now', log(6,736,jsonb_build_object('item',n(73),'action','make','qty',1,'back',null))='OK' and m(736)->>'entered_at' is null);
+reset role; insert into storage.objects(bucket_id,name) values('brewsip-checklists',pic(740)); set role authenticated;
+select t('bill photo of yesterday', p(6,$$select brewsip_stock_bill_add(n(740),u(901),array[pic(740)],'{"days":1,"time":"16:00"}')$$)='OK' and exists(select 1 from jsonb_array_elements(bl(6)) x where x->>'id'=n(740)::text and x->>'date'='2026-12-22' and (x->>'can_undo')::boolean));
+select t('its goods stand before the count', p(4,$$select brewsip_stock_bill_done(n(740),jsonb_build_array(jsonb_build_object('item',n(72),'qty',5)))$$)='OK' and us()=3);
 reset role;
 insert into kiosk_devices(store_id,name,token_hash,code_key,created_by) select u(901),'Q','stock','stock',u(1);
 set role authenticated;

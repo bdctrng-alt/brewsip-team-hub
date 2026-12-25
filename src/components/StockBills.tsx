@@ -16,6 +16,7 @@ import {
   num,
   parseQty,
   plain,
+  type Back,
   type Bill,
   type BillDoneInput,
   type Item,
@@ -24,7 +25,15 @@ import {
 import { addBill, finishBill, voidBill } from "@/lib/stock.functions";
 
 /** Goods with a paper bill: staff only take its photo, Quản lý takes the goods in. */
-export function BillPhoto({ store, onDone }: { store: string; onDone: () => void }) {
+export function BillPhoto({
+  store,
+  back,
+  onDone,
+}: {
+  store: string;
+  back?: Back | undefined;
+  onDone: () => void;
+}) {
   const upload = useServerFn(uploadOperationalFile);
   const add = useServerFn(addBill);
   const pick = useRef<HTMLInputElement>(null);
@@ -41,7 +50,7 @@ export function BillPhoto({ store, onDone }: { store: string; onDone: () => void
         data.set("store", store);
         paths.push((await upload({ data })).path);
       }
-      await add({ data: { id, store, paths } });
+      await add({ data: { id, store, paths, ...(back ? { back } : {}) } });
     },
     [STOCK],
     onDone,
@@ -97,7 +106,8 @@ export function BillsSent({ bills }: { bills: Bill[] }) {
             <span>
               <b className="text-base">Bill nhập hàng</b>
               <span className="block text-muted-foreground">
-                {b.by}, {hm(b.at)} · {b.done ? "quản lý đã nhập" : "chờ quản lý nhập"}
+                {b.by}, {b.entered_at ? `ghi bù ${dmhm(b.at)}` : hm(b.at)} ·{" "}
+                {b.done ? "quản lý đã nhập" : "chờ quản lý nhập"}
               </span>
             </span>
             {b.can_undo && (

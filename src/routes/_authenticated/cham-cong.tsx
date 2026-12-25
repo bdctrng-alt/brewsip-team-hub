@@ -24,6 +24,7 @@ import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { LeavingTasks } from "@/components/LeavingTasks";
+import { LeavingStock, MissedCountAfterIn } from "@/components/LeavingStock";
 import { OtNoteBox } from "@/components/OtNoteBox";
 import { RegisterReminder } from "@/components/RegisterReminder";
 
@@ -138,6 +139,7 @@ function CheckIn() {
   const [error, setError] = useState("");
   const [outNote, setOutNote] = useState("");
   const [why, setWhy] = useState<LeavingReasons>({});
+  const [noCount, setNoCount] = useState<string | null>(null);
   const m = useMutation({
     mutationFn: async (action: "in" | "out") => {
       try {
@@ -150,7 +152,11 @@ function CheckIn() {
                 note: why[t.id]!.note,
               }))
             : undefined;
-        const r = await punchFn({ data: { code: codeToSend(c), action, note, reasons } });
+        const stock =
+          action === "out" && status.data?.stock
+            ? { done: true as const, no_count: noCount?.trim() ?? "" }
+            : undefined;
+        const r = await punchFn({ data: { code: codeToSend(c), action, note, reasons, stock } });
         setDone({ action, r });
         setError("");
         // The code is single-use from here on: drop it from the address bar.
@@ -193,6 +199,9 @@ function CheckIn() {
             <p className="mt-2">Đã chuyển {done.r.handed_over} việc chưa xong sang ca sau.</p>
           )}
           {done.action === "out" && <OtNoteBox r={done.r} />}
+          {done.action === "in" && done.r.store_id && (
+            <MissedCountAfterIn store={done.r.store_id} />
+          )}
           {done.action === "in" && (
             <p className="mt-2">
               <Link to="/checklist-ca" className="font-medium underline">
@@ -286,17 +295,27 @@ function CheckIn() {
                       />
                     </div>
                   )}
+                  {s.stock && s.open.store_id && s.open.check_in && (
+                    <LeavingStock
+                      store={s.open.store_id}
+                      since={s.open.check_in}
+                      countFirst={!!s.count_first}
+                      noCount={noCount}
+                      onNoCount={setNoCount}
+                    />
+                  )}
                   <Button
                     size="lg"
-                    className="w-full"
+                    className="h-auto min-h-12 w-full whitespace-normal"
                     disabled={
                       m.isPending ||
+                      (!!s.count_first && !noCount?.trim()) ||
                       (outNeedsNote(s) && !outNote.trim()) ||
                       leaving.tasks.some((t) => reasonMissing(why[t.id]))
                     }
                     onClick={() => m.mutate("out")}
                   >
-                    Ra ca
+                    {s.stock ? "Đã ghi đủ, Ra ca" : "Ra ca"}
                   </Button>
                 </>
               ) : (

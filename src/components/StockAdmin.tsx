@@ -116,6 +116,31 @@ export function StockToday({
           )
         );
       })}
+      {d.late.length > 0 && (
+        <Block title={`Ghi bù cho hôm trước (${d.late.length})`}>
+          {d.late.map((m) => (
+            <Row
+              key={m.id}
+              title={m.item}
+              sub={`${ACTIONS[m.action]}, ${moveInfo(m)}`}
+              value={amount(m)}
+              onFix={() => setFixing({ kind: "move", m })}
+            />
+          ))}
+        </Block>
+      )}
+      {r.outs.length > 0 && (
+        <Block title="Ra ca đã xác nhận ghi đủ">
+          {r.outs.map((o) => (
+            <p key={o.id} className="border-t py-2 text-sm first-of-type:border-0">
+              {o.by}, {hm(o.at)}
+              {o.no_count && (
+                <span className="block text-amber-800">Chưa kiểm hàng: {o.no_count}</span>
+              )}
+            </p>
+          ))}
+        </Block>
+      )}
       <BillList d={d} show="done" />
       {r.changes.length > 0 && (
         <Block title="Lịch sử sửa">

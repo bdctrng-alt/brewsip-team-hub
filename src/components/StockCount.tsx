@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -5,6 +6,7 @@ import { useAuth } from "./AuthProvider";
 import { OperationError } from "./OperationalUI";
 import { CARD, STOCK } from "./StockQuick";
 import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { hm } from "@/lib/checklist";
 import {
@@ -13,6 +15,7 @@ import {
   countBlocks,
   isMeasured,
   isWeighed,
+  notMade,
   num,
   parseQty,
   type CountDraft,
@@ -57,7 +60,15 @@ function useDraft(store: string, date: string) {
   };
 }
 
-export function StockCount({ store, d }: { store: string; d: StockDay }) {
+export function StockCount({
+  store,
+  d,
+  onLate,
+}: {
+  store: string;
+  d: StockDay;
+  onLate: () => void;
+}) {
   if (d.count)
     return (
       <section className={CARD}>
@@ -67,14 +78,18 @@ export function StockCount({ store, d }: { store: string; d: StockDay }) {
         </p>
       </section>
     );
-  return <CountForm key={`${store}${d.today}`} store={store} d={d} />;
+  return <CountForm key={`${store}${d.count_day}`} store={store} d={d} onLate={onLate} />;
 }
 
-function CountForm({ store, d }: { store: string; d: StockDay }) {
+function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: () => void }) {
   const items = d.items.filter((i) => i.due);
-  const { id, draft, set, clear } = useDraft(store, d.today);
+  const { id, draft, set, clear } = useDraft(store, d.count_day);
   const [check, setCheck] = useState<string[]>([]);
   const [tried, setTried] = useState(false);
+  // Asked once: made items that nobody wrote down today.
+  const lastNight = d.count_day !== d.today;
+  const forgotten = lastNight ? [] : notMade(d);
+  const [ask, setAsk] = useState<"no" | "open" | "done">("no");
   const form = useRef<HTMLDivElement>(null);
   const fn = useServerFn(sendCount);
   const client = useQueryClient();
@@ -106,6 +121,7 @@ function CountForm({ store, d }: { store: string; d: StockDay }) {
   const blocks = countBlocks(items);
   return (
     <div ref={form} className="space-y-5 pb-24">
+      {lastNight && <MissedCount d={d} />}
       <p className="rounded-lg bg-muted p-3 text-sm">
         Món phải cân: chỗ ghi <b>cân cả vỏ</b> thì app tự trừ vỏ. Món còn lại chỉ đếm{" "}
         <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì chọn <b>0</b>.
@@ -156,7 +172,10 @@ function CountForm({ store, d }: { store: string; d: StockDay }) {
           disabled={save.isPending || d.must_punch}
           onClick={() => {
             setTried(true);
-            if (!left.length) return save.mutate(check.length > 0);
+            if (!left.length) {
+              if (forgotten.length && ask === "no") return setAsk("open");
+              return save.mutate(check.length > 0);
+            }
             const first = blocks.flatMap((b) => b.list).find((i) => state(i) !== "ok");
             form.current
               ?.querySelector(`[data-item="${first?.id}"]`)
@@ -169,11 +188,54 @@ function CountForm({ store, d }: { store: string; d: StockDay }) {
               ? "Số đúng rồi, gửi"
               : `Gửi (${items.length - left.length}/${items.length} món)`}
         </Button>
+        <Dialog open={ask === "open"} onOpenChange={(o) => !o && setAsk("no")}>
+          <DialogContent>
+            <DialogTitle>Hôm nay có làm mấy món này không?</DialogTitle>
+            <DialogDescription>
+              Chưa ai ghi. Số kiểm hàng vừa nhập vẫn giữ nguyên.
+            </DialogDescription>
+            <ul className="list-disc pl-5">
+              {forgotten.map((i) => (
+                <li key={i.id}>{i.name}</li>
+              ))}
+            </ul>
+            <Button
+              className="min-h-12 w-full"
+              onClick={() => {
+                setAsk("done");
+                save.mutate(check.length > 0);
+              }}
+            >
+              Không làm, gửi kiểm hàng
+            </Button>
+            <Button variant="outline" className="min-h-12 w-full" onClick={onLate}>
+              Có làm, để ghi bù
+            </Button>
+          </DialogContent>
+        </Dialog>
         {d.must_punch && (
           <p className="text-sm text-amber-800">Quét QR ở quầy và bấm Vào ca trước đã.</p>
         )}
       </div>
     </div>
+  );
+}
+/** Last night nobody counted: the morning shift does it before selling. Only a reminder, nothing is blocked. */
+export function MissedCount({ d, link = false }: { d: StockDay; link?: boolean }) {
+  if (d.count_day === d.today) return null;
+  return (
+    <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+      <b>Tối qua chưa kiểm hàng.</b> Kiểm bù trước khi bán nhé, số này tính cho tối qua.
+      {link && (
+        <Link
+          to="/kho"
+          search={{ tab: "kiem-hang" }}
+          className="mt-1 block min-h-11 py-2 font-medium underline"
+        >
+          Kiểm bù ngay
+        </Link>
+      )}
+    </p>
   );
 }
 const QUICK = ["0", "1", "2", "3", "4", "5", "6"];
@@ -222,6 +284,11 @@ function CountRow({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-28 flex-1 font-medium">
           {i.name}
+          {i.sub_unit && !isMeasured(i.sub_unit) && (
+            <span className="block text-xs font-normal text-muted-foreground">
+              đếm cả {i.sub_unit} lẻ
+            </span>
+          )}
           {unit === "g" && (
             <span className="block text-xs font-normal text-muted-foreground">
               {i.sub_unit && "phần đang mở, "}

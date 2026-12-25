@@ -12,12 +12,14 @@ import { dmhm, hm } from "@/lib/checklist";
 import {
   ACTIONS,
   amount,
+  backText,
   logText,
   num,
   parseQty,
   PICKS,
   plain,
   WASTE,
+  type Back,
   type Item,
   type LogInput,
   type Move,
@@ -85,10 +87,29 @@ function useLog(store: string, onDone?: () => void) {
   );
 }
 
-type Open = { kind: "in" } | { kind: "waste" | "out"; item?: Item; batch?: string } | null;
+type Open =
+  { kind: "in"; typing?: boolean } | { kind: "waste" | "out"; item?: Item; batch?: string } | null;
 
-export function StockQuick({ store, d }: { store: string; d: StockDay }) {
-  const log = useLog(store);
+/** The three tabs in which the shift writes something down. */
+export type Part = "in" | "make" | "out";
+export function StockQuick({
+  store,
+  d,
+  part,
+  late = false,
+  compact = false,
+}: {
+  store: string;
+  d: StockDay;
+  part: Part;
+  /** Opens with "Ghi bù" switched on. */
+  late?: boolean;
+  /** Only the buttons, small: for the Ra ca page. */
+  compact?: boolean;
+}) {
+  // null = it is happening now. Goes back to now after every entry, so nobody stays in the past by mistake.
+  const [back, setBack] = useState<Back | null>(late ? NOW : null);
+  const log = useLog(store, () => setBack(null));
   const doneFn = useServerFn(finishBatch);
   const finish = useSave((m: Move) => doneFn({ data: { id: m.id } }), [STOCK], undefined, {
     doing: WRITING,
@@ -98,118 +119,160 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
   const [typing, setTyping] = useState<Item | null>(null);
   const made = d.items.filter((i) => i.kind === "made" && i.is_active);
   // What Quản lý took in from a bill is on their own page; here the bill itself is enough.
-  const own = d.moves.filter((m) => !m.by_bill);
-  const off = d.must_punch || log.pending;
-  const make = (i: Item, qty: number) => log.run({ item: i, action: "make", qty });
+  const came = d.moves.filter((m) => m.action === "in" && !m.by_bill);
+  const gone = d.moves.filter((m) => m.action === "waste" || m.action === "out");
+  const off = d.must_punch || log.pending || (!!back && !back.time);
+  const when = back ? { back } : {};
+  const close = () => {
+    setOpen(null);
+    setTyping(null);
+    setBack(null);
+  };
+  const make = (i: Item, qty: number) => log.run({ item: i, action: "make", qty, ...when });
   return (
-    <div className="space-y-5">
+    <div className={compact ? "space-y-3" : "space-y-5"}>
       {d.must_punch && (
         <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
           Quét QR ở quầy và bấm <b>Vào ca</b> trước, rồi mới ghi được.
         </p>
       )}
-      {d.expiring.map((m) => (
-        <Expiring
-          key={m.id}
-          m={m}
-          disabled={d.must_punch || finish.pending}
-          onFinished={() => finish.run(m)}
-          onWaste={() => {
-            const item = d.items.find((i) => i.id === m.item_id);
-            setOpen({ kind: "waste", ...(item ? { item } : {}), batch: m.id });
-          }}
-        />
-      ))}
+      {part === "make" &&
+        !compact &&
+        d.expiring.map((m) => (
+          <Expiring
+            key={m.id}
+            m={m}
+            disabled={d.must_punch || finish.pending}
+            onFinished={() => finish.run(m)}
+            onWaste={() => {
+              const item = d.items.find((i) => i.id === m.item_id);
+              setOpen({ kind: "waste", ...(item ? { item } : {}), batch: m.id });
+            }}
+          />
+        ))}
       <OperationError error={log.error || finish.error} />
-      <section aria-label="Nhập hàng">
-        <h2 className="mb-2 font-semibold">1. Nhập hàng</h2>
-        <BigButton
-          title="Chụp bill nhập hàng"
-          sub="không có bill thì gõ món"
-          disabled={off}
-          onClick={() => setOpen({ kind: "in" })}
-        />
-      </section>
-      <section aria-label="Vừa làm xong">
-        <h2 className="mb-2 font-semibold">2. Vừa làm xong</h2>
-        <div className="grid grid-cols-2 gap-3">
-          {made.map((i) =>
-            i.tap === "pick" ? (
-              <div key={i.id} className={`${CARD} col-span-2`}>
-                <p className="mb-2 flex justify-between">
-                  <b className="text-lg">{i.name}</b>
-                  <span className="text-sm text-muted-foreground">mấy {i.batch_unit}?</span>
-                </p>
-                <div className="grid grid-cols-6 gap-2">
-                  {(i.picks ?? PICKS).map((n) => (
-                    <Button
-                      key={n}
-                      variant="outline"
-                      className="h-12 px-0 text-lg"
-                      aria-label={`${i.name} ${n} ${i.batch_unit}`}
-                      disabled={off}
-                      onClick={() => make(i, n)}
-                    >
-                      {num(n)}
-                    </Button>
-                  ))}
-                </div>
-                <Button
-                  variant="ghost"
-                  className="mt-2 min-h-11 w-full text-primary"
-                  aria-label={`${i.name} số khác`}
-                  disabled={off}
-                  onClick={() => setTyping(i)}
-                >
-                  Số khác
-                </Button>
-              </div>
-            ) : (
-              <BigButton
-                key={i.id}
-                title={i.name}
-                sub={i.tap === "one" ? `1 ${i.batch_unit}` : `gõ số ${i.batch_unit}`}
-                disabled={off}
-                onClick={() => (i.tap === "one" ? make(i, 1) : setTyping(i))}
-              />
-            ),
+      {part === "make" && !compact && made.length > 0 && <MadeToday items={made} moves={d.moves} />}
+      <LateBar
+        back={back}
+        onChange={setBack}
+        disabled={d.must_punch}
+        text={compact ? "Từ lúc trước rồi? Chọn giờ" : "Quên ghi? Bấm để ghi bù"}
+      />
+      {part === "in" && (
+        <section aria-label="Nhập hàng" className="space-y-3">
+          <BigButton
+            icon="📷"
+            title={compact ? "Chụp bill" : "Chụp bill nhập hàng"}
+            sub={compact ? "" : "không có bill thì gõ món"}
+            small={compact}
+            disabled={off}
+            onClick={() => setOpen({ kind: "in" })}
+          />
+          {compact && (
+            <BigButton
+              icon="✏️"
+              title="Không có bill, gõ món"
+              small
+              disabled={off}
+              onClick={() => setOpen({ kind: "in", typing: true })}
+            />
           )}
-        </div>
-        {!made.length && (
-          <p className={`${CARD} text-sm text-muted-foreground`}>
-            Chưa có món tự làm nào. Quản lý thêm ở mục Danh sách món.
-          </p>
-        )}
-      </section>
-      <section aria-label="Xuất hàng">
-        <h2 className="mb-2 font-semibold">3. Xuất hàng</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <BigButton
-            title="Hỏng, đổ bỏ"
-            sub="hết hạn, làm sai, làm đổ"
-            disabled={off}
-            onClick={() => setOpen({ kind: "waste" })}
-          />
-          <BigButton
-            title="Chuyển quán"
-            sub="đưa sang quán kia"
-            disabled={off}
-            onClick={() => setOpen({ kind: "out" })}
-          />
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Nguyên liệu lấy ra pha hằng ngày thì không phải ghi.
-        </p>
-      </section>
-      <section aria-label="Đã ghi hôm nay">
-        <h2 className="mb-2 font-semibold">Đã ghi hôm nay ({own.length + d.bills.length})</h2>
-        <BillsSent bills={d.bills} />
-        {(own.length > 0 || !d.bills.length) && <MoveList moves={own} />}
-      </section>
-      {typing && (
-        <TypeAmount store={store} item={typing} action="make" onClose={() => setTyping(null)} />
+          {!compact && <BillsSent bills={d.bills} />}
+          {!compact && (came.length > 0 || !d.bills.length) && <MoveList moves={came} />}
+          {!compact && <LateList moves={d.late.filter((m) => m.action === "in" && !m.by_bill)} />}
+        </section>
       )}
-      {open?.kind === "in" && <Arrivals store={store} d={d} onClose={() => setOpen(null)} />}
+      {part === "make" && (
+        <section aria-label="Vừa làm xong">
+          {!compact && <h2 className="mb-2 font-semibold">Vừa làm xong thì bấm</h2>}
+          <div className="grid grid-cols-2 gap-3">
+            {made.map((i) =>
+              i.tap === "pick" ? (
+                <div key={i.id} className={`${CARD} col-span-2`}>
+                  <p className="mb-2 flex justify-between">
+                    <b className="text-lg">
+                      <span aria-hidden>{picture(i.name)}</span> {i.name}
+                    </b>
+                    <span className="text-sm text-muted-foreground">mấy {i.batch_unit}?</span>
+                  </p>
+                  <div className="grid grid-cols-6 gap-2">
+                    {(i.picks ?? PICKS).map((n) => (
+                      <Button
+                        key={n}
+                        variant="outline"
+                        className="h-12 px-0 text-lg"
+                        aria-label={`${i.name} ${n} ${i.batch_unit}`}
+                        disabled={off}
+                        onClick={() => make(i, n)}
+                      >
+                        {num(n)}
+                      </Button>
+                    ))}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    className="mt-2 min-h-11 w-full text-primary"
+                    aria-label={`${i.name} số khác`}
+                    disabled={off}
+                    onClick={() => setTyping(i)}
+                  >
+                    Số khác
+                  </Button>
+                </div>
+              ) : (
+                <BigButton
+                  key={i.id}
+                  icon={picture(i.name)}
+                  title={i.name}
+                  small={compact}
+                  sub={i.tap === "one" ? `1 ${i.batch_unit}` : `gõ số ${i.batch_unit}`}
+                  disabled={off}
+                  onClick={() => (i.tap === "one" ? make(i, 1) : setTyping(i))}
+                />
+              ),
+            )}
+          </div>
+          {!made.length && (
+            <p className={`${CARD} text-sm text-muted-foreground`}>
+              Chưa có món tự làm nào. Quản lý thêm ở mục Danh sách món.
+            </p>
+          )}
+          {!compact && <LateList moves={d.late.filter((m) => m.action === "make")} />}
+        </section>
+      )}
+      {part === "out" && (
+        <section aria-label="Xuất hàng" className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <BigButton
+              icon="🗑️"
+              title="Hỏng, đổ bỏ"
+              sub="hết hạn, làm sai"
+              small={compact}
+              disabled={off}
+              onClick={() => setOpen({ kind: "waste" })}
+            />
+            <BigButton
+              icon="🚚"
+              title="Chuyển quán"
+              sub="đưa sang quán kia"
+              small={compact}
+              disabled={off}
+              onClick={() => setOpen({ kind: "out" })}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Nguyên liệu lấy ra pha hằng ngày thì không phải ghi.
+          </p>
+          {!compact && <MoveList moves={gone} />}
+          {!compact && (
+            <LateList moves={d.late.filter((m) => m.action === "waste" || m.action === "out")} />
+          )}
+        </section>
+      )}
+      {typing && <TypeAmount store={store} item={typing} action="make" {...when} onClose={close} />}
+      {open?.kind === "in" && (
+        <Arrivals store={store} d={d} typed={!!open.typing} {...when} onClose={close} />
+      )}
       {(open?.kind === "waste" || open?.kind === "out") && (
         <GoneForm
           store={store}
@@ -217,33 +280,194 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
           kind={open.kind}
           first={open.item}
           batch={open.batch}
-          onClose={() => setOpen(null)}
+          {...when}
+          onClose={close}
         />
       )}
     </div>
   );
 }
 
+const NOW: Back = { days: 0, time: "" };
+/** Forgot to write something down? Say when it was, then use the same buttons. */
+function LateBar({
+  back,
+  onChange,
+  disabled,
+  text,
+}: {
+  back: Back | null;
+  onChange: (b: Back | null) => void;
+  disabled: boolean;
+  text: string;
+}) {
+  if (!back)
+    return (
+      <Button
+        variant="ghost"
+        className="-my-2 min-h-11 px-0 text-primary"
+        disabled={disabled}
+        onClick={() => onChange(NOW)}
+      >
+        {text}
+      </Button>
+    );
+  return (
+    <section
+      aria-label="Ghi bù"
+      className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
+    >
+      <p className="flex items-center justify-between gap-3 font-semibold">
+        Ghi bù: làm lúc nào?
+        <Button variant="ghost" className="-my-2 min-h-11" onClick={() => onChange(null)}>
+          Bỏ
+        </Button>
+      </p>
+      <div className="grid grid-cols-3 gap-2">
+        {([1, 0] as const).map((days) => (
+          <Button
+            key={days}
+            variant={back.days === days ? "default" : "outline"}
+            className="h-11 px-0"
+            aria-pressed={back.days === days}
+            onClick={() => onChange({ ...back, days })}
+          >
+            {days ? "Hôm qua" : "Hôm nay"}
+          </Button>
+        ))}
+        <Input
+          type="time"
+          aria-label="Giờ"
+          className="h-11 bg-background"
+          value={back.time}
+          onChange={(e) => onChange({ ...back, time: e.target.value })}
+        />
+      </div>
+      <p className="text-sm">
+        {back.time ? "Giờ bấm món ở dưới như thường." : "Chọn giờ, nhớ khoảng nào cũng được."}
+      </p>
+    </section>
+  );
+}
+function LateList({ moves }: { moves: Move[] }) {
+  if (!moves.length) return null;
+  return (
+    <div>
+      <h2 className="mt-4 mb-2 font-semibold">Ghi bù cho hôm qua</h2>
+      <MoveList moves={moves} />
+    </div>
+  );
+}
+
+const PICTURES = [
+  ["matcha", "🍵"],
+  ["hat de", "🌰"],
+  ["chanh", "🍋"],
+  ["cold", "🧊"],
+  ["phin", "☕"],
+  ["ca phe", "☕"],
+] as const;
+/** A picture is found faster than a name; items added later get the bowl. */
+const picture = (name: string) =>
+  PICTURES.find(([word]) => plain(name).includes(word))?.[1] ?? "🥣";
+
+/**
+ * What the next shift asks first: is the phin brewed, is the kem made? One short line per item;
+ * who made it and the batch before open with a tap. Only batches, never what is left.
+ */
+function MadeToday({ items, moves }: { items: Item[]; moves: Move[] }) {
+  const undo = useUndo();
+  return (
+    <section aria-label="Hôm nay đã làm">
+      <h2 className="text-sm text-muted-foreground">Hôm nay đã làm</h2>
+      <OperationError error={undo.error} />
+      <ul className="divide-y text-sm">
+        {items.map((i) => {
+          const today = moves.filter((m) => m.item_id === i.id && m.action === "make");
+          const old = i.last_make;
+          return (
+            <li key={i.id}>
+              <details>
+                <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+                  <span>{i.name}</span>
+                  {today[0] ? (
+                    <span className="font-medium text-green-800">
+                      {num(today.reduce((n, m) => n + m.qty, 0))} {i.batch_unit} · {hm(today[0].at)}
+                    </span>
+                  ) : (
+                    <span className="font-medium text-amber-800">Chưa làm</span>
+                  )}
+                </summary>
+                <div className="space-y-1 pb-2 text-muted-foreground">
+                  {today.map((m) => (
+                    <p key={m.id} className="flex items-center justify-between gap-3">
+                      <span>
+                        {amount(m)}, {moveInfo(m)}
+                      </span>
+                      {m.can_undo && (
+                        <Button
+                          variant="outline"
+                          className="min-h-11 shrink-0 text-foreground"
+                          aria-label={`Hoàn tác ${m.item}`}
+                          disabled={undo.pending}
+                          onClick={() => undo.run({ move: m.id, name: m.item })}
+                        >
+                          Hoàn tác
+                        </Button>
+                      )}
+                    </p>
+                  ))}
+                  {!today.length && (
+                    <p>
+                      {old
+                        ? `Gần nhất ${dmhm(old.at)}, ${amount(old)}, ${old.by}${old.finished ? ", đã dùng hết" : ""}`
+                        : "Chưa ghi lần nào."}
+                    </p>
+                  )}
+                </div>
+              </details>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Bấm vào món để xem ai làm, hoặc bỏ lần vừa ghi nhầm.
+      </p>
+    </section>
+  );
+}
+
 function BigButton({
+  icon,
   title,
-  sub,
+  sub = "",
+  small = false,
   disabled,
   onClick,
 }: {
+  icon: string;
   title: string;
-  sub: string;
+  sub?: string;
+  small?: boolean;
   disabled: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      className="min-h-20 w-full rounded-xl border bg-card p-4 text-left hover:bg-muted active:bg-muted disabled:opacity-50"
+      className={`flex w-full items-center border bg-card hover:bg-muted active:bg-muted disabled:opacity-50 ${small ? "min-h-14 gap-2 rounded-xl px-2.5 py-2 text-left" : "min-h-32 flex-col justify-center gap-1 rounded-2xl p-3 text-center"}`}
       disabled={disabled}
       onClick={onClick}
     >
-      <span className="block text-lg leading-tight font-semibold">{title}</span>
-      <span className="text-sm text-muted-foreground">{sub}</span>
+      <span aria-hidden className={small ? "text-2xl" : "text-3xl leading-tight"}>
+        {icon}
+      </span>
+      <span className="min-w-0">
+        <span className={`block leading-tight font-semibold ${small ? "" : "text-lg"}`}>
+          {title}
+        </span>
+        {sub && <span className="text-sm text-muted-foreground">{sub}</span>}
+      </span>
     </button>
   );
 }
@@ -291,7 +515,7 @@ function Expiring({
 /** One entry as a sentence: "PA, 14:20, dùng đến 28/12 14:20". */
 export function moveInfo(m: Move) {
   return [
-    `${m.by}, ${hm(m.at)}`,
+    `${m.by}, ${m.entered_at ? `${dmhm(m.at)}, ghi bù lúc ${dmhm(m.entered_at)}` : hm(m.at)}`,
     m.ordered !== null && m.ordered !== m.qty && `đặt ${num(m.ordered)}`,
     m.expires_at && `dùng đến ${dmhm(m.expires_at)}`,
     m.by_bill && "theo bill",
@@ -305,7 +529,9 @@ export function moveInfo(m: Move) {
 function MoveList({ moves }: { moves: Move[] }) {
   const undo = useUndo();
   if (!moves.length)
-    return <p className={`${CARD} text-sm text-muted-foreground`}>Chưa ghi gì hôm nay.</p>;
+    return (
+      <p className={`${CARD} text-sm text-muted-foreground`}>Hôm nay chưa ghi gì ở mục này.</p>
+    );
   return (
     <>
       <OperationError error={undo.error} />
@@ -395,6 +621,7 @@ function TypeAmount({
   item,
   action,
   order,
+  back,
   onClose,
 }: {
   store: string;
@@ -402,6 +629,7 @@ function TypeAmount({
   action: "make" | "in";
   /** The order these goods belong to. */
   order?: string | undefined;
+  back?: Back | undefined;
   onClose: () => void;
 }) {
   const [qty, setQty] = useState("");
@@ -413,13 +641,21 @@ function TypeAmount({
       <DialogContent>
         <DialogTitle>{item.name}</DialogTitle>
         <DialogDescription>
-          {action === "make" ? "Vừa làm bao nhiêu?" : "Vừa nhận bao nhiêu?"}
+          {back ? `Ghi bù ${backText(back)}. ` : ""}
+          {action === "make" ? "Làm bao nhiêu?" : "Nhận bao nhiêu?"}
         </DialogDescription>
         <form
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (value) log.run({ item, action, ...value, ...(order ? { order } : {}) });
+            if (value)
+              log.run({
+                item,
+                action,
+                ...value,
+                ...(order ? { order } : {}),
+                ...(back ? { back } : {}),
+              });
           }}
         >
           <AmountFields
@@ -484,8 +720,21 @@ export function ItemPicker({
   );
 }
 
-function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: () => void }) {
-  const [typing, setTyping] = useState(false);
+function Arrivals({
+  store,
+  d,
+  typed,
+  back,
+  onClose,
+}: {
+  store: string;
+  d: StockDay;
+  /** Straight to the list of items: no bill. */
+  typed: boolean;
+  back?: Back | undefined;
+  onClose: () => void;
+}) {
+  const [typing, setTyping] = useState(typed);
   const [item, setItem] = useState<Item | null>(null);
   if (item)
     return (
@@ -494,6 +743,7 @@ function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: 
         item={item}
         action="in"
         order={d.orders.find((o) => o.item_id === item.id)?.id}
+        back={back}
         onClose={() => setItem(null)}
       />
     );
@@ -502,11 +752,12 @@ function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: 
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogTitle>Nhập hàng</DialogTitle>
         <DialogDescription>
+          {back && `Ghi bù ${backText(back)}. `}
           {typing ? "Chỉ dùng khi hàng không có bill." : "Hàng có bill hay không?"}
         </DialogDescription>
         {!typing ? (
           <div className="space-y-4">
-            <BillPhoto store={store} onDone={onClose} />
+            <BillPhoto store={store} back={back} onDone={onClose} />
             <Button
               variant="outline"
               className="min-h-14 w-full text-base"
@@ -537,6 +788,7 @@ function GoneForm({
   kind,
   first,
   batch,
+  back,
   onClose,
 }: {
   store: string;
@@ -544,6 +796,7 @@ function GoneForm({
   kind: "waste" | "out";
   first?: Item | undefined;
   batch?: string | undefined;
+  back?: Back | undefined;
   onClose: () => void;
 }) {
   const [item, setItem] = useState<Item | null>(first ?? null);
@@ -559,6 +812,7 @@ function GoneForm({
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogTitle>{item ? `${ACTIONS[kind]}: ${item.name}` : ACTIONS[kind]}</DialogTitle>
         <DialogDescription>
+          {back && `Ghi bù ${backText(back)}. `}
           {item ? "Ước lượng cũng được, không cần cân thật chuẩn." : "Chọn món."}
         </DialogDescription>
         {!item ? (
@@ -576,6 +830,7 @@ function GoneForm({
                 note,
                 ...(waste && reason ? { reason } : {}),
                 ...(batch ? { batch } : {}),
+                ...(back ? { back } : {}),
               });
             }}
           >
