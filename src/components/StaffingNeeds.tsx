@@ -7,25 +7,41 @@ import { Input } from "@/components/ui/input";
 import { useSchedulePlan } from "@/components/useSchedulePlan";
 import { useUnsavedWarning } from "@/components/useUnsavedWarning";
 import { saveStaffingNeeds } from "@/lib/schedule.functions";
-import { needsInput, type DayKind, type StaffingNeed } from "@/lib/staffing";
+import { WEEKDAYS, weekdayText } from "@/lib/operations";
+import { needsInput, type StaffingNeed } from "@/lib/staffing";
 
 // Số người cần theo giờ (Owner 2026-12-25): the numbers behind "Gợi ý lịch", per store, changed by
 // Quản lý trở lên. Changing them never touches a schedule that is already there.
 
 type Row = { key: number; start: string; end: string; want: string; min: string };
-type Rows = Record<DayKind, Row[]>;
+/** Days with the same numbers. A day is in one group at most. */
+type Group = { key: number; days: number[]; rows: Row[] };
 let nextKey = 1;
-const toRows = (needs: StaffingNeed[], kind: DayKind): Row[] =>
-  needs
-    .filter((n) => n.day_kind === kind)
-    .map((n) => ({
+const emptyRow = (start = "07:00"): Row => ({
+  key: nextKey++,
+  start,
+  end: "",
+  want: "2",
+  min: "1",
+});
+function toGroups(needs: StaffingNeed[]): Group[] {
+  const groups = new Map<string, Group>();
+  for (const n of needs) {
+    const id = n.days.join();
+    const group = groups.get(id) ?? { key: nextKey++, days: n.days, rows: [] };
+    group.rows.push({
       key: nextKey++,
       start: n.start,
       end: n.end,
       want: String(n.want),
       min: String(n.min),
-    }));
-const copy = (rows: Row[]) => rows.map((r) => ({ ...r, key: nextKey++ }));
+    });
+    groups.set(id, group);
+  }
+  if (groups.size === 0)
+    return [{ key: nextKey++, days: WEEKDAYS.map(([day]) => day), rows: [emptyRow()] }];
+  return [...groups.values()];
+}
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
 
 export function StaffingNeeds({ store, week }: { store: string; week: string }) {
@@ -41,11 +57,7 @@ export function StaffingNeeds({ store, week }: { store: string; week: string }) 
 }
 
 function NeedsForm({ store, needs }: { store: string; needs: StaffingNeed[] }) {
-  const [rows, setRows] = useState<Rows>(() => ({
-    weekday: toRows(needs, "weekday"),
-    weekend: toRows(needs, "weekend"),
-  }));
-  const [own, setOwn] = useState(rows.weekend.length > 0);
+  const [groups, setGroups] = useState(() => toGroups(needs));
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   useUnsavedWarning(dirty);
@@ -59,22 +71,42 @@ function NeedsForm({ store, needs }: { store: string; needs: StaffingNeed[] }) {
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Không lưu được số người cần."),
   });
-  const change = (kind: DayKind, next: Row[]) => {
+  const change = (next: Group[]) => {
     setDirty(true);
     setError("");
-    setRows((r) => ({ ...r, [kind]: next }));
+    setGroups(next);
   };
+  const set = (key: number, part: Partial<Group>) =>
+    change(groups.map((g) => (g.key === key ? { ...g, ...part } : g)));
+  /** Turns a day on or off in a group; turned on, it leaves the group it was in. */
+  const toggle = (key: number, day: number) =>
+    change(
+      groups.map((g) => {
+        const rest = g.days.filter((x) => x !== day);
+        return {
+          ...g,
+          days: g.key === key && rest.length === g.days.length ? [...rest, day].sort() : rest,
+        };
+      }),
+    );
+  const free = WEEKDAYS.map(([day]) => day).filter(
+    (day) => !groups.some((g) => g.days.includes(day)),
+  );
   const submit = () => {
-    const kinds: DayKind[] = own ? ["weekday", "weekend"] : ["weekday"];
-    if (own && rows.weekend.length === 0) {
-      setError("Chưa có khung giờ nào cho Thứ Bảy, Chủ Nhật. Thêm khung giờ hoặc bỏ dấu tích.");
+    if (groups.some((g) => g.days.length === 0)) {
+      setError("Có nhóm chưa chọn ngày. Bấm chọn ngày hoặc xóa nhóm đó.");
+      return;
+    }
+    // Removing every range is how a store stops using it, so only a group beside others needs one.
+    if (groups.length > 1 && groups.some((g) => g.rows.length === 0)) {
+      setError("Có nhóm chưa có khung giờ nào. Thêm khung giờ hoặc xóa nhóm đó.");
       return;
     }
     const input = needsInput.safeParse({
       store,
-      items: kinds.flatMap((day_kind) =>
-        rows[day_kind].map((r) => ({
-          day_kind,
+      items: groups.flatMap((g) =>
+        g.rows.map((r) => ({
+          days: g.days,
           start: r.start,
           end: r.end,
           want: num(r.want),
@@ -89,9 +121,6 @@ function NeedsForm({ store, needs }: { store: string; needs: StaffingNeed[] }) {
     setError("");
     save.mutate(input.data);
   };
-  const table = (kind: DayKind) => (
-    <NeedRows rows={rows[kind]} onChange={(next) => change(kind, next)} />
-  );
   return (
     <form
       className="space-y-3 rounded-xl border bg-card p-4"
@@ -103,34 +132,67 @@ function NeedsForm({ store, needs }: { store: string; needs: StaffingNeed[] }) {
       <div>
         <h3 className="font-semibold">Số người cần</h3>
         <p className="text-sm text-muted-foreground">
-          App dựa vào đây để gợi ý lịch. Dưới mức “ít nhất” thì app báo đỏ. Sửa ở đây không làm đổi
-          lịch đã xếp.
+          App dựa vào đây để gợi ý lịch. Bấm chọn các ngày dùng chung số người; ngày nào khác thì
+          thêm nhóm. Dưới mức “ít nhất” thì app báo đỏ. Sửa ở đây không làm đổi lịch đã xếp.
         </p>
       </div>
-      <div className="space-y-2">
-        {own && <h4 className="text-sm font-medium">Thứ Hai đến Thứ Sáu</h4>}
-        {table("weekday")}
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="size-4"
-          checked={own}
-          onChange={(e) => {
-            setOwn(e.target.checked);
-            setDirty(true);
-            setError("");
-            // Start from the weekday numbers: usually only one or two differ.
-            if (e.target.checked && rows.weekend.length === 0)
-              setRows((r) => ({ ...r, weekend: copy(r.weekday) }));
-          }}
-        />
-        Thứ Bảy, Chủ Nhật cần số người khác
-      </label>
-      {own && (
-        <div className="space-y-2">
-          <h4 className="text-sm font-medium">Thứ Bảy, Chủ Nhật</h4>
-          {table("weekend")}
+      {groups.map((g) => (
+        <div key={g.key} className="space-y-3 rounded-lg border p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div role="group" aria-label="Áp dụng cho ngày" className="flex flex-wrap gap-1">
+              {WEEKDAYS.map(([day, label]) => (
+                <Button
+                  key={day}
+                  type="button"
+                  size="sm"
+                  className="w-9 px-0"
+                  variant={g.days.includes(day) ? "default" : "outline"}
+                  aria-pressed={g.days.includes(day)}
+                  onClick={() => toggle(g.key, day)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+            {groups.length > 1 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => change(groups.filter((x) => x.key !== g.key))}
+              >
+                Xóa nhóm
+              </Button>
+            )}
+          </div>
+          <NeedRows rows={g.rows} onChange={(rows) => set(g.key, { rows })} />
+        </div>
+      ))}
+      {free.length > 0 && (
+        <p className="text-sm text-amber-700">
+          {weekdayText(free) || "Các ngày"} chưa có số người, app sẽ không gợi ý ca cho ngày đó.
+        </p>
+      )}
+      {groups.length < WEEKDAYS.length && (
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              // Start from the numbers above: usually only one or two differ.
+              change([
+                ...groups,
+                {
+                  key: nextKey++,
+                  days: free,
+                  rows: groups[groups.length - 1]!.rows.map((r) => ({ ...r, key: nextKey++ })),
+                },
+              ])
+            }
+          >
+            <Plus className="size-4" /> Thêm nhóm ngày khác
+          </Button>
         </div>
       )}
       <div className="flex flex-wrap items-center gap-3">
@@ -207,18 +269,7 @@ function NeedRows({ rows, onChange }: { rows: Row[]; onChange: (next: Row[]) => 
         type="button"
         size="sm"
         variant="outline"
-        onClick={() =>
-          onChange([
-            ...rows,
-            {
-              key: nextKey++,
-              start: rows[rows.length - 1]?.end ?? "07:00",
-              end: "",
-              want: "2",
-              min: "1",
-            },
-          ])
-        }
+        onClick={() => onChange([...rows, emptyRow(rows[rows.length - 1]?.end)])}
       >
         <Plus className="size-4" /> Thêm khung giờ
       </Button>

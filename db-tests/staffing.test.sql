@@ -1,4 +1,4 @@
--- Số người cần and the hours behind Gợi ý lịch (SQL 79). Clock: Wednesday 23/12/2026 10:00, so the week planned is 28/12 (December and January).
+-- Số người cần and the hours behind Gợi ý lịch (SQL 79, 80). Clock: Wednesday 23/12/2026 10:00, so the week planned is 28/12 (December and January).
 -- People of their own: 51 Quản lý of A, 52 staff at A and B, 53 staff at A.
 set session_replication_role=replica;
 insert into auth.users(id) select u(g) from generate_series(51,53) g; insert into profiles(id,full_name) select u(g),'P'||g from generate_series(51,53) g on conflict do nothing;
@@ -30,11 +30,17 @@ create function pg_temp.person(e int) returns jsonb language sql as $$
 
 select act(51);
 set role authenticated;
-select t('Quản lý saves the numbers', err($q$select brewsip_staffing_save(u(951),'[{"day_kind":"weekday","start":"08:00","end":"16:00","want":2,"min":2},{"day_kind":"weekday","start":"07:00","end":"08:00","want":2,"min":1}]')$q$)='NO ERROR');
-select t('and reads them back in order', brewsip_schedule_plan(u(951),'2026-12-28')->'needs'='[{"day_kind":"weekday","start":"07:00","end":"08:00","want":2,"min":1},{"day_kind":"weekday","start":"08:00","end":"16:00","want":2,"min":2}]');
+select t('Quản lý saves the numbers', err($q$select brewsip_staffing_save(u(951),'[{"days":[4,1,2,3],"start":"08:00","end":"16:00","want":2,"min":2},{"days":[1,2,3,4],"start":"07:00","end":"08:00","want":2,"min":1},{"days":[5,7],"start":"07:00","end":"16:00","want":3,"min":2}]')$q$)='NO ERROR');
+select t('and reads them back in order', (select jsonb_agg(x-'day_kind') from jsonb_array_elements(brewsip_schedule_plan(u(951),'2026-12-28')->'needs') x)='[{"days":[1,2,3,4],"start":"07:00","end":"08:00","want":2,"min":1},{"days":[1,2,3,4],"start":"08:00","end":"16:00","want":2,"min":2},{"days":[5,7],"start":"07:00","end":"16:00","want":3,"min":2}]');
+select t('one day in two groups with the same hours is refused', err($q$select brewsip_staffing_save(u(951),'[{"days":[1,2],"start":"07:00","end":"12:00","want":2,"min":1},{"days":[2,3],"start":"11:00","end":"16:00","want":2,"min":2}]')$q$)='Có hai khung giờ trùng nhau');
+select t('no day or a day that does not exist is refused', err($q$select brewsip_staffing_save(u(951),'[{"days":[],"start":"07:00","end":"12:00","want":2,"min":1}]')$q$) like '%violates check constraint%' and err($q$select brewsip_staffing_save(u(951),'[{"days":[8],"start":"07:00","end":"12:00","want":2,"min":1}]')$q$) like '%violates check constraint%');
 select t('overlapping hours are refused', err($q$select brewsip_staffing_save(u(951),'[{"day_kind":"weekday","start":"07:00","end":"12:00","want":2,"min":1},{"day_kind":"weekday","start":"11:00","end":"16:00","want":2,"min":2}]')$q$)='Có hai khung giờ trùng nhau');
 select t('min above want is refused', err($q$select brewsip_staffing_save(u(951),'[{"day_kind":"weekday","start":"07:00","end":"12:00","want":1,"min":2}]')$q$) like '%violates check constraint%');
-select t('a refused save leaves the old numbers', jsonb_array_length(brewsip_schedule_plan(u(951),'2026-12-28')->'needs')=2);
+select t('a refused save leaves the old numbers', jsonb_array_length(brewsip_schedule_plan(u(951),'2026-12-28')->'needs')=3);
+select t('the app of 79: weekday alone', err($q$select brewsip_staffing_save(u(951),'[{"day_kind":"weekday","start":"07:00","end":"12:00","want":2,"min":1}]')$q$)='NO ERROR');
+select t('and reads back as the whole week', brewsip_schedule_plan(u(951),'2026-12-28')->'needs'->0->'days'='[1,2,3,4,5,6,7]');
+select t('the app of 79: weekday and weekend', err($q$select brewsip_staffing_save(u(951),'[{"day_kind":"weekday","start":"07:00","end":"12:00","want":2,"min":1},{"day_kind":"weekend","start":"07:00","end":"12:00","want":3,"min":1}]')$q$)='NO ERROR');
+select t('and reads back as Thứ 2 to Thứ 6 and the weekend', (select jsonb_agg(jsonb_build_array(x->'days',x->'day_kind')) from jsonb_array_elements(brewsip_schedule_plan(u(951),'2026-12-28')->'needs') x)='[[[1,2,3,4,5],"weekday"],[[6,7],"weekend"]]');
 select t('not for another store', err($q$select brewsip_staffing_save(u(952),'[]')$q$) like 'Chỉ Quản lý%' and err($q$select brewsip_schedule_plan(u(952),'2026-12-28')$q$) like 'Chỉ Quản lý%');
 select t('no direct access to the table', err('select * from public.staffing_needs') like 'permission denied%');
 reset role;

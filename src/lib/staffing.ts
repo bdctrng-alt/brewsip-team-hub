@@ -15,10 +15,9 @@ import {
 // people they want and the least they accept; the suggestion fills the week from what people
 // registered and evens out their hours over the month. It is only a proposal: nothing is saved here.
 
-export const DAY_KINDS = ["weekday", "weekend"] as const;
-export type DayKind = (typeof DAY_KINDS)[number];
 export type StaffingNeed = {
-  day_kind: DayKind;
+  /** 1 = Thứ 2 … 7 = Chủ nhật (SQL 80). */
+  days: number[];
   start: string;
   end: string;
   want: number;
@@ -42,7 +41,7 @@ export const needsInput = z.object({
     .array(
       z
         .object({
-          day_kind: z.enum(DAY_KINDS),
+          days: z.array(z.number().int().min(1).max(7)).min(1, "Chưa chọn ngày").max(7),
           start: hhmm,
           end: hhmm,
           want: count.min(1, "“Muốn có” ít nhất là 1").max(30, "Tối đa 30 người"),
@@ -51,22 +50,19 @@ export const needsInput = z.object({
         .refine((n) => n.end > n.start, "Giờ kết thúc phải sau giờ bắt đầu")
         .refine((n) => n.min <= n.want, "“Ít nhất” không được lớn hơn “muốn có”"),
     )
-    .max(40)
+    .max(70)
     .refine(
       (all) =>
         !all.some((a, i) =>
-          all.some((b, j) => j > i && a.day_kind === b.day_kind && overlaps(a, b)),
+          all.some((b, j) => j > i && a.days.some((x) => b.days.includes(x)) && overlaps(a, b)),
         ),
       "Có hai khung giờ trùng nhau",
     ),
 });
 
-/** Saturday and Sunday use their own numbers when there are any, else those of a weekday. */
-export function needsOn(date: string, needs: StaffingNeed[]) {
-  const weekend = needs.filter((n) => n.day_kind === "weekend");
-  if (isoWeekday(date) >= 6 && weekend.length > 0) return weekend;
-  return needs.filter((n) => n.day_kind === "weekday");
-}
+/** The numbers for a date; none when its day is in no group. */
+export const needsOn = (date: string, needs: StaffingNeed[]) =>
+  needs.filter((n) => n.days.includes(isoWeekday(date)));
 
 type Span = { start: string; end: string };
 export type Gap = Span & { date: string; have: number; want: number; min: number };
