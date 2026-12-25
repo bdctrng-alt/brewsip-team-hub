@@ -10,35 +10,44 @@ import {
   nextWeekOf,
   weekLabel,
 } from "@/lib/schedule";
+import { isFrontline } from "@/lib/access";
 import { useAuth } from "@/components/AuthProvider";
 import { useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
 
 /**
- * Owner 2026-12-24: every Friday (the last day to register) staff are told on Tổng quan to
- * register next week's shifts. One button per store they have not registered at yet; the notice
- * goes away once they have.
+ * Owner 2026-12-24/25: every Friday (the last day to register) Nhân viên and Trưởng ca are told
+ * to register next week's shifts, on Tổng quan, Chấm công and Lịch làm. One button per store they
+ * have not registered at yet; the notice goes away once they have. `except` leaves out the store
+ * whose Đăng ký ca form is already on screen.
  */
-export function RegisterReminder({ today }: { today: string }) {
+export function RegisterReminder({
+  today,
+  except,
+}: {
+  today: string;
+  except?: string | undefined;
+}) {
   const { access } = useAuth();
   const { setStore } = useStore();
   const navigate = useNavigate();
   const fetch = useServerFn(getScheduleWeek);
   const week = nextWeekOf(today);
+  const show = isFrontline(access) && isRegisterReminderDay(today);
   const stores = (access?.stores ?? []).filter((s) => s.is_active);
   const weeks = useQueries({
     queries: stores.map((s) => ({
       queryKey: ["v1-schedule", access?.userId, s.id, week],
       queryFn: () => fetch({ data: { store: s.id, week } }),
-      enabled: isRegisterReminderDay(today),
+      enabled: show,
       retry: false,
     })),
   });
   const todo = stores.flatMap((s, i) => {
     const d = weeks[i]?.data;
-    return d && needsRegistration(d) ? [{ ...s, deadline: d.deadline }] : [];
+    return s.id !== except && d && needsRegistration(d) ? [{ ...s, deadline: d.deadline }] : [];
   });
-  if (!isRegisterReminderDay(today) || !todo.length) return null;
+  if (!show || !todo.length) return null;
   return (
     <section
       role="alert"

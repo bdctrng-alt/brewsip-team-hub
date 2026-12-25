@@ -25,6 +25,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { LeavingTasks } from "@/components/LeavingTasks";
 import { OtNoteBox } from "@/components/OtNoteBox";
+import { RegisterReminder } from "@/components/RegisterReminder";
 
 export const Route = createFileRoute("/_authenticated/cham-cong")({
   validateSearch: z.object({ c: z.string().max(80).default("").catch("") }),
@@ -203,6 +204,8 @@ function CheckIn() {
           )}
         </section>
       )}
+      {/* Not while a scanned code waits for Vào ca / Ra ca: leaving the page would lose it. */}
+      {(!c || done) && <RegisterReminder today={today} />}
       {!c && !done && (
         <section className="mb-5 rounded-xl border bg-card p-5 text-sm">
           <h2 className="mb-1 flex items-center gap-2 font-semibold">
