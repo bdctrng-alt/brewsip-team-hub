@@ -85,7 +85,7 @@ function useLog(store: string, onDone?: () => void) {
   );
 }
 
-type Open = { kind: "in" | "last" } | { kind: "waste" | "out"; item?: Item; batch?: string } | null;
+type Open = { kind: "in" } | { kind: "waste" | "out"; item?: Item; batch?: string } | null;
 
 export function StockQuick({ store, d }: { store: string; d: StockDay }) {
   const log = useLog(store);
@@ -201,15 +201,6 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
           Nguyên liệu lấy ra pha hằng ngày thì không phải ghi.
         </p>
       </section>
-      <section aria-label="Sắp hết">
-        <h2 className="mb-2 font-semibold">4. Sắp hết</h2>
-        <BigButton
-          title="Mở chai cuối"
-          sub="gói cuối, hộp cuối: báo để quản lý đặt thêm"
-          disabled={off}
-          onClick={() => setOpen({ kind: "last" })}
-        />
-      </section>
       <section aria-label="Đã ghi hôm nay">
         <h2 className="mb-2 font-semibold">Đã ghi hôm nay ({own.length + d.bills.length})</h2>
         <BillsSent bills={d.bills} />
@@ -219,7 +210,6 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
         <TypeAmount store={store} item={typing} action="make" onClose={() => setTyping(null)} />
       )}
       {open?.kind === "in" && <Arrivals store={store} d={d} onClose={() => setOpen(null)} />}
-      {open?.kind === "last" && <LastOne store={store} d={d} onClose={() => setOpen(null)} />}
       {(open?.kind === "waste" || open?.kind === "out") && (
         <GoneForm
           store={store}
@@ -536,24 +526,6 @@ function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: 
             </Button>
           </div>
         )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function LastOne({ store, d, onClose }: { store: string; d: StockDay; onClose: () => void }) {
-  const log = useLog(store, onClose);
-  return (
-    <Dialog open onOpenChange={(o) => !o && !log.pending && onClose()}>
-      <DialogContent>
-        <DialogTitle>Mở chai cuối, gói cuối</DialogTitle>
-        <DialogDescription>Chọn món, quản lý sẽ thấy để đặt thêm.</DialogDescription>
-        <ItemPicker
-          items={d.items.filter((i) => i.kind === "bought" && i.is_active)}
-          disabled={log.pending}
-          onPick={(i) => log.run({ item: i, action: "last" })}
-        />
-        <OperationError error={log.error} />
       </DialogContent>
     </Dialog>
   );
