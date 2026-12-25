@@ -19,6 +19,7 @@ import {
   countCsv,
   netAmount,
   num,
+  recipeText,
   type Action,
   type Change,
   type Line,
@@ -258,12 +259,14 @@ function Row({
   sub,
   value,
   red = false,
+  note,
   onFix,
 }: {
   title: string;
   sub: string;
   value: string;
   red?: boolean;
+  note?: { text: string; off: boolean } | null;
   onFix: () => void;
 }) {
   return (
@@ -271,6 +274,13 @@ function Row({
       <span className="min-w-0">
         <span className="text-base">{title}</span>
         <span className="block text-muted-foreground">{sub}</span>
+        {note && (
+          <span
+            className={`block ${note.off ? "font-medium text-red-700" : "text-muted-foreground"}`}
+          >
+            {note.text}
+          </span>
+        )}
       </span>
       <span className="flex shrink-0 items-center gap-2">
         <b className={red ? "text-red-700" : undefined}>{value}</b>
@@ -325,12 +335,11 @@ function CountResult({
         )}
       </Block>
     );
-  const lines = [
-    ...r.lines.filter((l) => l.odd),
-    ...r.lines.filter((l) => !l.odd && (l.used ?? 0) > 0),
-    ...r.lines.filter((l) => !l.odd && !((l.used ?? 0) > 0)),
-  ];
-  const odd = r.lines.filter((l) => l.odd).length;
+  // First what needs a question, then what has a recipe, then what was used.
+  const rank = (l: Line) =>
+    l.odd || recipeText(l)?.off ? 0 : recipeText(l) ? 1 : (l.used ?? 0) > 0 ? 2 : 3;
+  const lines = [...r.lines].sort((a, b) => rank(a) - rank(b));
+  const odd = r.lines.filter((l) => rank(l) === 0).length;
   const shown = all ? lines : lines.slice(0, Math.max(odd, 6));
   const download = () => {
     const url = URL.createObjectURL(new Blob([countCsv(r)], { type: "text/csv;charset=utf-8" }));
@@ -353,6 +362,7 @@ function CountResult({
           sub={`${usedText(l) ? `${usedText(l)}, ` : ""}còn ${netAmount(l)}`}
           value={l.used !== null && l.used >= 0 ? `${num(l.used)} ${l.unit}` : ""}
           red={!!l.odd}
+          note={recipeText(l)}
           onFix={() => onFix({ kind: "line", l, count: id })}
         />
       ))}

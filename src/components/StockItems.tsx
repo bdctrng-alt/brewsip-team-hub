@@ -7,6 +7,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import {
+  asksPer,
   byArea,
   countBlocks,
   isMeasured,
@@ -16,9 +17,12 @@ import {
   parsePicks,
   parseQty,
   PICKS,
+  readRecipe,
+  recipeUnits,
   TAPS,
   type Item,
   type ItemInput,
+  type RecipeDraft,
   type StockDay,
   type Tap,
 } from "@/lib/stock";
@@ -183,6 +187,9 @@ function SortItems({
 function describe(i: Item) {
   return [
     i.kind === "made" && `ghi theo ${i.batch_unit}`,
+    i.kind === "made" &&
+      (i.recipe?.length ? `công thức ${i.recipe.length} nguyên liệu` : "chưa có công thức"),
+    i.made_only && "chỉ dùng cho món tự làm",
     i.shelf_hours && `dùng ${num(i.shelf_hours / 24)} ngày`,
     i.counted ? `đếm theo ${i.unit}${i.sub_unit ? ` + ${i.sub_unit}` : ""}` : `ghi theo ${i.unit}`,
     !i.counted ? "không kiểm hàng" : mustWeigh(i) ? "phải cân" : "chỉ đếm số nguyên",
@@ -228,6 +235,14 @@ function ItemForm({
   const [weigh, setWeigh] = useState(old ? mustWeigh(old) : made);
   const [counted, setCounted] = useState(old?.counted ?? true);
   const [active, setActive] = useState(old?.is_active ?? true);
+  const [recipe, setRecipe] = useState<RecipeDraft[]>(() =>
+    (old?.recipe ?? []).map((r) => ({
+      ...r,
+      qty: show(r.qty),
+      per: show(r.per),
+      made_only: items.find((i) => i.id === r.item)?.made_only ?? false,
+    })),
+  );
   const [wrong, setWrong] = useState("");
   const fn = useServerFn(saveStockItem);
   const save = useSave((data: ItemInput) => fn({ data }), [STOCK], onClose);
@@ -257,6 +272,8 @@ function ItemForm({
     const picks = made && tap === "pick" ? parsePicks(f.picks) : null;
     if (picks === undefined)
       return setWrong("Các số trên nút: gõ từ 1 đến 12 số, ví dụ 2, 4, 6, 8");
+    const rows = readRecipe(recipe, items);
+    if (typeof rows === "string") return setWrong(rows);
     setWrong("");
     const sub = f.sub_unit.trim() || null;
     save.run({
@@ -281,6 +298,7 @@ function ItemForm({
       picks,
       shelf_hours: made && days ? Math.max(0.5, Math.round(days * 240) / 10) : null,
       is_active: active,
+      ...(made && { recipe: rows }),
     });
   };
   return (
@@ -330,6 +348,7 @@ function ItemForm({
                 </>
               )}
               {text("days", "Dùng được mấy ngày", "để trống nếu không cần nhắc")}
+              <Recipe batch={f.batch.trim() || "mẻ"} rows={recipe} items={items} set={setRecipe} />
             </>
           )}
           <fieldset className="space-y-3 rounded-lg border p-3">
@@ -432,5 +451,136 @@ function ItemForm({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+/** What goes into one batch. Only for the comparison at Hôm nay; staff never see it. */
+function Recipe({
+  batch,
+  rows,
+  items,
+  set,
+}: {
+  batch: string;
+  rows: RecipeDraft[];
+  items: Item[];
+  set: (rows: RecipeDraft[]) => void;
+}) {
+  const bought = items.filter((i) => i.kind === "bought");
+  const change = (n: number, x: Partial<RecipeDraft>) =>
+    set(rows.map((r, k) => (k === n ? { ...r, ...x } : r)));
+  return (
+    <fieldset className="space-y-3 rounded-lg border p-3">
+      <legend className="px-1 text-sm font-medium">Công thức cho 1 {batch}</legend>
+      <p className="text-xs text-muted-foreground">
+        Để trống cũng được. Nhân viên và trưởng ca không thấy phần này.
+      </p>
+      {rows.map((r, n) => {
+        const i = items.find((x) => x.id === r.item);
+        const name = i?.name ?? `dòng ${n + 1}`;
+        return (
+          <div key={n} className="space-y-2 rounded-md bg-muted/50 p-3">
+            <div className="flex gap-2">
+              <select
+                className={`${FIELD} min-w-0 flex-1`}
+                aria-label={`Nguyên liệu ${n + 1}`}
+                value={r.item}
+                onChange={(e) => {
+                  const to = bought.find((x) => x.id === e.target.value);
+                  change(n, {
+                    item: e.target.value,
+                    unit: to ? recipeUnits(to)[0]! : "g",
+                    per: "",
+                    made_only: to?.made_only ?? false,
+                  });
+                }}
+              >
+                <option value="">Chọn nguyên liệu</option>
+                {bought
+                  .filter(
+                    (x) =>
+                      x.id === r.item ||
+                      (x.is_active && !rows.some((other) => other.item === x.id)),
+                  )
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+              </select>
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-11 shrink-0 px-3"
+                aria-label={`Bỏ ${name}`}
+                onClick={() => set(rows.filter((_, k) => k !== n))}
+              >
+                Bỏ
+              </Button>
+            </div>
+            {i && (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    className="h-11 bg-background"
+                    inputMode="decimal"
+                    placeholder="Lượng"
+                    aria-label={`Lượng ${name}`}
+                    value={r.qty}
+                    onChange={(e) => change(n, { qty: e.target.value })}
+                  />
+                  <select
+                    className={FIELD}
+                    aria-label={`Đơn vị ${name}`}
+                    value={r.unit}
+                    onChange={(e) => change(n, { unit: e.target.value, per: "" })}
+                  >
+                    {[...new Set([...recipeUnits(i), r.unit])].map((u) => (
+                      <option key={u}>{u}</option>
+                    ))}
+                  </select>
+                </div>
+                {asksPer(i, r.unit) && (
+                  <label className="block space-y-1 text-sm">
+                    <span>
+                      1 {i.unit} là bao nhiêu {r.unit}?
+                    </span>
+                    <Input
+                      className="h-11 bg-background"
+                      inputMode="decimal"
+                      value={r.per}
+                      onChange={(e) => change(n, { per: e.target.value })}
+                    />
+                  </label>
+                )}
+                <label className="flex min-h-11 items-center gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-5 shrink-0"
+                    checked={r.made_only}
+                    onChange={(e) => change(n, { made_only: e.target.checked })}
+                  />
+                  Chỉ dùng cho món tự làm, không pha vào món bán
+                </label>
+              </>
+            )}
+          </div>
+        );
+      })}
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11 w-full"
+        disabled={rows.length >= 30}
+        onClick={() => set([...rows, { item: "", qty: "", unit: "g", per: "", made_only: false }])}
+      >
+        Thêm nguyên liệu
+      </Button>
+      {rows.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Sau khi kiểm hàng, Hôm nay so công thức với lượng hụt thật. App chỉ báo lệch với nguyên
+          liệu có tích “Chỉ dùng cho món tự làm”.
+        </p>
+      )}
+    </fieldset>
   );
 }
