@@ -120,10 +120,19 @@ export type StockDay = {
   late: Move[];
   expiring: Move[];
   bills: Bill[];
-  count: { id: string; at: string; by: string; lines: number } | null;
+  count: {
+    id: string;
+    at: string;
+    by: string;
+    lines: number;
+    /** Only for whoever sent it, until their Ra ca: they may correct these (SQL 78). */
+    mine?: MyLine[] | null;
+  } | null;
   /** The evening a count sent now belongs to: yesterday while last night's is missing, until 12:00. */
   count_day: string;
 };
+/** `sub` and `qty` as typed, so with the empty box when it was weighed. */
+export type MyLine = Pick<Line, "item_id" | "item" | "qty" | "sub" | "tare" | "unit" | "sub_unit">;
 export type Line = {
   item_id: string;
   item: string;
@@ -315,6 +324,19 @@ export function entryState(i: Pick<Item, "unit" | "sub_unit" | "tare">, e: Count
   const weighed = parseQty(parts[parts.length - 1]!) ?? 0;
   return weighed > 0 && weighed < (i.tare ?? 0) ? ("light" as const) : ("ok" as const);
 }
+export const entryHint = (
+  s: ReturnType<typeof entryState>,
+  i: Pick<Item, "unit" | "sub_unit" | "tare">,
+) =>
+  s === "empty"
+    ? "Chưa nhập, hết thì gõ 0"
+    : s === "bad"
+      ? "Số chưa đúng"
+      : s === "part"
+        ? `Chỉ đếm số nguyên${i.sub_unit ? "" : ` ${i.unit}`}`
+        : s === "light"
+          ? `Nhẹ hơn cả vỏ hộp ${num(i.tare ?? 0)} g`
+          : "";
 export function countLines(items: Item[], draft: CountDraft) {
   return Object.fromEntries(
     items.map((i) => [
@@ -440,7 +462,8 @@ export const countFixInput = z.object({
   item: z.uuid(),
   qty,
   sub: qty,
-  reason: z.string().trim().min(1).max(500),
+  /** Blank only from whoever sent the count, before Ra ca; the database checks. */
+  reason: z.string().trim().max(500),
 });
 export type CountFixInput = z.infer<typeof countFixInput>;
 export const reopenInput = z.object({

@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { MissedCount } from "./StockCount";
+import { MyCount } from "./StockMyCount";
 import { StockQuick, useStockDay, type Part } from "./StockQuick";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+import { hm } from "@/lib/checklist";
 import { shiftNotes } from "@/lib/stock";
 
 const ROWS: { part: Part; title: string }[] = [
@@ -33,7 +35,7 @@ export function LeavingStock({
   onNoCount: (v: string | null) => void;
 }) {
   const q = useStockDay(store);
-  const [open, setOpen] = useState<Part | null>(null);
+  const [open, setOpen] = useState<Part | "count" | null>(null);
   const d = q.data;
   const notes = d && shiftNotes(d, since);
   return (
@@ -68,6 +70,31 @@ export function LeavingStock({
             )}
           </div>
         ))}
+      {d?.count?.mine && (
+        <div className="rounded-xl border p-3">
+          <div className="flex items-center gap-3">
+            <span className="min-w-0 flex-1">
+              <b className="block">Kiểm hàng</b>
+              <span className="block text-sm text-muted-foreground">
+                Bạn đã gửi lúc {hm(d.count.at)}. Vừa bán thêm thì sửa lại số.
+              </span>
+            </span>
+            <Button
+              variant="outline"
+              className="min-h-11 shrink-0 text-primary"
+              aria-expanded={open === "count"}
+              onClick={() => setOpen(open === "count" ? null : "count")}
+            >
+              {open === "count" ? "Đóng" : "Sửa kiểm hàng"}
+            </Button>
+          </div>
+          {open === "count" && (
+            <div className="mt-3 border-t pt-3">
+              <MyCount d={d} />
+            </div>
+          )}
+        </div>
+      )}
       {countFirst && (
         <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
           <p>

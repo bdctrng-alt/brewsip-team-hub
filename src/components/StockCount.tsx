@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
 import { OperationError } from "./OperationalUI";
+import { MyCount } from "./StockMyCount";
 import { CARD, STOCK } from "./StockQuick";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -11,6 +12,7 @@ import { Input } from "./ui/input";
 import { hm } from "@/lib/checklist";
 import {
   countLines,
+  entryHint,
   entryState,
   countBlocks,
   isMeasured,
@@ -75,8 +77,16 @@ export function StockCount({
       <section className={CARD}>
         <h2 className="text-lg font-semibold text-green-800">Đã kiểm xong hôm nay</h2>
         <p className="mt-1 text-sm">
-          {d.count.by} gửi lúc {hm(d.count.at)}, {d.count.lines} món. Gõ nhầm thì nhờ quản lý sửa.
+          {d.count.by} gửi lúc {hm(d.count.at)}, {d.count.lines} món.{" "}
+          {d.count.mine
+            ? "Cần sửa thì bấm vào món, sửa được đến khi bạn Ra ca."
+            : "Cần sửa thì nhờ quản lý."}
         </p>
+        {d.count.mine && (
+          <div className="mt-3">
+            <MyCount d={d} />
+          </div>
+        )}
       </section>
     );
   return <CountForm key={`${store}${d.count_day}`} store={store} d={d} onLate={onLate} />;
@@ -140,7 +150,11 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
                 i={i}
                 e={draft[i.id] ?? EMPTY}
                 warn={
-                  check.includes(i.id) ? "Số này lạ, xem lại giúp" : tried ? hint(state(i), i) : ""
+                  check.includes(i.id)
+                    ? "Số này lạ, xem lại giúp"
+                    : tried
+                      ? entryHint(state(i), i)
+                      : ""
                 }
                 light={state(i) === "light"}
                 onChange={(e) => {
@@ -251,17 +265,6 @@ export function MissedCount({ d, link = false }: { d: StockDay; link?: boolean }
     </p>
   );
 }
-const hint = (s: ReturnType<typeof entryState>, i: Item) =>
-  s === "empty"
-    ? "Chưa nhập, hết thì bấm − để ra 0"
-    : s === "bad"
-      ? "Số chưa đúng"
-      : s === "part"
-        ? `Chỉ đếm số nguyên${i.sub_unit ? "" : ` ${i.unit}`}`
-        : s === "light"
-          ? `Nhẹ hơn cả vỏ hộp ${num(i.tare ?? 0)} g`
-          : "";
-
 function CountRow({
   i,
   e,

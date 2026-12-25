@@ -6,6 +6,7 @@ import {
   byArea,
   countCsv,
   countLines,
+  entryHint,
   entryState,
   countBlocks,
   logInput,
@@ -246,5 +247,24 @@ describe("recipes of made items", () => {
       off: false,
     });
     expect(recipeText({ ...l, recipe: null })).toBeNull();
+  });
+  it("says what is wrong with a corrected number", () => {
+    const milk = { unit: "hộp", sub_unit: null, tare: null };
+    const kem = { unit: "g", sub_unit: null, tare: 180 };
+    const say = (i: typeof milk | typeof kem, qty: string) =>
+      entryHint(entryState(i, { qty, sub: "" }), i);
+    expect([
+      say(milk, "3"),
+      say(milk, "2,5"),
+      say(milk, "x"),
+      say(milk, ""),
+      say(kem, "90"),
+    ]).toEqual([
+      "",
+      "Chỉ đếm số nguyên hộp",
+      "Số chưa đúng",
+      "Chưa nhập, hết thì gõ 0",
+      "Nhẹ hơn cả vỏ hộp 180 g",
+    ]);
   });
 });
