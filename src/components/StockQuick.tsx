@@ -156,7 +156,7 @@ export function StockQuick({
         back={back}
         onChange={setBack}
         disabled={d.must_punch}
-        text={compact ? "Làm từ trước? Chọn giờ" : "Quên ghi? Bấm để ghi bù"}
+        text={compact ? "Từ lúc trước rồi? Chọn giờ" : "Quên ghi? Bấm để ghi bù"}
       />
       {part === "in" && (
         <section aria-label="Nhập hàng" className="space-y-3">
@@ -455,7 +455,7 @@ function BigButton({
   return (
     <button
       type="button"
-      className={`flex w-full items-center border bg-card hover:bg-muted active:bg-muted disabled:opacity-50 ${small ? "min-h-14 gap-3 rounded-xl px-3 py-2 text-left" : "min-h-32 flex-col justify-center gap-1 rounded-2xl p-3 text-center"}`}
+      className={`flex w-full items-center border bg-card hover:bg-muted active:bg-muted disabled:opacity-50 ${small ? "min-h-14 gap-2 rounded-xl px-2.5 py-2 text-left" : "min-h-32 flex-col justify-center gap-1 rounded-2xl p-3 text-center"}`}
       disabled={disabled}
       onClick={onClick}
     >
