@@ -13,6 +13,7 @@ import type {
   shiftTypeInput,
   weekInput,
 } from "./schedule";
+import type { SchedulePlan, needsInput } from "./staffing";
 import { fail } from "./db-error";
 
 export const SCHEDULE_LOCKED =
@@ -95,5 +96,20 @@ export async function saveRowOrder(input: z.infer<typeof rowOrderInput>) {
     _ids: input.ids,
   });
   fail(r.error, "Không lưu được thứ tự nhân viên.");
+  return { ok: true };
+}
+export async function readPlan(input: z.infer<typeof weekInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_schedule_plan", { _store: input.store, _week: input.week });
+  fail(r.error, "Không tải được số người cần.");
+  return r.data as SchedulePlan;
+}
+export async function saveNeeds(input: z.infer<typeof needsInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_staffing_save", {
+    _store: input.store,
+    _items: input.items,
+  });
+  fail(r.error, "Không lưu được số người cần.");
   return { ok: true };
 }

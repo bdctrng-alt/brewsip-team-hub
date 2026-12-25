@@ -27,7 +27,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 // shift is a coloured card with the real Vào ca / Ra ca times; clicking a cell opens tick boxes.
 // Changes stay local until "Lưu lịch" (the parent keeps the picks).
 
-const STATE_CLASS: Record<ShiftState | "new", string> = {
+const STATE_CLASS: Record<ShiftState | "new" | "suggested", string> = {
   upcoming: "border-slate-300 bg-slate-50 text-slate-600",
   working: "border-sky-300 bg-sky-50 text-sky-900",
   ontime: "border-green-300 bg-green-50 text-green-900",
@@ -36,6 +36,7 @@ const STATE_CLASS: Record<ShiftState | "new", string> = {
   absent: "border-red-300 bg-red-50 text-red-900",
   leave: "border-violet-300 bg-violet-50 text-violet-900",
   new: "border-dashed border-primary bg-primary/5 text-foreground",
+  suggested: "border-dashed border-fuchsia-600 bg-fuchsia-50 text-fuchsia-950",
 };
 const AVATAR = [
   "bg-violet-500",
@@ -95,12 +96,15 @@ export function ScheduleGrid({
   store,
   today,
   picks,
+  suggested,
   onToggle,
 }: {
   d: ScheduleWeek;
   store: string;
   today: string;
   picks: Set<string>;
+  /** Unsaved ticks the app proposed ("Gợi ý lịch"), shown apart from the manager's own. */
+  suggested: Set<string>;
   onToggle: (p: Pick) => void;
 }) {
   const days = weekDays(d.week_start);
@@ -203,6 +207,11 @@ export function ScheduleGrid({
         <span className={`rounded-md border px-2 py-0.5 ${STATE_CLASS.new}`}>
           Mới xếp, chưa lưu
         </span>
+        {suggested.size > 0 && (
+          <span className={`rounded-md border px-2 py-0.5 ${STATE_CLASS.suggested}`}>
+            App gợi ý, chưa lưu
+          </span>
+        )}
         <span className="px-1 py-0.5 text-muted-foreground">
           “ngoài giờ ĐK” = xếp vào giờ người đó không đăng ký
         </span>
@@ -301,8 +310,10 @@ export function ScheduleGrid({
                         {ps.map((p) => {
                           const a = saved.get(pickKey(p));
                           const s = a ? byAssignment.get(a.id) : undefined;
-                          const st: ShiftState | "new" = !a
-                            ? "new"
+                          const st: ShiftState | "new" | "suggested" = !a
+                            ? suggested.has(pickKey(p))
+                              ? "suggested"
+                              : "new"
                             : s
                               ? shiftState(s)
                               : a.leave_reason
@@ -316,7 +327,13 @@ export function ScheduleGrid({
                           return (
                             <div
                               key={p.t.id}
-                              title={st === "new" ? "Mới xếp, chưa lưu" : SHIFT_STATE_LABEL[st]}
+                              title={
+                                st === "new"
+                                  ? "Mới xếp, chưa lưu"
+                                  : st === "suggested"
+                                    ? "App gợi ý, chưa lưu"
+                                    : SHIFT_STATE_LABEL[st]
+                              }
                               className={`rounded-md border px-1.5 py-0.5 text-left leading-tight ${clash ? "border-2 border-red-600" : ""} ${STATE_CLASS[st]}`}
                             >
                               <div className="font-medium">{p.t.name}</div>
@@ -325,6 +342,11 @@ export function ScheduleGrid({
                                   ? `${hm(s.record.check_in)} – ${s.record.check_out ? hm(s.record.check_out) : "--:--"}`
                                   : `${p.t.start} – ${p.t.end}`}
                               </div>
+                              {st === "suggested" && (
+                                <div className="text-[11px] font-semibold text-fuchsia-700">
+                                  Gợi ý
+                                </div>
+                              )}
                               {st === "leave" && (
                                 <div className="text-[11px]">
                                   {(s?.leave_reason ?? a?.leave_reason ?? "Nghỉ có phép").slice(
