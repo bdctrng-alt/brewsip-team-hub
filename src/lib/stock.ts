@@ -3,7 +3,7 @@ import { pathSchema } from "./operations";
 
 export const ACTIONS = {
   make: "Mẻ đã làm",
-  in: "Hàng về",
+  in: "Nhập hàng",
   waste: "Đổ bỏ",
   out: "Chuyển sang quán kia",
   last: "Mở chai cuối, gói cuối",
@@ -190,7 +190,7 @@ export function logText(
     unit,
     sub_unit: i.sub_unit,
   });
-  const what = { make: "ghi", in: "nhận", waste: "ghi đổ bỏ", out: "ghi chuyển quán" }[d.action];
+  const what = { make: "ghi", in: "nhập", waste: "ghi đổ bỏ", out: "ghi chuyển quán" }[d.action];
   return `Đã ${what} ${i.name}: ${much}`;
 }
 /** What is really left of a counted item: the box is taken off what the scale showed. */

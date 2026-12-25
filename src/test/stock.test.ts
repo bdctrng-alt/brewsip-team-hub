@@ -33,7 +33,7 @@ describe("Kho", () => {
     const cup = { name: "Cốc M", unit: "dây", sub_unit: "cái", batch_unit: null };
     expect(logText(phin, { action: "make", qty: 4 })).toBe("Đã ghi Phin: 4 phin");
     expect(logText(phin, { action: "waste", qty: 300 })).toBe("Đã ghi đổ bỏ Phin: 300 g");
-    expect(logText(cup, { action: "in", qty: 2, sub: 10 })).toBe("Đã nhận Cốc M: 2 dây + 10 cái");
+    expect(logText(cup, { action: "in", qty: 2, sub: 10 })).toBe("Đã nhập Cốc M: 2 dây + 10 cái");
     expect(logText(cup, { action: "last" })).toBe("Đã báo sắp hết: Cốc M");
   });
   it("reads the numbers for the buttons", () => {

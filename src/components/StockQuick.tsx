@@ -121,11 +121,11 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
         />
       ))}
       <OperationError error={log.error || finish.error} />
-      <section aria-label="Hàng về">
-        <h2 className="mb-2 font-semibold">1. Hàng về</h2>
+      <section aria-label="Nhập hàng">
+        <h2 className="mb-2 font-semibold">1. Nhập hàng</h2>
         <BigButton
-          title="Nhận hàng, chụp bill"
-          sub="chụp bill là xong"
+          title="Chụp bill nhập hàng"
+          sub="không có bill thì gõ món"
           disabled={off}
           onClick={() => setOpen({ kind: "in" })}
         />
@@ -181,33 +181,34 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
           </p>
         )}
       </section>
-      <section aria-label="Đồ hỏng">
-        <h2 className="mb-2 font-semibold">3. Đồ hỏng</h2>
+      <section aria-label="Xuất hàng">
+        <h2 className="mb-2 font-semibold">3. Xuất hàng</h2>
+        <div className="grid grid-cols-2 gap-3">
+          <BigButton
+            title="Hỏng, đổ bỏ"
+            sub="hết hạn, làm sai, làm đổ"
+            disabled={off}
+            onClick={() => setOpen({ kind: "waste" })}
+          />
+          <BigButton
+            title="Chuyển quán"
+            sub="đưa sang quán kia"
+            disabled={off}
+            onClick={() => setOpen({ kind: "out" })}
+          />
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Nguyên liệu lấy ra pha hằng ngày thì không phải ghi.
+        </p>
+      </section>
+      <section aria-label="Sắp hết">
+        <h2 className="mb-2 font-semibold">4. Sắp hết</h2>
         <BigButton
-          title="Ghi đồ hỏng, đổ bỏ"
-          sub="kem hỏng, hết hạn, làm sai"
+          title="Mở chai cuối"
+          sub="gói cuối, hộp cuối: báo để quản lý đặt thêm"
           disabled={off}
-          onClick={() => setOpen({ kind: "waste" })}
+          onClick={() => setOpen({ kind: "last" })}
         />
-        <details className="mt-2">
-          <summary className="flex min-h-11 cursor-pointer items-center text-sm text-primary">
-            Việc ít gặp: mở chai cuối, chuyển quán
-          </summary>
-          <div className="grid grid-cols-2 gap-3">
-            <BigButton
-              title="Mở chai cuối"
-              sub="gói cuối, hộp cuối"
-              disabled={off}
-              onClick={() => setOpen({ kind: "last" })}
-            />
-            <BigButton
-              title="Chuyển quán"
-              sub="đưa sang quán kia"
-              disabled={off}
-              onClick={() => setOpen({ kind: "out" })}
-            />
-          </div>
-        </details>
       </section>
       <section aria-label="Đã ghi hôm nay">
         <h2 className="mb-2 font-semibold">Đã ghi hôm nay ({own.length + d.bills.length})</h2>
@@ -509,7 +510,7 @@ function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogTitle>Hàng về</DialogTitle>
+        <DialogTitle>Nhập hàng</DialogTitle>
         <DialogDescription>
           {typing ? "Chỉ dùng khi hàng không có bill." : "Hàng có bill hay không?"}
         </DialogDescription>
@@ -531,7 +532,7 @@ function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: 
               onPick={setItem}
             />
             <Button className="min-h-12 w-full" onClick={onClose}>
-              Nhận xong
+              Xong
             </Button>
           </div>
         )}

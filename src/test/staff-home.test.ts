@@ -49,7 +49,7 @@ describe("who gets the short home and menu", () => {
       "Lịch làm",
       "Chấm công",
       "Checklist ca",
-      "Kho",
+      "Kho hàng",
       "Bảng lương",
     ]);
     expect(staff.more.map((i) => i.title)).toEqual([
