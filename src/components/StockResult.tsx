@@ -3,7 +3,6 @@ import { CARD } from "./StockQuick";
 import { Button } from "./ui/button";
 import { dm, hm } from "@/lib/checklist";
 import {
-  byArea,
   countCsv,
   needsAsking,
   netAmount,
@@ -15,7 +14,10 @@ import {
 
 type Fix = (l: Line, count: string) => void;
 
-/** What the closing count found on the shelves, one place of the shop at a time. What was used is another card. */
+/** How many items a part shows before "Xem cả". */
+const SHORT = 10;
+
+/** What the closing count found on the shelves: one plain list. What was used is another card. */
 export function CountLeft({
   r,
   today,
@@ -29,7 +31,7 @@ export function CountLeft({
   onReopen: (count: string) => void;
   onDate: (d: string) => void;
 }) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
   const id = r.count_id;
   const last = r.last_count;
   const title = "Kiểm hàng: còn lại";
@@ -47,8 +49,7 @@ export function CountLeft({
         )}
       </section>
     );
-  const areas = byArea(r.lines);
-  const [area, list] = areas.find(([a]) => a === picked) ?? areas[0] ?? ["", []];
+  const list = all ? r.lines : r.lines.slice(0, SHORT);
   const download = () => {
     const url = URL.createObjectURL(new Blob([countCsv(r)], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -63,21 +64,6 @@ export function CountLeft({
       <p className="text-sm text-muted-foreground">
         {r.counted_by} kiểm lúc {hm(r.counted_at!)}, {r.lines.length} món. Bấm vào món để sửa số.
       </p>
-      {areas.length > 1 && (
-        <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Xem chỗ nào">
-          {areas.map(([a, l]) => (
-            <Button
-              key={a}
-              variant="outline"
-              aria-pressed={a === area}
-              className={`h-11 px-2 ${a === area ? "border-2 border-primary font-semibold text-primary" : ""}`}
-              onClick={() => setPicked(a)}
-            >
-              {a || "Khác"} ({l.length})
-            </Button>
-          ))}
-        </div>
-      )}
       <ul className="mt-2 divide-y">
         {list.map((l) => {
           const out = l.qty + l.sub === 0;
@@ -85,7 +71,7 @@ export function CountLeft({
             <li key={l.item_id}>
               <button
                 type="button"
-                className="flex min-h-12 w-full items-center justify-between gap-3 py-2 text-left"
+                className="flex min-h-11 w-full items-center justify-between gap-3 py-1.5 text-left"
                 aria-label={`Sửa ${l.item}, còn ${netAmount(l)}`}
                 onClick={() => onFix(l, id)}
               >
@@ -99,6 +85,11 @@ export function CountLeft({
         })}
       </ul>
       <div className="mt-3 flex flex-wrap gap-2">
+        {r.lines.length > list.length && (
+          <Button variant="outline" className="min-h-11" onClick={() => setAll(true)}>
+            Xem cả {r.lines.length} món
+          </Button>
+        )}
         <Button variant="outline" className="min-h-11" onClick={download}>
           Tải file Excel
         </Button>
@@ -126,7 +117,7 @@ export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
   const ask = r.lines.filter(needsAsking);
   const used = r.lines.filter((l) => !needsAsking(l) && ((l.used ?? 0) > 0 || recipeText(l)));
   const lines = [...ask, ...used];
-  const shown = all ? lines : lines.slice(0, Math.max(ask.length, 6));
+  const shown = all ? lines : lines.slice(0, Math.max(ask.length, SHORT));
   // Loose grams were counted, but nobody said how many make one pack.
   const unset = r.lines.filter((l) => l.total === null);
   const days = Math.max(1, ...lines.map((l) => l.days ?? 1));

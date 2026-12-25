@@ -43,16 +43,23 @@ describe("Kết quả kiểm hàng", () => {
     line("Base", "Tủ mát", 0),
     line("Trà nhài", "Quầy pha", 3, { unit: "gói", sub_unit: "g", sub: 523, total: null }),
   ]);
-  it("shows what is left, one place at a time, and opens an item to correct it", () => {
+  it("shows what is left in one list and opens an item to correct it", () => {
     const fix = vi.fn();
     render(<CountLeft r={first} today onFix={fix} onReopen={vi.fn()} onDate={vi.fn()} />);
     const card = within(screen.getByRole("region", { name: "Kiểm hàng: còn lại" }));
     expect(card.getByRole("button", { name: /^Sửa Sữa tươi/ }).textContent).toBe("Sữa tươi15 hộp");
     expect(card.getByRole("button", { name: /^Sửa Base/ }).textContent).toBe("BaseHết");
-    expect(card.queryByText("Trà nhài")).toBeNull();
-    fireEvent.click(card.getByRole("button", { name: "Quầy pha (1)" }));
     fireEvent.click(card.getByRole("button", { name: /^Sửa Trà nhài/ }));
     expect(fix).toHaveBeenCalledWith(first.lines[2], "c1");
+  });
+  it("starts short and opens the whole list with one tap", () => {
+    const many = report(Array.from({ length: 67 }, (_, i) => line(`Món ${i + 1}`, "Tủ mát", 1)));
+    const { container } = render(
+      <CountLeft r={many} today onFix={vi.fn()} onReopen={vi.fn()} onDate={vi.fn()} />,
+    );
+    expect(container.querySelectorAll("li").length).toBe(10);
+    fireEvent.click(screen.getByRole("button", { name: "Xem cả 67 món" }));
+    expect(container.querySelectorAll("li").length).toBe(67);
   });
   it("says why the first count has nothing used yet", () => {
     render(<CountUsed r={first} today />);
