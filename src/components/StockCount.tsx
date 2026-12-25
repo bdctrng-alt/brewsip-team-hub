@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
@@ -121,11 +121,12 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
     );
   const blocks = countBlocks(items);
   return (
-    <div ref={form} className="space-y-5 pb-24">
+    <div ref={form} className="space-y-5 pb-24" onKeyDown={toNextBox}>
       {lastNight && <MissedCount d={d} />}
       <p className="rounded-lg bg-muted p-3 text-sm">
         Món phải cân: chỗ ghi <b>cân cả vỏ</b> thì app tự trừ vỏ. Món còn lại chỉ đếm{" "}
-        <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì bấm <b>−</b> để ra số 0.
+        <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì bấm <b>−</b> để ra số 0. Gõ
+        xong bấm <b>Tiếp</b> (mũi tên) trên bàn phím để xuống ô dưới.
       </p>
       {blocks.map(({ key, title, list }) => (
         <section key={key} aria-label={title}>
@@ -221,6 +222,17 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
     </div>
   );
 }
+/** "Tiếp" on the phone keyboard (Enter) goes to the next box, its old number selected; after the last one the keyboard closes. */
+function toNextBox(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
+  e.preventDefault();
+  const boxes = [...e.currentTarget.querySelectorAll<HTMLInputElement>("[data-item] input")];
+  const next = boxes[boxes.indexOf(e.target) + 1];
+  if (!next) return e.target.blur();
+  next.focus({ preventScroll: true });
+  next.select();
+  next.scrollIntoView({ block: "center", behavior: "smooth" });
+}
 /** Last night nobody counted: the morning shift does it before selling. Only a reminder, nothing is blocked. */
 export function MissedCount({ d, link = false }: { d: StockDay; link?: boolean }) {
   if (d.count_day === d.today) return null;
@@ -284,6 +296,7 @@ function CountRow({
         {whole && step(-1)}
         <Input
           inputMode={whole ? "numeric" : "decimal"}
+          enterKeyHint="next"
           aria-label={`${i.name}, ${label}`}
           className={`h-12 px-1 text-center text-lg font-semibold text-foreground ${whole ? "w-14" : "w-[9.75rem]"} ${warn ? "border-amber-500" : ""}`}
           value={e[k]}
