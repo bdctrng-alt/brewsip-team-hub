@@ -305,8 +305,6 @@ export function recipeText(
     off: gap > 0,
   };
 }
-/** Worth a question to whoever counted: an odd number, or more gone than the recipes say. */
-export const needsAsking = (l: Line) => !!l.odd || !!recipeText(l)?.off;
 /** The + and - next to a number at closing. Minus on a blank box gives 0: "hết" is one tap. */
 export function stepped(text: string, by: 1 | -1) {
   const n = parseQty(text);

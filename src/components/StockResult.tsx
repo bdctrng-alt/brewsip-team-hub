@@ -2,15 +2,7 @@ import { useState } from "react";
 import { CARD } from "./StockQuick";
 import { Button } from "./ui/button";
 import { dm, hm } from "@/lib/checklist";
-import {
-  countCsv,
-  needsAsking,
-  netAmount,
-  num,
-  recipeText,
-  type Line,
-  type StockReport,
-} from "@/lib/stock";
+import { countCsv, netAmount, num, type Line, type StockReport } from "@/lib/stock";
 
 type Fix = (l: Line, count: string) => void;
 
@@ -103,21 +95,13 @@ export function CountLeft({
   );
 }
 
-const oddText = (l: Line) =>
-  l.odd === "more"
-    ? `Nhiều hơn số có thể có ${num(-(l.used ?? 0))} ${l.unit}, chắc quên ghi nhập hàng`
-    : l.odd === "much"
-      ? `Mọi khi khoảng ${num(l.usual ?? 0)} ${l.unit}`
-      : "";
-
-/** What is gone since the count before: the odd ones first, then the rest that was used at all. */
+/** What is gone since the count before: amounts only, nothing is judged, as the app does not know the cups sold (Owner 2026-12-25). */
 export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
   const [all, setAll] = useState(false);
   const title = "Nguyên liệu đã dùng";
-  const ask = r.lines.filter(needsAsking);
-  const used = r.lines.filter((l) => !needsAsking(l) && ((l.used ?? 0) > 0 || recipeText(l)));
-  const lines = [...ask, ...used];
-  const shown = all ? lines : lines.slice(0, Math.max(ask.length, SHORT));
+  // 0.05 is what still shows as 0,1.
+  const lines = r.lines.filter((l) => (l.used ?? 0) >= 0.05);
+  const shown = all ? lines : lines.slice(0, SHORT);
   // Loose grams were counted, but nobody said how many make one pack.
   const unset = r.lines.filter((l) => l.total === null);
   const days = Math.max(1, ...lines.map((l) => l.days ?? 1));
@@ -136,33 +120,15 @@ export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
     <section className={CARD} aria-label={title}>
       <h2 className="text-lg font-semibold">{title}</h2>
       {text && <p className="text-sm text-muted-foreground">{text}</p>}
-      {ask.length > 0 && (
-        <p className="text-sm font-medium text-red-700">{ask.length} món có số lạ, nên hỏi lại.</p>
-      )}
-      <ul className="divide-y">
-        {shown.map((l) => {
-          const recipe = recipeText(l);
-          return (
-            <li key={l.item_id} className="py-2">
-              <span className="flex items-center justify-between gap-3">
-                <span className="min-w-0">{l.item}</span>
-                {l.used !== null && l.used >= 0 && (
-                  <b className={`shrink-0 text-lg ${l.odd ? "text-red-700" : ""}`}>
-                    {num(l.used)} {l.unit}
-                  </b>
-                )}
-              </span>
-              {oddText(l) && <span className="block text-sm text-red-700">{oddText(l)}</span>}
-              {recipe && (
-                <span
-                  className={`block text-sm ${recipe.off ? "text-red-700" : "text-muted-foreground"}`}
-                >
-                  {recipe.text}
-                </span>
-              )}
-            </li>
-          );
-        })}
+      <ul className="mt-2 divide-y">
+        {shown.map((l) => (
+          <li key={l.item_id} className="flex min-h-11 items-center justify-between gap-3 py-1.5">
+            <span className="min-w-0">{l.item}</span>
+            <b className="shrink-0 text-lg">
+              {num(l.used!)} {l.unit}
+            </b>
+          </li>
+        ))}
       </ul>
       {lines.length > shown.length && (
         <Button variant="outline" className="mt-2 min-h-11" onClick={() => setAll(true)}>

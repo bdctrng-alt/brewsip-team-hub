@@ -68,16 +68,17 @@ describe("Kết quả kiểm hàng", () => {
       "1 gói bằng bao nhiêu g",
     );
   });
-  it("puts the odd ones first and leaves out what was not touched", () => {
+  it("lists only what was used and how much, without judging it", () => {
     const r = report([
-      line("Rich", "Tủ mát", 5, { used: 2, days: 1 }),
+      line("Rich", "Tủ mát", 5, { used: 2, days: 1, recipe: 1, made_only: true }),
       line("Mật ong", "Chỗ để đồ", 3, { used: 0, days: 1 }),
+      line("Cốc L", "Cốc và túi", 9, { used: -3, days: 1, odd: "more" }),
       line("Sữa tươi", "Tủ mát", 7, { used: 18, days: 1, odd: "much", usual: 4 }),
     ]);
     const { container } = render(<CountUsed r={r} today />);
     expect([...container.querySelectorAll("li")].map((x) => x.textContent)).toEqual([
-      "Sữa tươi18 hộpMọi khi khoảng 4 hộp",
       "Rich2 hộp",
+      "Sữa tươi18 hộp",
     ]);
   });
 });
