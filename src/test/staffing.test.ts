@@ -13,7 +13,7 @@ import {
 } from "@/lib/staffing";
 
 const need = (start: string, end: string, want: number, min: number): StaffingNeed => ({
-  day_kind: "weekday",
+  days: [1, 2, 3, 4, 5, 6, 7],
   start,
   end,
   want,
@@ -90,11 +90,16 @@ const run = (d: ScheduleWeek, p: SchedulePlan, picks = new Set<string>(), today 
 const ALL = ["sang", "chieu", "toi"];
 
 describe("số người cần", () => {
-  it("cuối tuần dùng số ngày thường khi chưa khai riêng", () => {
-    expect(needsOn("2027-01-09", needs)).toHaveLength(4);
-    const own = { ...need("09:00", "22:00", 3, 2), day_kind: "weekend" as const };
-    expect(needsOn("2027-01-09", [...needs, own])).toEqual([own]);
-    expect(needsOn("2027-01-08", [...needs, own])).toHaveLength(4);
+  it("mỗi ngày dùng số của nhóm có ngày đó", () => {
+    const on = (days: number[], n: StaffingNeed) => ({ ...n, days });
+    const week = needs.map((n) => on([1, 2, 3, 4], n));
+    const friday = on([5, 6], need("09:00", "22:00", 3, 2));
+    const all = [...week, friday];
+    expect(needsOn("2027-01-07", all)).toEqual(week); // Thứ 5
+    expect(needsOn("2027-01-08", all)).toEqual([friday]);
+    expect(needsOn("2027-01-09", all)).toEqual([friday]);
+    expect(needsOn("2027-01-10", all)).toEqual([]);
+    expect(dayGaps("2027-01-10", all, [])).toEqual([]);
   });
   it("chỉ ra giờ thiếu, gộp khung liền nhau", () => {
     const at = (s: string) => ({ start: SHIFTS[s]![0], end: SHIFTS[s]![1] });
@@ -111,6 +116,11 @@ describe("số người cần", () => {
     expect(ok([need("07:00", "12:00", 1, 2)])).toBe(false);
     expect(ok([need("07:00", "12:00", 2, 1), need("11:00", "13:00", 2, 1)])).toBe(false);
     expect(ok([need("12:00", "07:00", 2, 1)])).toBe(false);
+    const on = (days: number[]) => ({ ...need("07:00", "12:00", 2, 1), days });
+    expect(ok([on([1, 2]), on([3])])).toBe(true);
+    expect(ok([on([1, 2]), on([2, 3])])).toBe(false);
+    expect(ok([on([])])).toBe(false);
+    expect(ok([on([8])])).toBe(false);
     expect(ok([need("07:00", "12:00", NaN, 1)])).toBe(false);
   });
   it("viết giờ gọn", () =>
