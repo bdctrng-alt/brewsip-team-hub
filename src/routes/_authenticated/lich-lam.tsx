@@ -453,12 +453,16 @@ function ScheduleTab({
   const [dirty, setDirty] = useState(false);
   // Unsaved ticks from "Gợi ý lịch". Once the manager ticks the shift by hand or saves, it is theirs.
   const [suggested, setSuggested] = useState<Set<string>>(() => new Set());
+  const [refused, setRefused] = useState<Set<string>>(() => new Set());
+  const [stale, setStale] = useState(false);
   // The saved week these ticks started from. A newer one replaces them only when nothing is unsaved.
   const [base, setBase] = useState(d);
   const reload = () => {
     setBase(d);
     setPicks(new Set(d.assignments.map(pickKey)));
     setSuggested(new Set());
+    setRefused(new Set());
+    setStale(false);
     setDirty(false);
   };
   if (base !== d && !dirty) reload();
@@ -515,7 +519,11 @@ function ScheduleTab({
   };
   const toggle = (p: Pick) => {
     setDirty(true);
-    setSuggested((s) => new Set([...s].filter((k) => k !== pickKey(p))));
+    setStale(true);
+    const key = pickKey(p);
+    if (suggested.has(key)) setRefused((s) => new Set([...s, key]));
+    else if (!picks.has(key)) setRefused((s) => new Set([...s].filter((k) => k !== key)));
+    setSuggested((s) => new Set([...s].filter((k) => k !== key)));
     setPicks((s) => {
       const n = new Set(s);
       const k = pickKey(p);
@@ -550,14 +558,19 @@ function ScheduleTab({
         today={localDate()}
         picks={picks}
         suggested={suggested}
+        refused={refused}
+        stale={stale}
         onSuggest={(keys) => {
-          setDirty(true);
-          setPicks((s) => new Set([...s, ...keys]));
-          setSuggested((s) => new Set([...s, ...keys]));
+          if (keys.length > 0) setDirty(true);
+          setPicks((s) => new Set([...[...s].filter((k) => !suggested.has(k)), ...keys]));
+          setSuggested(new Set(keys));
+          setStale(false);
         }}
         onUndo={() => {
           setPicks((s) => new Set([...s].filter((k) => !suggested.has(k))));
           setSuggested(new Set());
+          setRefused(new Set());
+          setStale(false);
         }}
         onNeeds={onNeeds}
       />

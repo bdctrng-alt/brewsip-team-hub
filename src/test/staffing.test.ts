@@ -160,6 +160,23 @@ describe("gợi ý lịch", () => {
     const mine = new Set([pickKey({ employee_id: "a", date: MON, shift_type_id: "sang" })]);
     expect(run(d, plan({ a: 90, b: 0 }, one), mine)).toEqual(["b:toi"]);
   });
+  it("quản lý bắt buộc một người: tính lại quanh người đó, kể cả người không đăng ký", () => {
+    const one = [need("07:00", "12:00", 1, 1)];
+    const d = week({ a: { [MON]: ["sang"] }, b: { [MON]: ["sang"] }, c: {} });
+    const p = plan({ a: 0, b: 90, c: 0 }, one);
+    expect(run(d, p)).toEqual(["a:sang"]);
+    for (const who of ["b", "c"])
+      expect(
+        run(d, p, new Set([pickKey({ employee_id: who, date: MON, shift_type_id: "sang" })])),
+      ).toEqual([]);
+  });
+  it("ca gợi ý quản lý đã bỏ thì không gợi ý lại người đó giờ đó", () => {
+    const one = [need("07:00", "12:00", 1, 1)];
+    const d = week({ a: { [MON]: ["sang", "chieu"] }, b: { [MON]: ["sang"] } });
+    const no = new Set([pickKey({ employee_id: "a", date: MON, shift_type_id: "sang" })]);
+    const got = suggestWeek(d, plan({ a: 0, b: 90 }, one), new Set(), "2027-01-01", no);
+    expect(got.map((x) => `${x.employee_id}:${x.shift_type_id}`)).toEqual(["b:sang"]);
+  });
   it("người đang nghỉ phép không tính là có mặt và không bị xếp", () => {
     const one = [need("07:00", "12:00", 1, 1)];
     const d = week({ a: { [MON]: ["sang"] }, b: { [MON]: ["sang"] } }, [saved("a", "sang", "Ốm")]);

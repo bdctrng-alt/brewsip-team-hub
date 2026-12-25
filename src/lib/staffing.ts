@@ -202,8 +202,8 @@ const WEEK_HOURS = 48;
 type Option = { spans: Span[]; add: string[]; hours: number; tie: number };
 
 /**
- * Picks to add for the days in `days`. What is already picked stays, and nobody is given hours
- * they did not register. Starts from the current week and keeps taking the change (one person's
+ * Picks to add from tomorrow on. What is in `picks` stays, and nobody is given hours they did not
+ * register, or hours of a suggestion the manager took away (`refused`). Starts from the current week and keeps taking the change (one person's
  * day, or two people on the same day) that lowers the cost, until none does.
  */
 export function suggestWeek(
@@ -211,6 +211,7 @@ export function suggestWeek(
   plan: SchedulePlan,
   picks: Set<string>,
   today: string,
+  refused: Set<string> = new Set(),
 ): Pick[] {
   const days = weekDays(d.week_start);
   const open = days.filter((x) => x > today && needsOn(x, plan.needs).length > 0);
@@ -236,7 +237,13 @@ export function suggestWeek(
       // A saved shift the person is on leave for blocks the whole day.
       if (d.assignments.some((a) => a.employee_id === id && a.date === date && a.leave_reason))
         return found;
-      const free = active.filter((t) => coveredBy(t, ticked) && !away.some((b) => overlaps(b, t)));
+      const no = [...refused].flatMap((k) => {
+        const [who, on, type] = k.split("|");
+        return who === id && on === date ? (typeById.get(type!) ?? []) : [];
+      });
+      const free = active.filter(
+        (t) => coveredBy(t, ticked) && ![...away, ...no].some((b) => overlaps(b, t)),
+      );
       const extend = (o: Option, from: number) => {
         for (let i = from; i < free.length; i++) {
           const t = free[i]!;

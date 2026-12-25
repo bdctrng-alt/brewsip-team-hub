@@ -17,6 +17,8 @@ export function SuggestSchedule({
   today,
   picks,
   suggested,
+  refused,
+  stale,
   onSuggest,
   onUndo,
   onNeeds,
@@ -27,6 +29,11 @@ export function SuggestSchedule({
   picks: Set<string>;
   /** Ticks the app added that are still there and not saved. */
   suggested: Set<string>;
+  /** Suggestions the manager took away: not proposed again. */
+  refused: Set<string>;
+  /** The manager changed something after the last suggestion. */
+  stale: boolean;
+  /** The new suggestions, in place of the earlier ones. */
   onSuggest: (keys: string[]) => void;
   onUndo: () => void;
   onNeeds: () => void;
@@ -73,16 +80,18 @@ export function SuggestSchedule({
   const works = new Set(d.registrations.map((r) => r.employee_id));
   const months = [...new Set(days.map((x) => x.slice(0, 7)))];
   const suggest = () => {
-    const more = suggestWeek(d, p, picks, today).map(pickKey);
+    // Earlier suggestions are worked out again around what the manager chose.
+    const own = new Set([...picks].filter((k) => !suggested.has(k)));
+    const more = suggestWeek(d, p, own, today, refused).map(pickKey);
     setNothing(more.length === 0);
-    if (more.length > 0) onSuggest(more);
+    onSuggest(more);
   };
 
   return (
     <div className="space-y-2 rounded-xl border bg-card p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={suggest}>
-          <Sparkles className="size-4" /> Gợi ý lịch
+          <Sparkles className="size-4" /> {suggested.size > 0 ? "Gợi ý lại" : "Gợi ý lịch"}
         </Button>
         {suggested.size > 0 && (
           <Button size="sm" variant="outline" onClick={onUndo}>
@@ -112,6 +121,11 @@ export function SuggestSchedule({
           )}
         </button>
       </div>
+      {stale && suggested.size > 0 && (
+        <p className="font-medium text-fuchsia-800">
+          Bạn vừa đổi lịch. Bấm Gợi ý lại thì app giữ nguyên ca bạn chọn và tính lại các ca gợi ý.
+        </p>
+      )}
       {(nothing || suggested.size > 0) && (
         <p role="status" className="text-muted-foreground">
           {nothing
