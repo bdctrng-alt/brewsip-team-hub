@@ -66,8 +66,8 @@ export function RegisterReminder({
         <CalendarPlus className="size-4" /> Bạn chưa đăng ký ca tuần sau ({weekLabel(week)})
       </h2>
       <p className="mb-3">
-        Hạn đăng ký: <b>{formatDeadline(todo[0]!.deadline)}</b>. Quá hạn thì phải báo Quản lý trở
-        lên để được xếp ca
+        Hạn đăng ký: <b>{formatDeadline(todo[0]!.deadline)}</b>. Quá hạn thì phải báo Quản lý để
+        được xếp ca
         {points > 0 && (
           <>
             {" "}

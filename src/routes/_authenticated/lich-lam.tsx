@@ -340,8 +340,7 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
               role="alert"
               className="mt-2 rounded-lg border border-red-300 bg-red-50 p-3 font-semibold text-red-900"
             >
-              Đã hết hạn đăng ký ca. Muốn đăng ký hoặc đổi ca, bạn phải báo Quản lý trở lên để được
-              xếp.
+              Đã hết hạn đăng ký ca. Muốn đăng ký hoặc đổi ca, bạn phải báo Quản lý để được xếp.
             </p>
           ))}
         {d.can_manage && d.employees.length > 0 && (
