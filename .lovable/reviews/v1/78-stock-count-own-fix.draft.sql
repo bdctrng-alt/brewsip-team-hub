@@ -1,6 +1,6 @@
 -- 78: Kiểm hàng, whoever sent the count corrects single items until their own Ra ca (Owner 2026-12-25 "Tao nghĩ là cho sửa trước khi ra ca"). Needs 76.
--- The old number and the reason stay in stock_changes, as with a manager's correction. After Ra ca, on another day or for somebody else's count: Quản lý and up.
--- counted_at: a number corrected for a late order is as of that moment, so deliveries and waste written down in between belong before it.
+-- No reason is asked ("chả cần hiện pop-up có đơn muộn hay là đếm nhầm"); who, when, the old and the new number stay in stock_changes. After Ra ca, on another day or for somebody else's count: Quản lý and up.
+-- counted_at: the sender types what is left now, so the number is as of that moment, so deliveries and waste written down in between belong before it.
 -- Rollback: 78-stock-count-own-fix.rollback.draft.sql
 BEGIN;
 ALTER TABLE public.stock_count_lines ADD COLUMN counted_at timestamptz;
@@ -16,13 +16,14 @@ REVOKE ALL ON FUNCTION private.v1_stock_count_latest(public.stock_counts), priva
 SET LOCAL check_function_bodies = off;
 DO $do$ DECLARE r record; d text; BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$why text := left(btrim(coalesce(_reason,'')), 500);$a$, $a$why text := left(btrim(coalesce(_reason,'')), 500); upto timestamptz;$a$),
-    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  PERFORM private.v1_stock_admin(c.store_id);$a$, $a$  IF c.actor_id = auth.uid() AND NOT private.v1_sched_admin(c.store_id) THEN
-    PERFORM private.v1_stock_view(c.store_id);
-    IF NOT private.v1_stock_count_mine(c) THEN RAISE EXCEPTION 'Chỉ tự sửa được trước khi Ra ca. Giờ cần sửa thì nhờ quản lý.' USING ERRCODE = '42501'; END IF;
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$why text := left(btrim(coalesce(_reason,'')), 500);$a$, $a$why text := left(btrim(coalesce(_reason,'')), 500); upto timestamptz; own boolean;$a$),
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  PERFORM private.v1_stock_admin(c.store_id);$a$, $a$  own := coalesce(private.v1_stock_count_mine(c), false);
+  IF own THEN PERFORM private.v1_stock_view(c.store_id);
+  ELSIF c.actor_id = auth.uid() AND NOT private.v1_sched_admin(c.store_id) THEN RAISE EXCEPTION 'Chỉ tự sửa được trước khi Ra ca. Giờ cần sửa thì nhờ quản lý.' USING ERRCODE = '42501';
   ELSE PERFORM private.v1_stock_admin(c.store_id); END IF;$a$),
-    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  UPDATE public.stock_count_lines SET qty = l.qty,$a$, $a$  -- Sold after the count: the new number is what is left now. A typing mistake: still the time of the count.
-  l.counted_at := CASE WHEN why = 'Có đơn muộn' AND private.v1_stock_count_latest(c) THEN now() ELSE o.counted_at END; upto := coalesce(l.counted_at, c.at);
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  IF why = '' THEN RAISE$a$, $a$  IF why = '' AND NOT own THEN RAISE$a$),
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  UPDATE public.stock_count_lines SET qty = l.qty,$a$, $a$  -- The sender types what is left now, no reason asked. With a reason (Quản lý): still the time of the count.
+  l.counted_at := CASE WHEN own AND why = '' THEN now() ELSE o.counted_at END; upto := coalesce(l.counted_at, c.at);
   IF l.total = 0 THEN UPDATE public.stock_moves m SET finished_at = upto WHERE m.item_id = _item AND m.action = 'make' AND m.finished_at IS NULL AND m.at <= upto;
   ELSIF o.total = 0 THEN UPDATE public.stock_moves m SET finished_at = NULL WHERE m.item_id = _item AND m.action = 'make' AND m.finished_at IN (c.at, o.counted_at); END IF;
   UPDATE public.stock_count_lines SET counted_at = l.counted_at, qty = l.qty,$a$),

@@ -15,16 +15,17 @@ $a$),
     ('private.v1_stock_recipe_used(public.stock_items,timestamptz)', $a$m.at > p.at AND m.at <= _at)$a$, $a$m.at > p.at AND m.at <= coalesce((SELECT l.counted_at FROM public.stock_count_lines l JOIN public.stock_counts c ON c.id = l.count_id WHERE l.item_id = i.id AND c.at = _at AND c.voided_at IS NULL), _at))$a$),
     ('private.v1_stock_used(uuid,timestamptz)', $a$lag(c.at) OVER w AS prev_at$a$, $a$lag(coalesce(l.counted_at, c.at)) OVER w AS prev_at$a$),
     ('private.v1_stock_used(uuid,timestamptz)', $a$(SELECT c.at, c.work_date,$a$, $a$(SELECT coalesce(l.counted_at, c.at) AS at, c.work_date,$a$),
-    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  UPDATE public.stock_count_lines SET qty = l.qty,$a$, $a$  -- Sold after the count: the new number is what is left now. A typing mistake: still the time of the count.
-  l.counted_at := CASE WHEN why = 'Có đơn muộn' AND private.v1_stock_count_latest(c) THEN now() ELSE o.counted_at END; upto := coalesce(l.counted_at, c.at);
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  UPDATE public.stock_count_lines SET qty = l.qty,$a$, $a$  -- The sender types what is left now, no reason asked. With a reason (Quản lý): still the time of the count.
+  l.counted_at := CASE WHEN own AND why = '' THEN now() ELSE o.counted_at END; upto := coalesce(l.counted_at, c.at);
   IF l.total = 0 THEN UPDATE public.stock_moves m SET finished_at = upto WHERE m.item_id = _item AND m.action = 'make' AND m.finished_at IS NULL AND m.at <= upto;
   ELSIF o.total = 0 THEN UPDATE public.stock_moves m SET finished_at = NULL WHERE m.item_id = _item AND m.action = 'make' AND m.finished_at IN (c.at, o.counted_at); END IF;
   UPDATE public.stock_count_lines SET counted_at = l.counted_at, qty = l.qty,$a$),
-    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  PERFORM private.v1_stock_admin(c.store_id);$a$, $a$  IF c.actor_id = auth.uid() AND NOT private.v1_sched_admin(c.store_id) THEN
-    PERFORM private.v1_stock_view(c.store_id);
-    IF NOT private.v1_stock_count_mine(c) THEN RAISE EXCEPTION 'Chỉ tự sửa được trước khi Ra ca. Giờ cần sửa thì nhờ quản lý.' USING ERRCODE = '42501'; END IF;
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  IF why = '' THEN RAISE$a$, $a$  IF why = '' AND NOT own THEN RAISE$a$),
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  PERFORM private.v1_stock_admin(c.store_id);$a$, $a$  own := coalesce(private.v1_stock_count_mine(c), false);
+  IF own THEN PERFORM private.v1_stock_view(c.store_id);
+  ELSIF c.actor_id = auth.uid() AND NOT private.v1_sched_admin(c.store_id) THEN RAISE EXCEPTION 'Chỉ tự sửa được trước khi Ra ca. Giờ cần sửa thì nhờ quản lý.' USING ERRCODE = '42501';
   ELSE PERFORM private.v1_stock_admin(c.store_id); END IF;$a$),
-    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$why text := left(btrim(coalesce(_reason,'')), 500);$a$, $a$why text := left(btrim(coalesce(_reason,'')), 500); upto timestamptz;$a$)) v(f, a, b) LOOP
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$why text := left(btrim(coalesce(_reason,'')), 500);$a$, $a$why text := left(btrim(coalesce(_reason,'')), 500); upto timestamptz; own boolean;$a$)) v(f, a, b) LOOP
     d := pg_get_functiondef(r.f::regprocedure);
     IF length(d) - length(replace(d, r.b, '')) <> length(r.b) THEN RAISE EXCEPTION '78 rollback: % is not the expected version', r.f; END IF;
     EXECUTE replace(d, r.b, r.a);

@@ -79,7 +79,7 @@ export function StockCount({
         <p className="mt-1 text-sm">
           {d.count.by} gửi lúc {hm(d.count.at)}, {d.count.lines} món.{" "}
           {d.count.mine
-            ? "Có đơn muộn hoặc đếm nhầm thì bấm vào món để sửa, được đến khi bạn Ra ca."
+            ? "Cần sửa thì bấm vào món, sửa được đến khi bạn Ra ca."
             : "Cần sửa thì nhờ quản lý."}
         </p>
         {d.count.mine && (

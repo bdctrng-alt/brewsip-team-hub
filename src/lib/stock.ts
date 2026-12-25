@@ -133,9 +133,6 @@ export type StockDay = {
 };
 /** `sub` and `qty` as typed, so with the empty box when it was weighed. */
 export type MyLine = Pick<Line, "item_id" | "item" | "qty" | "sub" | "tare" | "unit" | "sub_unit">;
-/** The database knows these words: a number corrected for a late order is as of now, not of the count. */
-export const LATE_ORDER = "Có đơn muộn";
-export const MISCOUNT = "Đếm nhầm";
 export type Line = {
   item_id: string;
   item: string;
@@ -465,7 +462,8 @@ export const countFixInput = z.object({
   item: z.uuid(),
   qty,
   sub: qty,
-  reason: z.string().trim().min(1).max(500),
+  /** Blank only from whoever sent the count, before Ra ca; the database checks. */
+  reason: z.string().trim().max(500),
 });
 export type CountFixInput = z.infer<typeof countFixInput>;
 export const reopenInput = z.object({
