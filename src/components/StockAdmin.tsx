@@ -116,6 +116,19 @@ export function StockToday({
           )
         );
       })}
+      {d.late.length > 0 && (
+        <Block title={`Ghi bù cho hôm trước (${d.late.length})`}>
+          {d.late.map((m) => (
+            <Row
+              key={m.id}
+              title={m.item}
+              sub={`${ACTIONS[m.action]}, ${moveInfo(m)}`}
+              value={amount(m)}
+              onFix={() => setFixing({ kind: "move", m })}
+            />
+          ))}
+        </Block>
+      )}
       <BillList d={d} show="done" />
       {r.changes.length > 0 && (
         <Block title="Lịch sử sửa">

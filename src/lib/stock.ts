@@ -66,6 +66,8 @@ export type Move = {
   item: string;
   action: Action;
   at: string;
+  /** When it was typed, if that was later than it happened. */
+  entered_at: string | null;
   by: string;
   qty: number;
   sub: number;
@@ -83,6 +85,7 @@ export type Bill = {
   id: string;
   date: string;
   at: string;
+  entered_at: string | null;
   by: string;
   paths: string[];
   supplier: string;
@@ -98,6 +101,8 @@ export type StockDay = {
   items: Item[];
   orders: Order[];
   moves: Move[];
+  /** Written down today for yesterday. */
+  late: Move[];
   expiring: Move[];
   bills: Bill[];
   count: { id: string; at: string; by: string; lines: number } | null;
@@ -181,7 +186,12 @@ export function amount(a: Amount) {
 /** The notice after one entry of "Ghi nhanh": "Đã ghi Phin: 4 phin". */
 export function logText(
   i: Pick<Item, "name" | "unit" | "sub_unit" | "batch_unit">,
-  d: { action: Action; qty?: number | undefined; sub?: number | undefined },
+  d: {
+    action: Action;
+    qty?: number | undefined;
+    sub?: number | undefined;
+    back?: Back | undefined;
+  },
 ) {
   if (d.action === "last") return `Đã báo sắp hết: ${i.name}`;
   const made = d.action === "make";
@@ -193,7 +203,7 @@ export function logText(
     sub_unit: i.sub_unit,
   });
   const what = { make: "ghi", in: "nhập", waste: "ghi đổ bỏ", out: "ghi chuyển quán" }[d.action];
-  return `Đã ${what} ${i.name}: ${much}`;
+  return `Đã ${what} ${i.name}: ${much}${d.back ? `, ${backText(d.back)}` : ""}`;
 }
 /** What is really left of a counted item: the box is taken off what the scale showed. */
 export const netAmount = (l: Amount & { tare: number }) =>
@@ -250,6 +260,14 @@ export function countBlocks(items: Item[]) {
     ...areas.map(([a, list]) => ({ key: `area:${a}`, title: a || "Khác", list })),
   ];
 }
+/** Made items nobody wrote down today: asked about before the closing count is sent. */
+export const notMade = (d: Pick<StockDay, "items" | "moves">) =>
+  d.items.filter(
+    (i) =>
+      i.kind === "made" &&
+      i.is_active &&
+      !d.moves.some((m) => m.item_id === i.id && m.action === "make"),
+  );
 /** The same list with the thing at `from` standing at `to`. */
 export function moved<T>(list: T[], from: number, to: number) {
   const next = [...list];
@@ -275,6 +293,13 @@ export function countCsv(r: Pick<StockReport, "lines">) {
 
 const qty = z.number().min(0).max(1_000_000);
 export const dayInput = z.object({ store: z.uuid(), date: z.iso.date().optional() });
+/** "Ghi bù": it happened earlier, today (0) or yesterday (1). The day of the shop runs from 05:00 to 05:00. */
+const back = z.object({
+  days: z.union([z.literal(0), z.literal(1)]),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+});
+export type Back = z.infer<typeof back>;
+export const backText = (b: Back) => `${b.days ? "hôm qua" : "hôm nay"} lúc ${b.time}`;
 export const logInput = z.object({
   id: z.uuid(),
   store: z.uuid(),
@@ -286,6 +311,7 @@ export const logInput = z.object({
   note: z.string().max(500).optional(),
   batch: z.uuid().optional(),
   order: z.uuid().optional(),
+  back: back.optional(),
 });
 export type LogInput = z.infer<typeof logInput>;
 /** Without qty the entry is taken back. */
@@ -327,6 +353,7 @@ export const billInput = z.object({
   id: z.uuid(),
   store: z.uuid(),
   paths: z.array(pathSchema).min(1).max(6),
+  back: back.optional(),
 });
 export const billDoneInput = z.object({
   bill: z.uuid(),

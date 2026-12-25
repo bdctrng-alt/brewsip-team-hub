@@ -10,7 +10,11 @@ import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/kho")({
-  validateSearch: z.object({ tab: z.string().optional(), date: z.string().optional() }),
+  validateSearch: z.object({
+    tab: z.string().optional(),
+    date: z.string().optional(),
+    bu: z.boolean().optional(),
+  }),
   head: () => ({
     meta: [
       { title: "Kho hàng — Brewsip Staff" },
@@ -108,8 +112,15 @@ function Stock() {
               />
             )}
             {tab === "can-dat" && <StockOrder key={store} store={store} />}
-            {part && <StockQuick key={store} store={store} d={d} part={part} />}
-            {tab === "kiem-hang" && <StockCount key={store} store={store} d={d} />}
+            {part && <StockQuick key={store} store={store} d={d} part={part} late={!!search.bu} />}
+            {tab === "kiem-hang" && (
+              <StockCount
+                key={store}
+                store={store}
+                d={d}
+                onLate={() => void navigate({ search: { tab: "da-lam", bu: true } })}
+              />
+            )}
             {tab === "danh-sach" && <StockItems key={store} store={store} d={d} />}
           </div>
         ))}

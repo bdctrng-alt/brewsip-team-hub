@@ -12,12 +12,14 @@ import { dmhm, hm } from "@/lib/checklist";
 import {
   ACTIONS,
   amount,
+  backText,
   logText,
   num,
   parseQty,
   PICKS,
   plain,
   WASTE,
+  type Back,
   type Item,
   type LogInput,
   type Move,
@@ -89,8 +91,21 @@ type Open = { kind: "in" } | { kind: "waste" | "out"; item?: Item; batch?: strin
 
 /** The three tabs in which the shift writes something down. */
 export type Part = "in" | "make" | "out";
-export function StockQuick({ store, d, part }: { store: string; d: StockDay; part: Part }) {
-  const log = useLog(store);
+export function StockQuick({
+  store,
+  d,
+  part,
+  late = false,
+}: {
+  store: string;
+  d: StockDay;
+  part: Part;
+  /** Opens with "Ghi bù" switched on. */
+  late?: boolean;
+}) {
+  // null = it is happening now. Goes back to now after every entry, so nobody stays in the past by mistake.
+  const [back, setBack] = useState<Back | null>(late ? NOW : null);
+  const log = useLog(store, () => setBack(null));
   const doneFn = useServerFn(finishBatch);
   const finish = useSave((m: Move) => doneFn({ data: { id: m.id } }), [STOCK], undefined, {
     doing: WRITING,
@@ -102,8 +117,14 @@ export function StockQuick({ store, d, part }: { store: string; d: StockDay; par
   // What Quản lý took in from a bill is on their own page; here the bill itself is enough.
   const came = d.moves.filter((m) => m.action === "in" && !m.by_bill);
   const gone = d.moves.filter((m) => m.action === "waste" || m.action === "out");
-  const off = d.must_punch || log.pending;
-  const make = (i: Item, qty: number) => log.run({ item: i, action: "make", qty });
+  const off = d.must_punch || log.pending || (!!back && !back.time);
+  const when = back ? { back } : {};
+  const close = () => {
+    setOpen(null);
+    setTyping(null);
+    setBack(null);
+  };
+  const make = (i: Item, qty: number) => log.run({ item: i, action: "make", qty, ...when });
   return (
     <div className="space-y-5">
       {d.must_punch && (
@@ -126,6 +147,7 @@ export function StockQuick({ store, d, part }: { store: string; d: StockDay; par
         ))}
       <OperationError error={log.error || finish.error} />
       {part === "make" && made.length > 0 && <MadeToday items={made} moves={d.moves} />}
+      <LateBar back={back} onChange={setBack} disabled={d.must_punch} />
       {part === "in" && (
         <section aria-label="Nhập hàng" className="space-y-3">
           <BigButton
@@ -137,6 +159,7 @@ export function StockQuick({ store, d, part }: { store: string; d: StockDay; par
           />
           <BillsSent bills={d.bills} />
           {(came.length > 0 || !d.bills.length) && <MoveList moves={came} />}
+          <LateList moves={d.late.filter((m) => m.action === "in" && !m.by_bill)} />
         </section>
       )}
       {part === "make" && (
@@ -193,6 +216,7 @@ export function StockQuick({ store, d, part }: { store: string; d: StockDay; par
               Chưa có món tự làm nào. Quản lý thêm ở mục Danh sách món.
             </p>
           )}
+          <LateList moves={d.late.filter((m) => m.action === "make")} />
         </section>
       )}
       {part === "out" && (
@@ -217,12 +241,11 @@ export function StockQuick({ store, d, part }: { store: string; d: StockDay; par
             Nguyên liệu lấy ra pha hằng ngày thì không phải ghi.
           </p>
           <MoveList moves={gone} />
+          <LateList moves={d.late.filter((m) => m.action === "waste" || m.action === "out")} />
         </section>
       )}
-      {typing && (
-        <TypeAmount store={store} item={typing} action="make" onClose={() => setTyping(null)} />
-      )}
-      {open?.kind === "in" && <Arrivals store={store} d={d} onClose={() => setOpen(null)} />}
+      {typing && <TypeAmount store={store} item={typing} action="make" {...when} onClose={close} />}
+      {open?.kind === "in" && <Arrivals store={store} d={d} {...when} onClose={close} />}
       {(open?.kind === "waste" || open?.kind === "out") && (
         <GoneForm
           store={store}
@@ -230,9 +253,79 @@ export function StockQuick({ store, d, part }: { store: string; d: StockDay; par
           kind={open.kind}
           first={open.item}
           batch={open.batch}
-          onClose={() => setOpen(null)}
+          {...when}
+          onClose={close}
         />
       )}
+    </div>
+  );
+}
+
+const NOW: Back = { days: 0, time: "" };
+/** Forgot to write something down? Say when it was, then use the same buttons. */
+function LateBar({
+  back,
+  onChange,
+  disabled,
+}: {
+  back: Back | null;
+  onChange: (b: Back | null) => void;
+  disabled: boolean;
+}) {
+  if (!back)
+    return (
+      <Button
+        variant="ghost"
+        className="-my-2 min-h-11 px-0 text-primary"
+        disabled={disabled}
+        onClick={() => onChange(NOW)}
+      >
+        Quên ghi? Bấm để ghi bù
+      </Button>
+    );
+  return (
+    <section
+      aria-label="Ghi bù"
+      className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
+    >
+      <p className="flex items-center justify-between gap-3 font-semibold">
+        Ghi bù: làm lúc nào?
+        <Button variant="ghost" className="-my-2 min-h-11" onClick={() => onChange(null)}>
+          Bỏ
+        </Button>
+      </p>
+      <div className="grid grid-cols-3 gap-2">
+        {([1, 0] as const).map((days) => (
+          <Button
+            key={days}
+            variant={back.days === days ? "default" : "outline"}
+            className="h-11 px-0"
+            aria-pressed={back.days === days}
+            onClick={() => onChange({ ...back, days })}
+          >
+            {days ? "Hôm qua" : "Hôm nay"}
+          </Button>
+        ))}
+        <Input
+          type="time"
+          aria-label="Giờ"
+          className="h-11 bg-background"
+          value={back.time}
+          onChange={(e) => onChange({ ...back, time: e.target.value })}
+        />
+      </div>
+      <p className="text-sm">
+        {back.time ? "Giờ bấm món ở dưới như thường." : "Chọn giờ, nhớ khoảng nào cũng được."}
+      </p>
+    </section>
+  );
+}
+function LateList({ moves }: { moves: Move[] }) {
+  if (!moves.length) return null;
+  return (
+    <div>
+      <h2 className="mt-4 mb-2 font-semibold">Ghi bù cho hôm qua</h2>
+      <MoveList moves={moves} />
     </div>
   );
 }
@@ -387,7 +480,7 @@ function Expiring({
 /** One entry as a sentence: "PA, 14:20, dùng đến 28/12 14:20". */
 export function moveInfo(m: Move) {
   return [
-    `${m.by}, ${hm(m.at)}`,
+    `${m.by}, ${m.entered_at ? `${dmhm(m.at)}, ghi bù lúc ${dmhm(m.entered_at)}` : hm(m.at)}`,
     m.ordered !== null && m.ordered !== m.qty && `đặt ${num(m.ordered)}`,
     m.expires_at && `dùng đến ${dmhm(m.expires_at)}`,
     m.by_bill && "theo bill",
@@ -493,6 +586,7 @@ function TypeAmount({
   item,
   action,
   order,
+  back,
   onClose,
 }: {
   store: string;
@@ -500,6 +594,7 @@ function TypeAmount({
   action: "make" | "in";
   /** The order these goods belong to. */
   order?: string | undefined;
+  back?: Back | undefined;
   onClose: () => void;
 }) {
   const [qty, setQty] = useState("");
@@ -511,13 +606,21 @@ function TypeAmount({
       <DialogContent>
         <DialogTitle>{item.name}</DialogTitle>
         <DialogDescription>
-          {action === "make" ? "Vừa làm bao nhiêu?" : "Vừa nhận bao nhiêu?"}
+          {back ? `Ghi bù ${backText(back)}. ` : ""}
+          {action === "make" ? "Làm bao nhiêu?" : "Nhận bao nhiêu?"}
         </DialogDescription>
         <form
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (value) log.run({ item, action, ...value, ...(order ? { order } : {}) });
+            if (value)
+              log.run({
+                item,
+                action,
+                ...value,
+                ...(order ? { order } : {}),
+                ...(back ? { back } : {}),
+              });
           }}
         >
           <AmountFields
@@ -582,7 +685,17 @@ export function ItemPicker({
   );
 }
 
-function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: () => void }) {
+function Arrivals({
+  store,
+  d,
+  back,
+  onClose,
+}: {
+  store: string;
+  d: StockDay;
+  back?: Back | undefined;
+  onClose: () => void;
+}) {
   const [typing, setTyping] = useState(false);
   const [item, setItem] = useState<Item | null>(null);
   if (item)
@@ -592,6 +705,7 @@ function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: 
         item={item}
         action="in"
         order={d.orders.find((o) => o.item_id === item.id)?.id}
+        back={back}
         onClose={() => setItem(null)}
       />
     );
@@ -600,11 +714,12 @@ function Arrivals({ store, d, onClose }: { store: string; d: StockDay; onClose: 
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogTitle>Nhập hàng</DialogTitle>
         <DialogDescription>
+          {back && `Ghi bù ${backText(back)}. `}
           {typing ? "Chỉ dùng khi hàng không có bill." : "Hàng có bill hay không?"}
         </DialogDescription>
         {!typing ? (
           <div className="space-y-4">
-            <BillPhoto store={store} onDone={onClose} />
+            <BillPhoto store={store} back={back} onDone={onClose} />
             <Button
               variant="outline"
               className="min-h-14 w-full text-base"
@@ -635,6 +750,7 @@ function GoneForm({
   kind,
   first,
   batch,
+  back,
   onClose,
 }: {
   store: string;
@@ -642,6 +758,7 @@ function GoneForm({
   kind: "waste" | "out";
   first?: Item | undefined;
   batch?: string | undefined;
+  back?: Back | undefined;
   onClose: () => void;
 }) {
   const [item, setItem] = useState<Item | null>(first ?? null);
@@ -657,6 +774,7 @@ function GoneForm({
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogTitle>{item ? `${ACTIONS[kind]}: ${item.name}` : ACTIONS[kind]}</DialogTitle>
         <DialogDescription>
+          {back && `Ghi bù ${backText(back)}. `}
           {item ? "Ước lượng cũng được, không cần cân thật chuẩn." : "Chọn món."}
         </DialogDescription>
         {!item ? (
@@ -674,6 +792,7 @@ function GoneForm({
                 note,
                 ...(waste && reason ? { reason } : {}),
                 ...(batch ? { batch } : {}),
+                ...(back ? { back } : {}),
               });
             }}
           >

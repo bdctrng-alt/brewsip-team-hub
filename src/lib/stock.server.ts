@@ -72,7 +72,12 @@ export const itemSave = ({ id, store, ...data }: ItemInput) =>
 export const itemSort = (d: SortInput) =>
   saved("brewsip_stock_sort", { _store: d.store, _items: d.items });
 export const billAdd = (d: BillInput) =>
-  saved("brewsip_stock_bill_add", { _id: d.id, _store: d.store, _paths: d.paths });
+  saved("brewsip_stock_bill_add", {
+    _id: d.id,
+    _store: d.store,
+    _paths: d.paths,
+    _back: d.back ?? null,
+  });
 export const billDone = (d: BillDoneInput) =>
   saved("brewsip_stock_bill_done", { _bill: d.bill, _lines: d.lines, _supplier: d.supplier });
 export const billVoid = (id: string) => saved("brewsip_stock_bill_void", { _bill: id });

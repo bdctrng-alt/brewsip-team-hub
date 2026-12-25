@@ -8,16 +8,19 @@ import {
   countLines,
   entryState,
   countBlocks,
+  logInput,
   logText,
   moved,
   mustWeigh,
   netAmount,
+  notMade,
   num,
   parsePicks,
   parseQty,
 } from "@/lib/stock";
-import type { Item, Line } from "@/lib/stock";
+import type { Item, Line, Move } from "@/lib/stock";
 
+const ID = "0b9a1c1e-3f64-4c1f-9d2a-6f0d5a0c1b11";
 describe("Kho", () => {
   it("reads numbers the way people type them", () => {
     expect([" 2,5 ", "2.5", "0", "", "abc", "-1", "1,234", "1e5"].map(parseQty)).toEqual([
@@ -49,6 +52,29 @@ describe("Kho", () => {
     expect(entryState(i("gói", "g"), { qty: "1", sub: "20,5" })).toBe("ok");
     expect(entryState(i("dây", "cái"), { qty: "3", sub: "1,5" })).toBe("part");
     expect(entryState(i("kg"), { qty: "1,5", sub: "" })).toBe("ok");
+  });
+  it("says when a late entry happened and finds made items nobody wrote down", () => {
+    const phin = { name: "Phin", unit: "g", sub_unit: null, batch_unit: "phin" };
+    expect(logText(phin, { action: "make", qty: 4, back: { days: 1, time: "09:00" } })).toBe(
+      "Đã ghi Phin: 4 phin, hôm qua lúc 09:00",
+    );
+    const base = { store: ID, id: ID, item: ID, action: "make" };
+    expect(logInput.safeParse({ ...base, back: { days: 0, time: "08:10" } }).success).toBe(true);
+    for (const back of [
+      { days: 2, time: "08:10" },
+      { days: 1, time: "" },
+      { days: 1, time: "24:00" },
+    ])
+      expect(logInput.safeParse({ ...base, back }).success).toBe(false);
+    const i = (id: string, kind: string, is_active = true) => ({ id, kind, is_active });
+    const day = {
+      items: [i("a", "made"), i("b", "made"), i("c", "made", false), i("d", "bought")] as Item[],
+      moves: [
+        { item_id: "a", action: "make" },
+        { item_id: "b", action: "waste" },
+      ] as Move[],
+    };
+    expect(notMade(day).map((x) => x.id)).toEqual(["b"]);
   });
   it("puts weighed items first and the others by shelf", () => {
     const i = (id: string, unit: string, area: string) => ({ id, unit, area, sub_unit: null });

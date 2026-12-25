@@ -5,6 +5,7 @@ import { useAuth } from "./AuthProvider";
 import { OperationError } from "./OperationalUI";
 import { CARD, STOCK } from "./StockQuick";
 import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { hm } from "@/lib/checklist";
 import {
@@ -13,6 +14,7 @@ import {
   countBlocks,
   isMeasured,
   isWeighed,
+  notMade,
   num,
   parseQty,
   type CountDraft,
@@ -57,7 +59,15 @@ function useDraft(store: string, date: string) {
   };
 }
 
-export function StockCount({ store, d }: { store: string; d: StockDay }) {
+export function StockCount({
+  store,
+  d,
+  onLate,
+}: {
+  store: string;
+  d: StockDay;
+  onLate: () => void;
+}) {
   if (d.count)
     return (
       <section className={CARD}>
@@ -67,14 +77,17 @@ export function StockCount({ store, d }: { store: string; d: StockDay }) {
         </p>
       </section>
     );
-  return <CountForm key={`${store}${d.today}`} store={store} d={d} />;
+  return <CountForm key={`${store}${d.today}`} store={store} d={d} onLate={onLate} />;
 }
 
-function CountForm({ store, d }: { store: string; d: StockDay }) {
+function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: () => void }) {
   const items = d.items.filter((i) => i.due);
   const { id, draft, set, clear } = useDraft(store, d.today);
   const [check, setCheck] = useState<string[]>([]);
   const [tried, setTried] = useState(false);
+  // Asked once: made items that nobody wrote down today.
+  const forgotten = notMade(d);
+  const [ask, setAsk] = useState<"no" | "open" | "done">("no");
   const form = useRef<HTMLDivElement>(null);
   const fn = useServerFn(sendCount);
   const client = useQueryClient();
@@ -156,7 +169,10 @@ function CountForm({ store, d }: { store: string; d: StockDay }) {
           disabled={save.isPending || d.must_punch}
           onClick={() => {
             setTried(true);
-            if (!left.length) return save.mutate(check.length > 0);
+            if (!left.length) {
+              if (forgotten.length && ask === "no") return setAsk("open");
+              return save.mutate(check.length > 0);
+            }
             const first = blocks.flatMap((b) => b.list).find((i) => state(i) !== "ok");
             form.current
               ?.querySelector(`[data-item="${first?.id}"]`)
@@ -169,6 +185,31 @@ function CountForm({ store, d }: { store: string; d: StockDay }) {
               ? "Số đúng rồi, gửi"
               : `Gửi (${items.length - left.length}/${items.length} món)`}
         </Button>
+        <Dialog open={ask === "open"} onOpenChange={(o) => !o && setAsk("no")}>
+          <DialogContent>
+            <DialogTitle>Hôm nay có làm mấy món này không?</DialogTitle>
+            <DialogDescription>
+              Chưa ai ghi. Số kiểm hàng vừa nhập vẫn giữ nguyên.
+            </DialogDescription>
+            <ul className="list-disc pl-5">
+              {forgotten.map((i) => (
+                <li key={i.id}>{i.name}</li>
+              ))}
+            </ul>
+            <Button
+              className="min-h-12 w-full"
+              onClick={() => {
+                setAsk("done");
+                save.mutate(check.length > 0);
+              }}
+            >
+              Không làm, gửi kiểm hàng
+            </Button>
+            <Button variant="outline" className="min-h-12 w-full" onClick={onLate}>
+              Có làm, để ghi bù
+            </Button>
+          </DialogContent>
+        </Dialog>
         {d.must_punch && (
           <p className="text-sm text-amber-800">Quét QR ở quầy và bấm Vào ca trước đã.</p>
         )}
