@@ -7,6 +7,7 @@ import type {
   CountInput,
   FixInput,
   ItemInput,
+  SortInput,
   LogInput,
   OrderInput,
   StockDay,
@@ -68,6 +69,8 @@ export const order = (d: OrderInput) =>
 export const orderCancel = (id: string) => saved("brewsip_stock_order_cancel", { _order: id });
 export const itemSave = ({ id, store, ...data }: ItemInput) =>
   saved("brewsip_stock_item_save", { _id: id, _store: store, _data: data });
+export const itemSort = (d: SortInput) =>
+  saved("brewsip_stock_sort", { _store: d.store, _items: d.items });
 export const billAdd = (d: BillInput) =>
   saved("brewsip_stock_bill_add", { _id: d.id, _store: d.store, _paths: d.paths });
 export const billDone = (d: BillDoneInput) =>

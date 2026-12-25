@@ -8,6 +8,10 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dial
 import { Input } from "./ui/input";
 import {
   byArea,
+  countBlocks,
+  isMeasured,
+  moved,
+  mustWeigh,
   num,
   parsePicks,
   parseQty,
@@ -18,11 +22,13 @@ import {
   type StockDay,
   type Tap,
 } from "@/lib/stock";
-import { saveStockItem } from "@/lib/stock.functions";
+import { saveStockItem, sortStockItems } from "@/lib/stock.functions";
 
 /** The list behind the buttons and the closing count. Partner, Owner and Quản lý change it themselves. */
 export function StockItems({ store, d }: { store: string; d: StockDay }) {
   const [edit, setEdit] = useState<Item | "bought" | "made" | null>(null);
+  const [sorting, setSorting] = useState(false);
+  if (sorting) return <SortItems store={store} items={d.items} onClose={() => setSorting(false)} />;
   const made = d.items.filter((i) => i.kind === "made");
   const bought = d.items.filter((i) => i.kind === "bought");
   const row = (i: Item) => (
@@ -52,6 +58,9 @@ export function StockItems({ store, d }: { store: string; d: StockDay }) {
         <Button className="min-h-11" variant="outline" onClick={() => setEdit("bought")}>
           Thêm món mua về
         </Button>
+        <Button className="min-h-11" variant="outline" onClick={() => setSorting(true)}>
+          Sắp xếp thứ tự
+        </Button>
       </div>
       <section className={CARD}>
         <h2 className="font-semibold">Món tự làm ({made.length})</h2>
@@ -69,12 +78,111 @@ export function StockItems({ store, d }: { store: string; d: StockDay }) {
     </div>
   );
 }
+/** The order staff see when they count. Nothing is saved until "Lưu thứ tự". */
+function SortItems({
+  store,
+  items,
+  onClose,
+}: {
+  store: string;
+  items: Item[];
+  onClose: () => void;
+}) {
+  const [blocks, setBlocks] = useState(() => countBlocks(items.filter((i) => i.is_active)));
+  const save = useSave(useServerFn(sortStockItems), [STOCK], onClose);
+  const first = blocks[0]?.key === "weigh" ? 1 : 0; // the weighed block always comes first
+  const arrows = (name: string, at: number, min: number, max: number, go: (to: number) => void) => (
+    <span className="flex shrink-0 gap-1.5">
+      {([-1, 1] as const).map((step) => (
+        <Button
+          key={step}
+          variant="outline"
+          className="size-11 text-lg"
+          aria-label={`Đưa ${name} ${step < 0 ? "lên" : "xuống"}`}
+          disabled={at + step < min || at + step > max}
+          onClick={() => go(at + step)}
+        >
+          {step < 0 ? "↑" : "↓"}
+        </Button>
+      ))}
+    </span>
+  );
+  return (
+    <div className="space-y-4 pb-24">
+      <p className="rounded-lg bg-muted p-3 text-sm">
+        Đây là thứ tự nhân viên thấy khi kiểm hàng. Bấm mũi tên, hoặc chọn thẳng số thứ tự. Muốn
+        chuyển món sang nhóm khác thì bấm Sửa ở món đó rồi đổi “Chỗ để” hoặc “Cách kiểm”.
+      </p>
+      {blocks.map((b, k) => (
+        <section key={b.key} className={CARD} aria-label={b.title}>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-semibold">
+              {b.title} ({b.list.length})
+            </h2>
+            {k >= first &&
+              arrows(`nhóm ${b.title}`, k, first, blocks.length - 1, (to) =>
+                setBlocks(moved(blocks, k, to)),
+              )}
+          </div>
+          <ul className="divide-y">
+            {b.list.map((i, n) => {
+              const go = (to: number) =>
+                setBlocks(
+                  blocks.map((x) => (x.key === b.key ? { ...x, list: moved(x.list, n, to) } : x)),
+                );
+              return (
+                <li key={i.id} className="flex items-center gap-3 py-2">
+                  <select
+                    className="h-11 w-16 shrink-0 rounded-md border bg-background px-2"
+                    aria-label={`Thứ tự của ${i.name}`}
+                    value={n}
+                    onChange={(e) => go(Number(e.target.value))}
+                  >
+                    {b.list.map((x, at) => (
+                      <option key={x.id} value={at}>
+                        {at + 1}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="min-w-0 flex-1">{i.name}</span>
+                  {arrows(i.name, n, 0, b.list.length - 1, go)}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      <div className="sticky bottom-0 -mx-4 flex gap-2 border-t bg-background p-4">
+        <Button
+          className="h-12 flex-1"
+          disabled={save.pending}
+          onClick={() =>
+            save.run({
+              data: {
+                store,
+                items: [...blocks.flatMap((b) => b.list), ...items.filter((i) => !i.is_active)].map(
+                  (i) => i.id,
+                ),
+              },
+            })
+          }
+        >
+          Lưu thứ tự
+        </Button>
+        <Button className="h-12" variant="outline" disabled={save.pending} onClick={onClose}>
+          Bỏ
+        </Button>
+      </div>
+      {save.error && <OperationError error={save.error} />}
+    </div>
+  );
+}
 function describe(i: Item) {
   return [
     i.kind === "made" && `ghi theo ${i.batch_unit}`,
     i.shelf_hours && `dùng ${num(i.shelf_hours / 24)} ngày`,
     `đếm theo ${i.unit}${i.sub_unit ? ` + ${i.sub_unit}` : ""}`,
-    i.count_every === "day" ? "mỗi tối" : "mỗi tuần",
+    mustWeigh(i) ? "phải cân" : "chỉ đếm số nguyên",
     i.tare && `vỏ ${num(i.tare)}`,
     i.level_qty && `tối thiểu ${num(i.level_qty)}`,
     i.order_min && `mỗi lần đặt ít nhất ${num(i.order_min)}`,
@@ -116,7 +224,7 @@ function ItemForm({
     days: old?.shelf_hours ? show(Math.round((old.shelf_hours / 24) * 100) / 100) : "",
   });
   const [tap, setTap] = useState<Tap>(old?.tap ?? "one");
-  const [every, setEvery] = useState<"day" | "week">(old?.count_every ?? (made ? "day" : "week"));
+  const [weigh, setWeigh] = useState(old ? mustWeigh(old) : made);
   const [active, setActive] = useState(old?.is_active ?? true);
   const [wrong, setWrong] = useState("");
   const fn = useServerFn(saveStockItem);
@@ -146,6 +254,10 @@ function ItemForm({
       return setWrong("Ô số chỉ gõ số, ví dụ 180 hoặc 2,5");
     if (!f.name.trim() || !f.unit.trim() || (made && !f.batch.trim()))
       return setWrong("Nhập tên món và đơn vị");
+    if (weigh && !isMeasured(f.sub_unit.trim() || f.unit))
+      return setWrong("Món phải cân: gõ g, kg hoặc lít ở “Đếm theo” hoặc “Phần lẻ theo”");
+    if (!weigh && (isMeasured(f.unit) || isMeasured(f.sub_unit)))
+      return setWrong("Món chỉ đếm số nguyên: gõ hộp, chai, gói, không gõ g hay lít");
     const picks = made && tap === "pick" ? parsePicks(f.picks) : null;
     if (picks === undefined)
       return setWrong("Các số trên nút: gõ từ 1 đến 12 số, ví dụ 2, 4, 6, 8");
@@ -160,8 +272,9 @@ function ItemForm({
       unit: f.unit,
       sub_unit: sub,
       sub_per_unit: sub ? per || null : null,
-      tare: tare || null,
-      count_every: every,
+      tare: weigh ? tare || null : null,
+      // Everything is counted every night (Owner 2026-12-25).
+      count_every: "day",
       level_qty: made ? null : level || null,
       supplier: made ? "" : f.supplier,
       order_min: made ? null : min || null,
@@ -223,24 +336,40 @@ function ItemForm({
           )}
           <fieldset className="space-y-3 rounded-lg border p-3">
             <legend className="px-1 text-sm font-medium">Khi kiểm hàng cuối ngày</legend>
+            <label className="block space-y-1 text-sm">
+              <span>Cách kiểm</span>
+              <select
+                className={FIELD}
+                value={weigh ? "weigh" : "count"}
+                onChange={(e) => {
+                  const on = e.target.value === "weigh";
+                  setWeigh(on);
+                  setF((x) => ({
+                    ...x,
+                    unit: !on && isMeasured(x.unit) ? "" : x.unit,
+                    sub_unit: on
+                      ? x.sub_unit || (x.unit && !isMeasured(x.unit) ? "g" : "")
+                      : isMeasured(x.sub_unit)
+                        ? ""
+                        : x.sub_unit,
+                  }));
+                }}
+              >
+                <option value="count">Chỉ đếm số nguyên</option>
+                <option value="weigh">Phải cân</option>
+              </select>
+            </label>
             <div className="grid grid-cols-2 gap-3">
-              {text("unit", "Đếm theo", "hộp, chai, gói, g")}
-              {text("sub_unit", "Phần lẻ theo", "g, cái, trống nếu không")}
+              {text("unit", "Đếm theo", weigh ? "gói, hộp hoặc g" : "hộp, chai, gói")}
+              {text(
+                "sub_unit",
+                "Phần lẻ theo",
+                weigh ? "g, trống nếu không" : "cái, trống nếu không",
+              )}
             </div>
             {f.sub_unit.trim() &&
               text("sub_per_unit", `1 ${f.unit || "gói"} là bao nhiêu ${f.sub_unit}?`)}
-            {text("tare", "Vỏ hộp nặng bao nhiêu g", "để trống nếu không phải cân")}
-            <label className="block space-y-1 text-sm">
-              <span>Kiểm khi nào</span>
-              <select
-                className={FIELD}
-                value={every}
-                onChange={(e) => setEvery(e.target.value as "day" | "week")}
-              >
-                <option value="day">Mỗi tối</option>
-                <option value="week">Mỗi tuần một lần</option>
-              </select>
-            </label>
+            {weigh && text("tare", "Vỏ hộp nặng bao nhiêu g", "để trống nếu không phải cân")}
             {text(
               "area",
               "Chỗ để (gom món khi đi kiểm, trống cũng được)",

@@ -7,7 +7,10 @@ import {
   countCsv,
   countLines,
   entryState,
+  countBlocks,
   logText,
+  moved,
+  mustWeigh,
   netAmount,
   num,
   parsePicks,
@@ -36,6 +39,30 @@ describe("Kho", () => {
     expect(logText(cup, { action: "in", qty: 2, sub: 10 })).toBe("Đã nhập Cốc M: 2 dây + 10 cái");
     expect(logText(cup, { action: "last" })).toBe("Đã báo sắp hết: Cốc M");
   });
+  it("weighs some items and counts the others in whole numbers", () => {
+    const i = (unit: string, sub_unit: string | null = null) => ({ unit, sub_unit, tare: null });
+    expect([i("g"), i("gói", "g"), i("Lít"), i("kg")].every(mustWeigh)).toBe(true);
+    expect([i("hộp"), i("dây", "cái"), i("gói")].some(mustWeigh)).toBe(false);
+    expect(entryState(i("chai"), { qty: "2,5", sub: "" })).toBe("part");
+    expect(entryState(i("chai"), { qty: "2", sub: "" })).toBe("ok");
+    expect(entryState(i("gói", "g"), { qty: "1,5", sub: "20" })).toBe("part");
+    expect(entryState(i("gói", "g"), { qty: "1", sub: "20,5" })).toBe("ok");
+    expect(entryState(i("dây", "cái"), { qty: "3", sub: "1,5" })).toBe("part");
+    expect(entryState(i("kg"), { qty: "1,5", sub: "" })).toBe("ok");
+  });
+  it("puts weighed items first and the others by shelf", () => {
+    const i = (id: string, unit: string, area: string) => ({ id, unit, area, sub_unit: null });
+    const list = [i("a", "hộp", "Tủ"), i("b", "g", "Tủ"), i("c", "gói", ""), i("d", "chai", "Tủ")];
+    expect(
+      countBlocks(list as Item[]).map((b) => [b.title, b.list.map((x) => x.id).join("")]),
+    ).toEqual([
+      ["Phải cân", "b"],
+      ["Tủ", "ad"],
+      ["Khác", "c"],
+    ]);
+    expect(moved(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
+    expect(moved(["a", "b", "c"], 0, 1)).toEqual(["b", "a", "c"]);
+  });
   it("reads the numbers for the buttons", () => {
     expect(parsePicks("8,2, 4  2;0.5")).toEqual([0.5, 2, 4, 8]);
     for (const bad of ["", "a", "0", "1, -2", "2000", "1 2 3 4 5 6 7 8 9 10 11 12 13"])
@@ -51,13 +78,13 @@ describe("Kho", () => {
     expect([num(0.46), num(-0.04), num(12)]).toEqual(["0,5", "0", "12"]);
   });
   it("blank is not zero, and lighter than the box is asked about", () => {
-    const kem = { sub_unit: null, tare: 180 };
+    const kem = { unit: "g", sub_unit: null, tare: 180 };
     const e = (qty: string, sub = "") => ({ qty, sub });
     expect(entryState(kem, undefined)).toBe("empty");
     expect(entryState(kem, e("0"))).toBe("ok");
     expect(entryState(kem, e("90"))).toBe("light");
     expect(entryState(kem, e("640"))).toBe("ok");
-    const matcha = { sub_unit: "g", tare: 10 };
+    const matcha = { unit: "gói", sub_unit: "g", tare: 10 };
     expect(entryState(matcha, e("4"))).toBe("ok");
     expect(entryState(matcha, e("", "120"))).toBe("ok");
     expect(entryState(matcha, e("4", "x"))).toBe("bad");
