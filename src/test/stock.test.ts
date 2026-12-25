@@ -17,8 +17,9 @@ import {
   num,
   parsePicks,
   parseQty,
+  shiftNotes,
 } from "@/lib/stock";
-import type { Item, Line, Move } from "@/lib/stock";
+import type { Item, Line, Move, StockDay } from "@/lib/stock";
 
 const ID = "0b9a1c1e-3f64-4c1f-9d2a-6f0d5a0c1b11";
 describe("Kho", () => {
@@ -75,6 +76,35 @@ describe("Kho", () => {
       ] as Move[],
     };
     expect(notMade(day).map((x) => x.id)).toEqual(["b"]);
+  });
+  it("sums up at Ra ca what the shift wrote down", () => {
+    const m = (item: string, action: string, qty: number, unit: string, more = {}) => ({
+      ...{ item_id: item, item, action, qty, sub: 0, unit, sub_unit: null, by_bill: false },
+      ...{ at: "2026-12-25T02:00:00Z", entered_at: null, ...more },
+    });
+    const day = {
+      moves: [
+        m("Kem mặn", "make", 1, "mẻ"),
+        m("Phin", "make", 3, "phin"),
+        m("Phin", "make", 1, "phin"),
+        m("Phin", "make", 6, "phin", { at: "2026-12-24T23:00:00Z" }),
+        m("Sữa", "in", 10, "hộp", { by_bill: true }),
+        m("Chanh", "waste", 2, "quả"),
+      ],
+      late: [
+        m("Đào", "in", 1, "chai", {
+          at: "2026-12-24T09:00:00Z",
+          entered_at: "2026-12-25T03:00:00Z",
+        }),
+      ],
+      bills: [{ at: "2026-12-25T01:30:00Z", entered_at: null }],
+    } as unknown as StockDay;
+    expect(shiftNotes(day, "2026-12-25T00:00:00Z")).toEqual({
+      in: "1 bill · 1 chai Đào",
+      make: "4 phin · 1 mẻ Kem mặn",
+      out: "2 quả Chanh",
+    });
+    expect(shiftNotes(day, "2026-12-25T04:00:00Z")).toEqual({ in: "", make: "", out: "" });
   });
   it("puts weighed items first and the others by shelf", () => {
     const i = (id: string, unit: string, area: string) => ({ id, unit, area, sub_unit: null });

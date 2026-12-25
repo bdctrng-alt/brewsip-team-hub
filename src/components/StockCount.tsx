@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -77,16 +78,17 @@ export function StockCount({
         </p>
       </section>
     );
-  return <CountForm key={`${store}${d.today}`} store={store} d={d} onLate={onLate} />;
+  return <CountForm key={`${store}${d.count_day}`} store={store} d={d} onLate={onLate} />;
 }
 
 function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: () => void }) {
   const items = d.items.filter((i) => i.due);
-  const { id, draft, set, clear } = useDraft(store, d.today);
+  const { id, draft, set, clear } = useDraft(store, d.count_day);
   const [check, setCheck] = useState<string[]>([]);
   const [tried, setTried] = useState(false);
   // Asked once: made items that nobody wrote down today.
-  const forgotten = notMade(d);
+  const lastNight = d.count_day !== d.today;
+  const forgotten = lastNight ? [] : notMade(d);
   const [ask, setAsk] = useState<"no" | "open" | "done">("no");
   const form = useRef<HTMLDivElement>(null);
   const fn = useServerFn(sendCount);
@@ -119,6 +121,7 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
   const blocks = countBlocks(items);
   return (
     <div ref={form} className="space-y-5 pb-24">
+      {lastNight && <MissedCount d={d} />}
       <p className="rounded-lg bg-muted p-3 text-sm">
         Món phải cân: chỗ ghi <b>cân cả vỏ</b> thì app tự trừ vỏ. Món còn lại chỉ đếm{" "}
         <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì chọn <b>0</b>.
@@ -215,6 +218,24 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
         )}
       </div>
     </div>
+  );
+}
+/** Last night nobody counted: the morning shift does it before selling. Only a reminder, nothing is blocked. */
+export function MissedCount({ d, link = false }: { d: StockDay; link?: boolean }) {
+  if (d.count_day === d.today) return null;
+  return (
+    <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+      <b>Tối qua chưa kiểm hàng.</b> Kiểm bù trước khi bán nhé, số này tính cho tối qua.
+      {link && (
+        <Link
+          to="/kho"
+          search={{ tab: "kiem-hang" }}
+          className="mt-1 block min-h-11 py-2 font-medium underline"
+        >
+          Kiểm bù ngay
+        </Link>
+      )}
+    </p>
   );
 }
 const QUICK = ["0", "1", "2", "3", "4", "5", "6"];

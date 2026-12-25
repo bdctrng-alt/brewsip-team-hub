@@ -98,6 +98,10 @@ export type ScanStatus = {
   open: AttendanceRecord | null;
   /** SQL 61: checklist work to explain before Ra ca. */
   leaving?: Leaving;
+  /** SQL 73: this store keeps stock, so Ra ca needs "đã ghi đủ". */
+  stock?: boolean;
+  /** SQL 73: the last person of the evening, and nobody sent the closing count. */
+  count_first?: boolean;
   today: { shift_name: string; start: string; end: string; done: boolean }[];
 };
 export type DayShift = {
@@ -153,6 +157,8 @@ export const punchInput = z.object({
     .array(z.object({ task: z.uuid(), reason: reasonSchema, note: z.string().trim().max(1000) }))
     .max(200)
     .optional(),
+  /** SQL 73, Ra ca: everything is written down in Kho hàng; no_count = why the closing count was skipped. */
+  stock: z.object({ done: z.literal(true), no_count: z.string().trim().max(500) }).optional(),
 });
 /** SQL 50: Ra ca now would be more than `note_after` minutes outside the shift, so a reason is required. */
 export function outNeedsNote(

@@ -106,6 +106,8 @@ export type StockDay = {
   expiring: Move[];
   bills: Bill[];
   count: { id: string; at: string; by: string; lines: number } | null;
+  /** The evening a count sent now belongs to: yesterday while last night's is missing, until 12:00. */
+  count_day: string;
 };
 export type Line = {
   item_id: string;
@@ -157,6 +159,8 @@ export type StockReport = {
   lines: Line[];
   need: Need[];
   changes: Change[];
+  /** Who left the shift saying that everything is written down; no_count = why the last one skipped the count. */
+  outs: { id: string; by: string; at: string; no_count: string | null }[];
 };
 
 /** "2,5" and "2.5" are the same number; undefined = not a number. */
@@ -268,6 +272,31 @@ export const notMade = (d: Pick<StockDay, "items" | "moves">) =>
       i.is_active &&
       !d.moves.some((m) => m.item_id === i.id && m.action === "make"),
   );
+/** What the shift wrote down since `since`, one short text per line of the Ra ca page; "" = nothing. */
+export function shiftNotes(d: Pick<StockDay, "moves" | "late" | "bills">, since: string) {
+  const from = Date.parse(since);
+  const here = (x: { at: string; entered_at: string | null }) =>
+    Date.parse(x.entered_at ?? x.at) >= from;
+  const list = [...d.moves, ...d.late].filter(here).reverse();
+  const text = (...actions: Action[]) => {
+    const sums = new Map<string, Move>();
+    for (const m of list.filter((x) => actions.includes(x.action) && !x.by_bill)) {
+      const key = `${m.item_id} ${m.unit} ${m.sub_unit}`;
+      const old = sums.get(key);
+      sums.set(key, old ? { ...old, qty: old.qty + m.qty, sub: old.sub + m.sub } : m);
+    }
+    // "4 phin", not "4 phin Phin".
+    return [...sums.values()].map((m) =>
+      plain(m.item) === plain(m.unit) ? amount(m) : `${amount(m)} ${m.item}`,
+    );
+  };
+  const bills = d.bills.filter(here).length;
+  return {
+    in: [...(bills ? [`${bills} bill`] : []), ...text("in")].join(" · "),
+    make: text("make").join(" · "),
+    out: text("waste", "out").join(" · "),
+  };
+}
 /** The same list with the thing at `from` standing at `to`. */
 export function moved<T>(list: T[], from: number, to: number) {
   const next = [...list];

@@ -57,6 +57,7 @@ export async function punch(input: z.infer<typeof punchInput>) {
     _action: input.action,
     _note: input.note || null,
     ...(input.action === "out" ? { _reasons: input.reasons ?? [] } : {}),
+    ...(input.action === "out" && input.stock ? { _stock: input.stock } : {}),
   });
   fail(r.error, "Không chấm công được.");
   const rec = r.data as AttendanceRecord;

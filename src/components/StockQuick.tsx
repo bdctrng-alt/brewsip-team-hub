@@ -87,7 +87,8 @@ function useLog(store: string, onDone?: () => void) {
   );
 }
 
-type Open = { kind: "in" } | { kind: "waste" | "out"; item?: Item; batch?: string } | null;
+type Open =
+  { kind: "in"; typing?: boolean } | { kind: "waste" | "out"; item?: Item; batch?: string } | null;
 
 /** The three tabs in which the shift writes something down. */
 export type Part = "in" | "make" | "out";
@@ -96,12 +97,15 @@ export function StockQuick({
   d,
   part,
   late = false,
+  compact = false,
 }: {
   store: string;
   d: StockDay;
   part: Part;
   /** Opens with "Ghi bù" switched on. */
   late?: boolean;
+  /** Only the buttons, small: for the Ra ca page. */
+  compact?: boolean;
 }) {
   // null = it is happening now. Goes back to now after every entry, so nobody stays in the past by mistake.
   const [back, setBack] = useState<Back | null>(late ? NOW : null);
@@ -126,13 +130,14 @@ export function StockQuick({
   };
   const make = (i: Item, qty: number) => log.run({ item: i, action: "make", qty, ...when });
   return (
-    <div className="space-y-5">
+    <div className={compact ? "space-y-3" : "space-y-5"}>
       {d.must_punch && (
         <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
           Quét QR ở quầy và bấm <b>Vào ca</b> trước, rồi mới ghi được.
         </p>
       )}
       {part === "make" &&
+        !compact &&
         d.expiring.map((m) => (
           <Expiring
             key={m.id}
@@ -146,25 +151,40 @@ export function StockQuick({
           />
         ))}
       <OperationError error={log.error || finish.error} />
-      {part === "make" && made.length > 0 && <MadeToday items={made} moves={d.moves} />}
-      <LateBar back={back} onChange={setBack} disabled={d.must_punch} />
+      {part === "make" && !compact && made.length > 0 && <MadeToday items={made} moves={d.moves} />}
+      <LateBar
+        back={back}
+        onChange={setBack}
+        disabled={d.must_punch}
+        text={compact ? "Làm từ trước? Chọn giờ" : "Quên ghi? Bấm để ghi bù"}
+      />
       {part === "in" && (
         <section aria-label="Nhập hàng" className="space-y-3">
           <BigButton
             icon="📷"
-            title="Chụp bill nhập hàng"
-            sub="không có bill thì gõ món"
+            title={compact ? "Chụp bill" : "Chụp bill nhập hàng"}
+            sub={compact ? "" : "không có bill thì gõ món"}
+            small={compact}
             disabled={off}
             onClick={() => setOpen({ kind: "in" })}
           />
-          <BillsSent bills={d.bills} />
-          {(came.length > 0 || !d.bills.length) && <MoveList moves={came} />}
-          <LateList moves={d.late.filter((m) => m.action === "in" && !m.by_bill)} />
+          {compact && (
+            <BigButton
+              icon="✏️"
+              title="Không có bill, gõ món"
+              small
+              disabled={off}
+              onClick={() => setOpen({ kind: "in", typing: true })}
+            />
+          )}
+          {!compact && <BillsSent bills={d.bills} />}
+          {!compact && (came.length > 0 || !d.bills.length) && <MoveList moves={came} />}
+          {!compact && <LateList moves={d.late.filter((m) => m.action === "in" && !m.by_bill)} />}
         </section>
       )}
       {part === "make" && (
         <section aria-label="Vừa làm xong">
-          <h2 className="mb-2 font-semibold">Vừa làm xong thì bấm</h2>
+          {!compact && <h2 className="mb-2 font-semibold">Vừa làm xong thì bấm</h2>}
           <div className="grid grid-cols-2 gap-3">
             {made.map((i) =>
               i.tap === "pick" ? (
@@ -204,6 +224,7 @@ export function StockQuick({
                   key={i.id}
                   icon={picture(i.name)}
                   title={i.name}
+                  small={compact}
                   sub={i.tap === "one" ? `1 ${i.batch_unit}` : `gõ số ${i.batch_unit}`}
                   disabled={off}
                   onClick={() => (i.tap === "one" ? make(i, 1) : setTyping(i))}
@@ -216,7 +237,7 @@ export function StockQuick({
               Chưa có món tự làm nào. Quản lý thêm ở mục Danh sách món.
             </p>
           )}
-          <LateList moves={d.late.filter((m) => m.action === "make")} />
+          {!compact && <LateList moves={d.late.filter((m) => m.action === "make")} />}
         </section>
       )}
       {part === "out" && (
@@ -226,6 +247,7 @@ export function StockQuick({
               icon="🗑️"
               title="Hỏng, đổ bỏ"
               sub="hết hạn, làm sai"
+              small={compact}
               disabled={off}
               onClick={() => setOpen({ kind: "waste" })}
             />
@@ -233,6 +255,7 @@ export function StockQuick({
               icon="🚚"
               title="Chuyển quán"
               sub="đưa sang quán kia"
+              small={compact}
               disabled={off}
               onClick={() => setOpen({ kind: "out" })}
             />
@@ -240,12 +263,16 @@ export function StockQuick({
           <p className="text-xs text-muted-foreground">
             Nguyên liệu lấy ra pha hằng ngày thì không phải ghi.
           </p>
-          <MoveList moves={gone} />
-          <LateList moves={d.late.filter((m) => m.action === "waste" || m.action === "out")} />
+          {!compact && <MoveList moves={gone} />}
+          {!compact && (
+            <LateList moves={d.late.filter((m) => m.action === "waste" || m.action === "out")} />
+          )}
         </section>
       )}
       {typing && <TypeAmount store={store} item={typing} action="make" {...when} onClose={close} />}
-      {open?.kind === "in" && <Arrivals store={store} d={d} {...when} onClose={close} />}
+      {open?.kind === "in" && (
+        <Arrivals store={store} d={d} typed={!!open.typing} {...when} onClose={close} />
+      )}
       {(open?.kind === "waste" || open?.kind === "out") && (
         <GoneForm
           store={store}
@@ -267,10 +294,12 @@ function LateBar({
   back,
   onChange,
   disabled,
+  text,
 }: {
   back: Back | null;
   onChange: (b: Back | null) => void;
   disabled: boolean;
+  text: string;
 }) {
   if (!back)
     return (
@@ -280,7 +309,7 @@ function LateBar({
         disabled={disabled}
         onClick={() => onChange(NOW)}
       >
-        Quên ghi? Bấm để ghi bù
+        {text}
       </Button>
     );
   return (
@@ -411,28 +440,34 @@ function MadeToday({ items, moves }: { items: Item[]; moves: Move[] }) {
 function BigButton({
   icon,
   title,
-  sub,
+  sub = "",
+  small = false,
   disabled,
   onClick,
 }: {
   icon: string;
   title: string;
-  sub: string;
+  sub?: string;
+  small?: boolean;
   disabled: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      className="flex min-h-32 w-full flex-col items-center justify-center gap-1 rounded-2xl border bg-card p-3 text-center hover:bg-muted active:bg-muted disabled:opacity-50"
+      className={`flex w-full items-center border bg-card hover:bg-muted active:bg-muted disabled:opacity-50 ${small ? "min-h-14 gap-3 rounded-xl px-3 py-2 text-left" : "min-h-32 flex-col justify-center gap-1 rounded-2xl p-3 text-center"}`}
       disabled={disabled}
       onClick={onClick}
     >
-      <span aria-hidden className="text-3xl leading-tight">
+      <span aria-hidden className={small ? "text-2xl" : "text-3xl leading-tight"}>
         {icon}
       </span>
-      <span className="block text-lg leading-tight font-semibold">{title}</span>
-      <span className="text-sm text-muted-foreground">{sub}</span>
+      <span className="min-w-0">
+        <span className={`block leading-tight font-semibold ${small ? "" : "text-lg"}`}>
+          {title}
+        </span>
+        {sub && <span className="text-sm text-muted-foreground">{sub}</span>}
+      </span>
     </button>
   );
 }
@@ -688,15 +723,18 @@ export function ItemPicker({
 function Arrivals({
   store,
   d,
+  typed,
   back,
   onClose,
 }: {
   store: string;
   d: StockDay;
+  /** Straight to the list of items: no bill. */
+  typed: boolean;
   back?: Back | undefined;
   onClose: () => void;
 }) {
-  const [typing, setTyping] = useState(false);
+  const [typing, setTyping] = useState(typed);
   const [item, setItem] = useState<Item | null>(null);
   if (item)
     return (
