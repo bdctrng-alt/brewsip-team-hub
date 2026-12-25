@@ -16,6 +16,7 @@ import { nextPunch, todayLines, type TodayLine } from "@/lib/staff-home";
 import { PageHeader } from "@/components/AppShell";
 import { ApprovalInbox } from "@/components/ApprovalInbox";
 import { useAuth } from "@/components/AuthProvider";
+import { BirthdayNotice } from "@/components/BirthdayNotice";
 import { useChecklistDay } from "@/components/ChecklistDay";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { LoadError } from "@/components/LoadError";
@@ -71,6 +72,7 @@ export function StaffHome() {
   return (
     <>
       <PageHeader title="Tổng quan" desc={`Hôm nay, ${dayLabel(today)}`} />
+      <BirthdayNotice />
       <RegisterReminder today={today} />
       <ViolationNotice />
       <ExtraShiftNotice shifts={(shifts.data ?? []).filter((x) => x.extra && !x.seen)} />

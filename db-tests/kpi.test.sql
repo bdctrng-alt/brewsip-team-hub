@@ -79,7 +79,9 @@ select act(4); select t('manager: settings with the band', brewsip_bonus_setting
 select t('sheet saved with 1.1 '||e, e='NO ERROR') from err($$select brewsip_bonus_sheet_save(u(906),'2026-12',true)$$) e;
 select t('month sent: no points in or out', give(4,96104,9,1) like '%đã gửi duyệt%' and err($$select brewsip_initiative_revoke(u(96103))$$) like '%đã gửi duyệt%');
 set session_replication_role=replica; update monthly_bonus_sheets set status='approved' where store_id=u(906); set session_replication_role=origin;
-select act(9); select t('staff: approved sheet has no word either, money is the real one', s->>'view'='self' and s->'sheet'->'lines'->0->>'performance_bonus'='354839' and (s->'sheet'->'lines'->0->>'kpi_score')::numeric=100 and s::text !~* 'initiative|chủ động|105|"coef": 1\.1')
+select act(9); select t('staff: approved sheet has no word either, money is the real one', s->>'view'='self' and s->'sheet'->'lines'->0->>'performance_bonus'='354839' and (s->'sheet'->'lines'->0->>'kpi_score')::numeric=100
+  -- Random ids and times left out: they hold a 105 of their own now and then.
+  and regexp_replace(s::text,'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{4}-\d\d-\d\dT[0-9:.]+','','g') !~* 'initiative|chủ động|105|"coef": 1\.1')
   from jsonb_array_elements(brewsip_bonus_month('2026-12',u(906))) s;
 select act(1); select t('Owner may save 1.1, not 2 '||a, a='NO ERROR' and b like '%1,5%') from err($$select brewsip_bonus_settings_save((select to_jsonb(s) from bonus_settings s where store_id is null))$$) a, err($$select brewsip_bonus_settings_save((select to_jsonb(s)||'{"coef_bands":[{"min":105,"coef":2}]}' from bonus_settings s where store_id is null))$$) b;
 select 'done kpi';
