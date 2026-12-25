@@ -48,6 +48,8 @@ export type Item = {
   is_active: boolean;
   /** To be counted tonight: daily items, and weekly ones not counted for 7 days. */
   due: boolean;
+  /** Its newest batch, of today or earlier. */
+  last_make: Move | null;
 };
 export type Order = {
   id: string;

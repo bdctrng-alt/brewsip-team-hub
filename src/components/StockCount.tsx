@@ -222,6 +222,11 @@ function CountRow({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-28 flex-1 font-medium">
           {i.name}
+          {i.sub_unit && !isMeasured(i.sub_unit) && (
+            <span className="block text-xs font-normal text-muted-foreground">
+              đếm cả {i.sub_unit} lẻ
+            </span>
+          )}
           {unit === "g" && (
             <span className="block text-xs font-normal text-muted-foreground">
               {i.sub_unit && "phần đang mở, "}

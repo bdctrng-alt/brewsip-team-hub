@@ -165,6 +165,15 @@ select t('a missing item is refused', srt(4,901,(select a[2:] from want)) like '
 select t('a double item is refused', srt(4,901,(select a||a[1] from want)) like '%vừa thay đổi%');
 select t('manager sorts', srt(4,901,(select a from want))='OK');
 select t('the day follows the new order', (select array_agg((x->>'id')::uuid order by o) from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') with ordinality e(x,o))=(select a from want));
+-- 71: the newest batch of each item, also for staff.
+reset role;
+create function lm(i int) returns jsonb language sql as $$ select x->'last_make' from jsonb_array_elements(v(6,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(i)::text $$;
+grant execute on function lm(int) to authenticated;
+insert into stock_moves(id,store_id,item_id,action,qty,sub,unit,actor_id,at,work_date,voided_at) values
+ (n(711),u(901),n(65),'make',4,0,'phin',u(6),'2026-01-02 09:00+07','2026-01-02',null),(n(712),u(901),n(65),'make',9,0,'phin',u(6),'2026-01-03 09:00+07','2026-01-03',now());
+set role authenticated;
+select t('newest batch, not a cancelled one', (lm(65)->>'qty')::numeric=4 and lm(65)->>'at' like '2026-01-02%');
+select t('nothing made yet', lm(64) is null or lm(64)='null'::jsonb);
 reset role;
 insert into kiosk_devices(store_id,name,token_hash,code_key,created_by) select u(901),'Q','stock','stock',u(1);
 set role authenticated;

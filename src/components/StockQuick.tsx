@@ -96,9 +96,11 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
   });
   const [open, setOpen] = useState<Open>(null);
   const [typing, setTyping] = useState<Item | null>(null);
+  const [part, setPart] = useState<Part>("make");
   const made = d.items.filter((i) => i.kind === "made" && i.is_active);
   // What Quản lý took in from a bill is on their own page; here the bill itself is enough.
-  const own = d.moves.filter((m) => !m.by_bill);
+  const came = d.moves.filter((m) => m.action === "in" && !m.by_bill);
+  const gone = d.moves.filter((m) => m.action === "waste" || m.action === "out");
   const off = d.must_punch || log.pending;
   const make = (i: Item, qty: number) => log.run({ item: i, action: "make", qty });
   return (
@@ -121,91 +123,116 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
         />
       ))}
       <OperationError error={log.error || finish.error} />
-      <section aria-label="Nhập hàng">
-        <h2 className="mb-2 font-semibold">1. Nhập hàng</h2>
-        <BigButton
-          title="Chụp bill nhập hàng"
-          sub="không có bill thì gõ món"
-          disabled={off}
-          onClick={() => setOpen({ kind: "in" })}
-        />
-      </section>
-      <section aria-label="Vừa làm xong">
-        <h2 className="mb-2 font-semibold">2. Vừa làm xong</h2>
-        <div className="grid grid-cols-2 gap-3">
-          {made.map((i) =>
-            i.tap === "pick" ? (
-              <div key={i.id} className={`${CARD} col-span-2`}>
-                <p className="mb-2 flex justify-between">
-                  <b className="text-lg">{i.name}</b>
-                  <span className="text-sm text-muted-foreground">mấy {i.batch_unit}?</span>
-                </p>
-                <div className="grid grid-cols-6 gap-2">
-                  {(i.picks ?? PICKS).map((n) => (
-                    <Button
-                      key={n}
-                      variant="outline"
-                      className="h-12 px-0 text-lg"
-                      aria-label={`${i.name} ${n} ${i.batch_unit}`}
-                      disabled={off}
-                      onClick={() => make(i, n)}
-                    >
-                      {num(n)}
-                    </Button>
-                  ))}
+      {made.length > 0 && <MadeToday items={made} moves={d.moves} />}
+      <div role="group" aria-label="Ghi gì" className="grid grid-cols-3 gap-2">
+        {(Object.keys(PARTS) as Part[]).map((k) => {
+          const [label, icon] = PARTS[k];
+          return (
+            <Button
+              key={k}
+              variant="outline"
+              className={`h-12 gap-1.5 rounded-xl px-0 ${part === k ? "border-2 border-primary font-semibold text-primary" : ""}`}
+              aria-pressed={part === k}
+              onClick={() => setPart(k)}
+            >
+              <span aria-hidden>{icon}</span>
+              {label}
+            </Button>
+          );
+        })}
+      </div>
+      {part === "in" && (
+        <section aria-label="Nhập hàng" className="space-y-3">
+          <BigButton
+            icon="📷"
+            title="Chụp bill nhập hàng"
+            sub="không có bill thì gõ món"
+            disabled={off}
+            onClick={() => setOpen({ kind: "in" })}
+          />
+          <BillsSent bills={d.bills} />
+          {(came.length > 0 || !d.bills.length) && <MoveList moves={came} />}
+        </section>
+      )}
+      {part === "make" && (
+        <section aria-label="Vừa làm xong">
+          <div className="grid grid-cols-2 gap-3">
+            {made.map((i) =>
+              i.tap === "pick" ? (
+                <div key={i.id} className={`${CARD} col-span-2`}>
+                  <p className="mb-2 flex justify-between">
+                    <b className="text-lg">
+                      <span aria-hidden>{picture(i.name)}</span> {i.name}
+                    </b>
+                    <span className="text-sm text-muted-foreground">mấy {i.batch_unit}?</span>
+                  </p>
+                  <div className="grid grid-cols-6 gap-2">
+                    {(i.picks ?? PICKS).map((n) => (
+                      <Button
+                        key={n}
+                        variant="outline"
+                        className="h-12 px-0 text-lg"
+                        aria-label={`${i.name} ${n} ${i.batch_unit}`}
+                        disabled={off}
+                        onClick={() => make(i, n)}
+                      >
+                        {num(n)}
+                      </Button>
+                    ))}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    className="mt-2 min-h-11 w-full text-primary"
+                    aria-label={`${i.name} số khác`}
+                    disabled={off}
+                    onClick={() => setTyping(i)}
+                  >
+                    Số khác
+                  </Button>
                 </div>
-                <Button
-                  variant="ghost"
-                  className="mt-2 min-h-11 w-full text-primary"
-                  aria-label={`${i.name} số khác`}
+              ) : (
+                <BigButton
+                  key={i.id}
+                  icon={picture(i.name)}
+                  title={i.name}
+                  sub={i.tap === "one" ? `1 ${i.batch_unit}` : `gõ số ${i.batch_unit}`}
                   disabled={off}
-                  onClick={() => setTyping(i)}
-                >
-                  Số khác
-                </Button>
-              </div>
-            ) : (
-              <BigButton
-                key={i.id}
-                title={i.name}
-                sub={i.tap === "one" ? `1 ${i.batch_unit}` : `gõ số ${i.batch_unit}`}
-                disabled={off}
-                onClick={() => (i.tap === "one" ? make(i, 1) : setTyping(i))}
-              />
-            ),
+                  onClick={() => (i.tap === "one" ? make(i, 1) : setTyping(i))}
+                />
+              ),
+            )}
+          </div>
+          {!made.length && (
+            <p className={`${CARD} text-sm text-muted-foreground`}>
+              Chưa có món tự làm nào. Quản lý thêm ở mục Danh sách món.
+            </p>
           )}
-        </div>
-        {!made.length && (
-          <p className={`${CARD} text-sm text-muted-foreground`}>
-            Chưa có món tự làm nào. Quản lý thêm ở mục Danh sách món.
+        </section>
+      )}
+      {part === "out" && (
+        <section aria-label="Xuất hàng" className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <BigButton
+              icon="🗑️"
+              title="Hỏng, đổ bỏ"
+              sub="hết hạn, làm sai"
+              disabled={off}
+              onClick={() => setOpen({ kind: "waste" })}
+            />
+            <BigButton
+              icon="🚚"
+              title="Chuyển quán"
+              sub="đưa sang quán kia"
+              disabled={off}
+              onClick={() => setOpen({ kind: "out" })}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Nguyên liệu lấy ra pha hằng ngày thì không phải ghi.
           </p>
-        )}
-      </section>
-      <section aria-label="Xuất hàng">
-        <h2 className="mb-2 font-semibold">3. Xuất hàng</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <BigButton
-            title="Hỏng, đổ bỏ"
-            sub="hết hạn, làm sai, làm đổ"
-            disabled={off}
-            onClick={() => setOpen({ kind: "waste" })}
-          />
-          <BigButton
-            title="Chuyển quán"
-            sub="đưa sang quán kia"
-            disabled={off}
-            onClick={() => setOpen({ kind: "out" })}
-          />
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Nguyên liệu lấy ra pha hằng ngày thì không phải ghi.
-        </p>
-      </section>
-      <section aria-label="Đã ghi hôm nay">
-        <h2 className="mb-2 font-semibold">Đã ghi hôm nay ({own.length + d.bills.length})</h2>
-        <BillsSent bills={d.bills} />
-        {(own.length > 0 || !d.bills.length) && <MoveList moves={own} />}
-      </section>
+          <MoveList moves={gone} />
+        </section>
+      )}
       {typing && (
         <TypeAmount store={store} item={typing} action="make" onClose={() => setTyping(null)} />
       )}
@@ -224,12 +251,98 @@ export function StockQuick({ store, d }: { store: string; d: StockDay }) {
   );
 }
 
+const PARTS = {
+  in: ["Nhập hàng", "📦"],
+  make: ["Vừa làm", "✅"],
+  out: ["Xuất hàng", "📤"],
+} as const;
+type Part = keyof typeof PARTS;
+const PICTURES = [
+  ["matcha", "🍵"],
+  ["hat de", "🌰"],
+  ["chanh", "🍋"],
+  ["cold", "🧊"],
+  ["phin", "☕"],
+  ["ca phe", "☕"],
+] as const;
+/** A picture is found faster than a name; items added later get the bowl. */
+const picture = (name: string) =>
+  PICTURES.find(([word]) => plain(name).includes(word))?.[1] ?? "🥣";
+
+/**
+ * What the next shift asks first: is the phin brewed, is the kem made? One short line per item;
+ * who made it and the batch before open with a tap. Only batches, never what is left.
+ */
+function MadeToday({ items, moves }: { items: Item[]; moves: Move[] }) {
+  const undo = useUndo();
+  return (
+    <section aria-label="Hôm nay đã làm">
+      <h2 className="text-sm text-muted-foreground">Hôm nay đã làm</h2>
+      <OperationError error={undo.error} />
+      <ul className="divide-y text-sm">
+        {items.map((i) => {
+          const today = moves.filter((m) => m.item_id === i.id && m.action === "make");
+          const old = i.last_make;
+          return (
+            <li key={i.id}>
+              <details>
+                <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+                  <span>{i.name}</span>
+                  {today[0] ? (
+                    <span className="font-medium text-green-800">
+                      {num(today.reduce((n, m) => n + m.qty, 0))} {i.batch_unit} · {hm(today[0].at)}
+                    </span>
+                  ) : (
+                    <span className="font-medium text-amber-800">Chưa làm</span>
+                  )}
+                </summary>
+                <div className="space-y-1 pb-2 text-muted-foreground">
+                  {today.map((m) => (
+                    <p key={m.id} className="flex items-center justify-between gap-3">
+                      <span>
+                        {amount(m)}, {moveInfo(m)}
+                      </span>
+                      {m.can_undo && (
+                        <Button
+                          variant="outline"
+                          className="min-h-11 shrink-0 text-foreground"
+                          aria-label={`Hoàn tác ${m.item}`}
+                          disabled={undo.pending}
+                          onClick={() => undo.run({ move: m.id, name: m.item })}
+                        >
+                          Hoàn tác
+                        </Button>
+                      )}
+                    </p>
+                  ))}
+                  {!today.length && (
+                    <p>
+                      {old
+                        ? `Gần nhất ${dmhm(old.at)}, ${amount(old)}, ${old.by}${old.finished ? ", đã dùng hết" : ""}`
+                        : "Chưa ghi lần nào."}
+                    </p>
+                  )}
+                </div>
+              </details>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Bấm vào món để xem ai làm, hoặc bỏ lần vừa ghi nhầm.
+      </p>
+    </section>
+  );
+}
+
 function BigButton({
+  icon,
   title,
   sub,
   disabled,
   onClick,
 }: {
+  icon: string;
   title: string;
   sub: string;
   disabled: boolean;
@@ -238,10 +351,13 @@ function BigButton({
   return (
     <button
       type="button"
-      className="min-h-20 w-full rounded-xl border bg-card p-4 text-left hover:bg-muted active:bg-muted disabled:opacity-50"
+      className="flex min-h-32 w-full flex-col items-center justify-center gap-1 rounded-2xl border bg-card p-3 text-center hover:bg-muted active:bg-muted disabled:opacity-50"
       disabled={disabled}
       onClick={onClick}
     >
+      <span aria-hidden className="text-3xl leading-tight">
+        {icon}
+      </span>
       <span className="block text-lg leading-tight font-semibold">{title}</span>
       <span className="text-sm text-muted-foreground">{sub}</span>
     </button>
@@ -305,7 +421,9 @@ export function moveInfo(m: Move) {
 function MoveList({ moves }: { moves: Move[] }) {
   const undo = useUndo();
   if (!moves.length)
-    return <p className={`${CARD} text-sm text-muted-foreground`}>Chưa ghi gì hôm nay.</p>;
+    return (
+      <p className={`${CARD} text-sm text-muted-foreground`}>Hôm nay chưa ghi gì ở mục này.</p>
+    );
   return (
     <>
       <OperationError error={undo.error} />
