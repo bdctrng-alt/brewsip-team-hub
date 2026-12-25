@@ -179,6 +179,8 @@ function SchedulePage() {
           )}
           {d && (
             <Tabs
+              // automatic mode picks the tab again on focus and would ask about unsaved ticks twice
+              activationMode="manual"
               value={tab}
               onValueChange={(v) => navigate({ search: (p) => ({ ...p, tab: v as never }) })}
             >
