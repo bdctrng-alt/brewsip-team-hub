@@ -16,20 +16,24 @@ export function SuggestSchedule({
   store,
   today,
   picks,
-  onPicks,
+  suggested,
+  onSuggest,
+  onUndo,
   onNeeds,
 }: {
   d: ScheduleWeek;
   store: string;
   today: string;
   picks: Set<string>;
-  onPicks: (next: Set<string>) => void;
+  /** Ticks the app added that are still there and not saved. */
+  suggested: Set<string>;
+  onSuggest: (keys: string[]) => void;
+  onUndo: () => void;
   onNeeds: () => void;
 }) {
   const plan = useSchedulePlan(store, d.week_start);
   const [open, setOpen] = useState(false);
-  /** Ticks the last tap on the button added; null before the first tap. */
-  const [added, setAdded] = useState<string[] | null>(null);
+  const [nothing, setNothing] = useState(false);
   const p = plan.data;
   const days = weekDays(d.week_start);
   const gaps = useMemo(() => {
@@ -70,12 +74,9 @@ export function SuggestSchedule({
   const months = [...new Set(days.map((x) => x.slice(0, 7)))];
   const suggest = () => {
     const more = suggestWeek(d, p, picks, today).map(pickKey);
-    setAdded(more);
-    if (more.length > 0) onPicks(new Set([...picks, ...more]));
+    setNothing(more.length === 0);
+    if (more.length > 0) onSuggest(more);
   };
-  const still = (added ?? []).filter((k) => picks.has(k));
-  const saved = new Set(d.assignments.map(pickKey));
-  const canUndo = still.length > 0 && still.some((k) => !saved.has(k));
 
   return (
     <div className="space-y-2 rounded-xl border bg-card p-3 text-sm">
@@ -83,15 +84,8 @@ export function SuggestSchedule({
         <Button size="sm" onClick={suggest}>
           <Sparkles className="size-4" /> Gợi ý lịch
         </Button>
-        {canUndo && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              onPicks(new Set([...picks].filter((k) => !still.includes(k) || saved.has(k))));
-              setAdded(null);
-            }}
-          >
+        {suggested.size > 0 && (
+          <Button size="sm" variant="outline" onClick={onUndo}>
             Bỏ gợi ý
           </Button>
         )}
@@ -118,11 +112,11 @@ export function SuggestSchedule({
           )}
         </button>
       </div>
-      {added && (canUndo || added.length === 0) && (
+      {(nothing || suggested.size > 0) && (
         <p role="status" className="text-muted-foreground">
-          {added.length === 0
+          {nothing
             ? "Không gợi ý thêm được ca nào: đã đủ người, hoặc không còn ai đăng ký giờ đang thiếu."
-            : `App xếp thêm ${added.length} ca, chưa lưu. Sửa lại tùy ý rồi bấm Lưu lịch. Ngày lễ, ngày đông thì tự xếp thêm người.`}
+            : `${suggested.size} ca có chữ “Gợi ý” là app xếp, chưa lưu. Sửa lại tùy ý rồi bấm Lưu lịch. Ngày lễ, ngày đông thì tự xếp thêm người.`}
         </p>
       )}
       {open && (

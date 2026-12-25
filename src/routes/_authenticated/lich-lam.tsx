@@ -451,11 +451,14 @@ function ScheduleTab({
 }) {
   const [picks, setPicks] = useState(() => new Set(d.assignments.map(pickKey)));
   const [dirty, setDirty] = useState(false);
+  // Unsaved ticks from "Gợi ý lịch". Once the manager ticks the shift by hand or saves, it is theirs.
+  const [suggested, setSuggested] = useState<Set<string>>(() => new Set());
   // The saved week these ticks started from. A newer one replaces them only when nothing is unsaved.
   const [base, setBase] = useState(d);
   const reload = () => {
     setBase(d);
     setPicks(new Set(d.assignments.map(pickKey)));
+    setSuggested(new Set());
     setDirty(false);
   };
   if (base !== d && !dirty) reload();
@@ -464,7 +467,10 @@ function ScheduleTab({
   const pub = useServerFn(publishSchedule);
   const ms = useWrite(
     (data: Parameters<typeof save>[0]["data"]) => save({ data }),
-    () => setDirty(false),
+    () => {
+      setDirty(false);
+      setSuggested(new Set());
+    },
   );
   const newer = dirty && !ms.isPending && base.updated_at !== d.updated_at;
   const mp = useWrite((data: Parameters<typeof pub>[0]["data"]) => pub({ data }));
@@ -509,6 +515,7 @@ function ScheduleTab({
   };
   const toggle = (p: Pick) => {
     setDirty(true);
+    setSuggested((s) => new Set([...s].filter((k) => k !== pickKey(p))));
     setPicks((s) => {
       const n = new Set(s);
       const k = pickKey(p);
@@ -542,13 +549,26 @@ function ScheduleTab({
         store={store}
         today={localDate()}
         picks={picks}
-        onPicks={(next) => {
+        suggested={suggested}
+        onSuggest={(keys) => {
           setDirty(true);
-          setPicks(next);
+          setPicks((s) => new Set([...s, ...keys]));
+          setSuggested((s) => new Set([...s, ...keys]));
+        }}
+        onUndo={() => {
+          setPicks((s) => new Set([...s].filter((k) => !suggested.has(k))));
+          setSuggested(new Set());
         }}
         onNeeds={onNeeds}
       />
-      <ScheduleGrid d={d} store={store} today={localDate()} picks={picks} onToggle={toggle} />
+      <ScheduleGrid
+        d={d}
+        store={store}
+        today={localDate()}
+        picks={picks}
+        suggested={suggested}
+        onToggle={toggle}
+      />
       <div className="sticky bottom-2 z-20 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow">
         <Button
           disabled={ms.isPending || hasClash || newer}
