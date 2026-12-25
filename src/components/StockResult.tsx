@@ -2,7 +2,7 @@ import { useState } from "react";
 import { CARD } from "./StockQuick";
 import { Button } from "./ui/button";
 import { dm, hm } from "@/lib/checklist";
-import { countCsv, netAmount, num, type Line, type StockReport } from "@/lib/stock";
+import { countCsv, netAmount, num, pieces, type Line, type StockReport } from "@/lib/stock";
 
 type Fix = (l: Line, count: string) => void;
 
@@ -59,17 +59,24 @@ export function CountLeft({
       <ul className="mt-2 divide-y">
         {list.map((l) => {
           const out = l.qty + l.sub === 0;
+          const whole = pieces(l, l.total);
+          const left = whole === null ? netAmount(l) : `${num(whole)} ${l.sub_unit}`;
           return (
             <li key={l.item_id}>
               <button
                 type="button"
                 className="flex min-h-11 w-full items-center justify-between gap-3 py-1.5 text-left"
-                aria-label={`Sửa ${l.item}, còn ${netAmount(l)}`}
+                aria-label={`Sửa ${l.item}, còn ${left}`}
                 onClick={() => onFix(l, id)}
               >
-                <span className="min-w-0">{l.item}</span>
+                <span className="min-w-0">
+                  {l.item}
+                  {!out && whole !== null && l.qty > 0 && (
+                    <span className="block text-sm text-muted-foreground">{netAmount(l)}</span>
+                  )}
+                </span>
                 <b className={`shrink-0 text-right text-lg ${out ? "text-red-700" : ""}`}>
-                  {out ? "Hết" : netAmount(l)}
+                  {out ? "Hết" : left}
                 </b>
               </button>
             </li>
@@ -99,11 +106,12 @@ export function CountLeft({
 export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
   const [all, setAll] = useState(false);
   const title = "Nguyên liệu đã dùng";
-  // 0.05 is what still shows as 0,1.
-  const lines = r.lines.filter((l) => (l.used ?? 0) >= 0.05);
+  // 0.05 is what still shows as 0,1; of cups even a single one shows.
+  const lines = r.lines.filter((l) => (pieces(l, l.used) ?? (l.used ?? 0) / 0.05) >= 1);
   const shown = all ? lines : lines.slice(0, SHORT);
   // Loose grams were counted, but nobody said how many make one pack.
   const unset = r.lines.filter((l) => l.total === null);
+  const missing = [...new Set(unset.map((l) => `1 ${l.unit} bằng bao nhiêu ${l.sub_unit}`))];
   const days = Math.max(1, ...lines.map((l) => l.days ?? 1));
   const text = !r.count_id
     ? today
@@ -125,7 +133,7 @@ export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
           <li key={l.item_id} className="flex min-h-11 items-center justify-between gap-3 py-1.5">
             <span className="min-w-0">{l.item}</span>
             <b className="shrink-0 text-lg">
-              {num(l.used!)} {l.unit}
+              {num(pieces(l, l.used) ?? l.used!)} {pieces(l, l.used) === null ? l.unit : l.sub_unit}
             </b>
           </li>
         ))}
@@ -138,7 +146,7 @@ export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
       {unset.length > 0 && (
         <p className="mt-2 text-sm text-muted-foreground">
           Chưa tính được {unset.map((l) => l.item).join(", ")}. Vào Danh sách món, bấm vào món rồi
-          điền 1 {unset[0]!.unit} bằng bao nhiêu {unset[0]!.sub_unit}.
+          điền {missing.join(", ")}.
         </p>
       )}
     </section>

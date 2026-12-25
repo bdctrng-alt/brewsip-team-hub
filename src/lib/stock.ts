@@ -245,6 +245,11 @@ export const netAmount = (l: Amount & { tare: number }) =>
       ? { ...l, sub: Math.max(0, l.sub - l.tare) }
       : { ...l, qty: Math.max(0, l.qty - l.tare) },
   );
+/** Cups are counted as "3 dây + 20 cái" but read as 170 cái, once one dây has its number (Owner 2026-12-25). null = not such an item. */
+export const pieces = (l: Pick<Line, "sub_unit" | "per">, units: number | null) =>
+  units !== null && l.sub_unit && l.per && !isMeasured(l.sub_unit)
+    ? Math.round(units * l.per)
+    : null;
 /** The number typed is the box plus what is in it. */
 export const isWeighed = (i: Pick<Item, "tare">) => (i.tare ?? 0) > 0;
 

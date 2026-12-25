@@ -61,6 +61,25 @@ describe("Kết quả kiểm hàng", () => {
     fireEvent.click(screen.getByRole("button", { name: "Xem cả 67 món" }));
     expect(container.querySelectorAll("li").length).toBe(67);
   });
+  it("shows cups as whole pieces once one dây has its number", () => {
+    const cup = { unit: "dây", sub_unit: "cái", sub: 20 };
+    const cups = report([
+      line("Cốc M", "Kho", 3, { ...cup, per: 50, total: 3.4, used: 1.42 }),
+      line("Cốc L", "Kho", 3, { ...cup, per: 50, total: 3.4, used: 0.02 }),
+      line("Cốc giấy", "Kho", 3, { ...cup, total: null }),
+      line("Matcha", "Kho", 1, { unit: "gói", sub_unit: "g", sub: 9, total: null }),
+    ]);
+    render(<CountLeft r={cups} today onFix={vi.fn()} onReopen={vi.fn()} onDate={vi.fn()} />);
+    render(<CountUsed r={cups} today />);
+    expect(screen.getByRole("button", { name: "Sửa Cốc M, còn 170 cái" }).textContent).toBe(
+      "Cốc M3 dây + 20 cái170 cái",
+    );
+    expect(screen.getByRole("button", { name: "Sửa Cốc giấy, còn 3 dây + 20 cái" })).toBeTruthy();
+    const used = screen.getByRole("region", { name: "Nguyên liệu đã dùng" });
+    expect(used.textContent).toContain("Cốc M71 cái");
+    expect(used.textContent).toContain("Cốc L1 cái");
+    expect(used.textContent).toContain("1 dây bằng bao nhiêu cái, 1 gói bằng bao nhiêu g");
+  });
   it("says why the first count has nothing used yet", () => {
     render(<CountUsed r={first} today />);
     expect(screen.getByText(/lần kiểm đầu tiên/)).toBeTruthy();
