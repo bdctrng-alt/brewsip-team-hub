@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -31,6 +31,7 @@ import {
 } from "@/lib/attendance";
 import { addDays, dayLabel } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
+import { isJumping, jumpTo } from "@/lib/jump";
 import { PersonName } from "@/components/PersonName";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -204,6 +205,13 @@ function PendingList({
   const loading = q.isLoading;
   // Newest day first.
   const items = [...(q.data ?? [])].reverse().flatMap(pendingOf);
+  // From Tổng quan with a single thing left: straight to its card, no second tap.
+  const only = items.length === 1 ? items[0] : undefined;
+  useEffect(() => {
+    if (!only || !isJumping("attendance")) return;
+    onPick(only.date);
+    jumpTo(only.id);
+  }, [only, onPick]);
   const makeUp = [...(q.data ?? [])].reverse().flatMap(makeUpOf);
   const approveMany = useServerFn(approveHoursMany);
   const hours = [...(q.data ?? [])]
@@ -214,7 +222,10 @@ function PendingList({
         .map((r) => ({ r, date: d.date })),
     );
   return (
-    <section className="rounded-xl border bg-card p-3 text-sm">
+    <section
+      className="rounded-xl border bg-card p-3 text-sm"
+      data-jump={q.data ? "attendance" : undefined}
+    >
       <h3 className="font-semibold">
         Cần xử lý trong {PENDING_DAYS} ngày qua
         {q.data && ` (${items.length})`}
@@ -237,7 +248,10 @@ function PendingList({
                 className={`w-full rounded-lg px-2 py-1 text-left hover:bg-muted ${
                   it.date === current ? "bg-muted" : ""
                 }`}
-                onClick={() => onPick(it.date)}
+                onClick={() => {
+                  onPick(it.date);
+                  jumpTo(it.id);
+                }}
               >
                 <span className="font-medium">{dayLabel(it.date)}</span> · <b>{it.name}</b> ·{" "}
                 <span className="text-amber-700">{it.what}</span>
@@ -269,10 +283,10 @@ function PendingList({
         keys={["v1-attendance-day", "v1-my-attendance", "v1-inbox"]}
       />
       <p className="mt-1 text-xs text-muted-foreground">
-        Bấm vào một dòng để mở đúng ngày đó bên dưới.
+        Bấm vào một dòng để tới đúng thẻ cần xử lý.
       </p>
       {makeUp.length > 0 && (
-        <div className="mt-3 border-t pt-3">
+        <div className="mt-3 border-t pt-3" data-jump="make_up">
           <h4 className="font-semibold">Cần xếp lịch bù ({makeUp.length})</h4>
           <p className="text-xs text-muted-foreground">
             Các ngày này đã duyệt giờ và đã cộng tiền ăn nhưng trong lịch chưa có ca. {MAKE_UP_HOW}
@@ -325,7 +339,10 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
   const r = s.record;
   const warn = (!r?.check_in && s.ended && !s.leave_reason) || r?.forgot_out || r?.late || r?.early;
   return (
-    <li className={`rounded-xl border bg-card p-3 text-sm ${warn ? "border-amber-400" : ""}`}>
+    <li
+      data-jump={s.assignment_id}
+      className={`rounded-xl border bg-card p-3 text-sm ${warn ? "border-amber-400" : ""}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <b>{s.name}</b> · {s.shift_name} {s.start}–{s.end}
@@ -562,7 +579,7 @@ function UnscheduledRow({
 }) {
   const [edit, setEdit] = useState(false);
   return (
-    <li className="rounded-xl border border-amber-400 bg-card p-3 text-sm">
+    <li data-jump={r.id} className="rounded-xl border border-amber-400 bg-card p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <b>{r.name}</b> · Vào {hm(r.check_in)} · Ra {hm(r.check_out)} · có mặt{" "}

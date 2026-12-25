@@ -81,7 +81,9 @@ export function StockToday({
       <DayNav date={d.date} today={d.today} onDate={onDate} />
       <BillList d={d} show="waiting" />
       {isToday && <Running need={r.need.filter((n) => n.why)} />}
-      <CountResult r={r} today={isToday} onFix={setFixing} onDate={onDate} />
+      <div data-jump="no_count">
+        <CountResult r={r} today={isToday} onFix={setFixing} onDate={onDate} />
+      </div>
       {(["in", "make", "waste", "out", "last"] as Action[]).map((a) => {
         const list = d.moves.filter((m) => m.action === a);
         return (

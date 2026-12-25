@@ -338,7 +338,13 @@ export function workedMinutes(r: AttendanceRecord) {
   if (!r.check_in || !r.check_out) return 0;
   return Math.floor((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
 }
-export type PendingItem = { date: string; name: string; what: string };
+export type PendingItem = {
+  /** The card on that day: the scheduled shift, or the punch itself when off schedule. */
+  id: string;
+  date: string;
+  name: string;
+  what: string;
+};
 
 /** Minutes worked outside the shift times that a manager has not decided on yet (0 = nothing). */
 /** Owner 2026-12-20: up to 10 minutes outside the shift is approved automatically (SQL 45); "Duyệt tăng ca"
@@ -373,7 +379,8 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
   const out: PendingItem[] = [];
   for (const s of day.shifts) {
     const r = s.record;
-    const add = (what: string) => out.push({ date: day.date, name: s.name, what });
+    const add = (what: string) =>
+      out.push({ id: s.assignment_id, date: day.date, name: s.name, what });
     if (!r?.check_in) {
       if (s.ended && !s.leave_reason) add(`${s.shift_name}: vắng, chưa ghi nghỉ có phép`);
       continue;
@@ -394,12 +401,14 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
   for (const r of day.unscheduled) {
     if (r.check_in && !r.check_out)
       out.push({
+        id: r.id,
         date: day.date,
         name: r.name ?? "",
         what: "Ngoài lịch: chưa Ra ca, cần sửa giờ ra",
       });
     else if (r.pay_status === "pending")
       out.push({
+        id: r.id,
         date: day.date,
         name: r.name ?? "",
         what: `Ngoài lịch: ${hoursText(workedMinutes(r))}, chờ duyệt giờ`,

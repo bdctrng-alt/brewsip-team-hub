@@ -31,6 +31,7 @@ import {
 } from "@/lib/checklist";
 import { localDate } from "@/lib/performance";
 import { addDays } from "@/lib/schedule";
+import { isJumping } from "@/lib/jump";
 
 const SELECT = "h-11 w-full rounded-md border bg-background px-3";
 const VIEWS: { key: string; label: string; has: (t: Task) => boolean }[] = [
@@ -47,7 +48,8 @@ export function ChecklistBacklog({ store }: { store: string }) {
   const today = localDate();
   const [from, setFrom] = useState(addDays(today, -7));
   const [to, setTo] = useState(today);
-  const [view, setView] = useState("");
+  // "tồn quá 1 ngày" on Tổng quan opens that group; "chờ kết luận" is the default one.
+  const [view, setView] = useState(() => (isJumping("checklist_stuck") ? "old" : ""));
   const [slot, setSlot] = useState<Slot | "">("");
   const fetch = useServerFn(getChecklistBacklog);
   const q = useQuery({
@@ -122,8 +124,8 @@ export function ChecklistBacklog({ store }: { store: string }) {
         Việc còn tồn hoặc cần kết luận luôn hiện ở đây, kể cả khi đã quá khoảng ngày bạn chọn.
       </p>
       <div className="space-y-3">
-        {shown.list.map((t) => (
-          <BacklogCard key={t.id} t={t} canManage={q.data.can_manage} />
+        {shown.list.map((t, i) => (
+          <BacklogCard key={t.id} t={t} canManage={q.data.can_manage} first={i === 0} />
         ))}
         {!shown.list.length && (
           <p className="rounded-xl border p-6 text-center text-muted-foreground">
@@ -146,19 +148,20 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
+function BacklogCard({ t, canManage, first }: { t: Task; canManage: boolean; first: boolean }) {
   const [again, setAgain] = useState(false);
   const { act, pending, error } = useTaskAction(() => setAgain(false));
   const waiting = t.review_status === "pending";
   const missed = t.moves[0];
   const earlier = waiting ? t.decisions : t.decisions.slice(0, -1);
   // Before the first hand-over: later names belong to the shifts that took it over.
-  const first =
+  const firstName =
     (missed ? (missed.assigned_to ?? missed.started_by) : t.assigned_name) ??
     `Cả ${SLOTS[t.origin_slot].toLowerCase()}`;
   const slotDay = (s: Slot, d: string) => `${SLOTS[s]} ${dm(d)}`;
   return (
     <article
+      data-jump={first ? "checklist_review checklist_stuck" : undefined}
       className={`space-y-3 rounded-xl border border-l-4 p-4 text-sm ${cardTone(t)}`}
       aria-label={t.label}
     >
@@ -184,7 +187,7 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
       )}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
         <Field label="Ca gốc">{slotDay(t.origin_slot, t.origin_date)}</Field>
-        <Field label="Người phụ trách ban đầu">{first}</Field>
+        <Field label="Người phụ trách ban đầu">{firstName}</Field>
         {isDone(t) ? (
           <Field label="Người làm xong">
             {t.done_name ?? "Quản lý xác nhận"}

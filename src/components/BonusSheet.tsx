@@ -173,7 +173,10 @@ function StoreSheet({
   const revenueReached = frozen ? saved.revenue_reached : s.live?.revenue_reached;
   const revenueActual = frozen ? saved.revenue_actual : s.live?.revenue_actual;
   return (
-    <section aria-label={`Bảng thưởng ${s.store_name}`}>
+    <section
+      aria-label={`Bảng thưởng ${s.store_name}`}
+      data-jump={saved?.status === "submitted" ? "bonus_sheet" : undefined}
+    >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{s.store_name}</h2>
