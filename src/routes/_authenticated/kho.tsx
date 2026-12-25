@@ -89,7 +89,7 @@ function Stock() {
                   <Button
                     key={k}
                     variant="outline"
-                    className={`h-16 flex-col gap-0.5 rounded-xl px-0 text-[13px] max-[359px]:text-[11px] ${tab === k ? "border-2 border-primary font-semibold text-primary" : ""}`}
+                    className={`relative h-16 flex-col gap-0.5 rounded-xl px-0 text-[13px] max-[359px]:text-[11px] ${tab === k ? "border-2 border-primary font-semibold text-primary" : ""}`}
                     aria-current={tab === k ? "page" : undefined}
                     onClick={() => void navigate({ search: { tab: k } })}
                   >
@@ -97,6 +97,11 @@ function Stock() {
                       {icon}
                     </span>
                     {v}
+                    {k === "nhap-hang" && !!waiting && d.can_take_bills && !d.can_manage && (
+                      <span className="absolute right-1 top-1 rounded-full bg-amber-500 px-1.5 text-xs text-white">
+                        {waiting}
+                      </span>
+                    )}
                   </Button>
                 ))}
               </div>

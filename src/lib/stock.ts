@@ -110,6 +110,8 @@ export type StockDay = {
   date: string;
   today: string;
   can_manage: boolean;
+  /** Trưởng ca and up: types the numbers of a bill (SQL 76). */
+  can_take_bills: boolean;
   must_punch: boolean;
   items: Item[];
   orders: Order[];

@@ -107,7 +107,7 @@ select t('bill of another store refused '||e, e like '%không có quyền%') fro
 select t('staff send a bill, twice counts once', bill(6,401)='OK' and bill(6,401)='OK' and jsonb_array_length(bl(6))=1 and not (bl(6)->0->>'done')::boolean);
 select t('who may look: Quản lý and the one who took it', rd(6,pic(401),false) and rd(4,pic(401),false) and rd(2,pic(401),false) and not rd(7,pic(401),false) and not rd(6,pic(401),true));
 select t('own bill can be dropped, a colleague''s not', p(7,'select brewsip_stock_bill_void(n(401))') like '%Nhờ quản lý%' and bill(6,402)='OK' and p(6,'select brewsip_stock_bill_void(n(402))')='OK' and jsonb_array_length(bl(4))=1);
-select t('staff do not take a bill in '||e, e like '%Chỉ Quản lý%') from p(6,$$select brewsip_stock_bill_done(n(401),'[]')$$) e;
+select t('staff do not take a bill in '||e, e like '%Chỉ Trưởng ca%') from p(6,$$select brewsip_stock_bill_done(n(401),'[]')$$) e;
 select t('order two', p(4,$$select brewsip_stock_order(u(901),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2),jsonb_build_object('item',n(1),'qty',3)))$$)='OK');
 select t('a wrong line saves nothing '||e, e like '%Nhập số lượng%' and ord(4) is not null and not (bl(4)->0->>'done')::boolean) from p(4,format($$select brewsip_stock_bill_done(n(401),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2,'order',%L),jsonb_build_object('item',n(5),'qty',0)))$$,ord(4))) e;
 select t('taken in: one ordered, one missing, one not ordered', p(4,format($$select brewsip_stock_bill_done(n(401),jsonb_build_array(jsonb_build_object('item',n(4),'qty',2,'order',%L),jsonb_build_object('item',n(1),'qty',0,'order',%L),jsonb_build_object('item',n(5),'qty',1)))$$,ord(4),ord(1)))='OK');
@@ -229,6 +229,18 @@ select t('recipe changed: the old one is kept', phin(jsonb_build_array(jsonb_bui
 reset role; select t('three rows, two ended', count(*)=3 and count(ended_at)=2) from stock_recipes where made_id=n(76); set role authenticated;
 select t('coffee without g per gói', stk(78,'{"name":"R cold","unit":"gói","sub_unit":"g","count_every":"day"}')='OK' and phin(jsonb_build_array(jsonb_build_object('item',n(78),'qty',50,'unit','g','per',500,'made_only',true)))='OK' and (it(4,78)->>'sub_per_unit')::numeric=500);
 select t('recipe emptied', phin('[]')='OK' and it(4,76)->>'recipe' is null);
+reset role; create function private_taker(s int) returns boolean language plpgsql security definer as $$ begin perform public.act(7); return private.v1_stock_bill_taker(u(s)); end $$; grant execute on function private_taker(int) to authenticated; set role authenticated;
+-- 76: Trưởng ca takes bills in; 7 is one from here to the end of this block
+reset role; insert into storage.objects(bucket_id,name) values('brewsip-checklists',pic(761)),('brewsip-checklists',pic(762));
+select public.act(1); update user_store_access set role='shift_leader' where user_id=u(7) and store_id=u(901);
+set role authenticated;
+select t('leader: bills yes, managing no', bill(6,761)='OK' and bill(6,762)='OK' and (v(7,'brewsip_stock_day(u(901))')->>'can_take_bills')::boolean and not (v(7,'brewsip_stock_day(u(901))')->>'can_manage')::boolean and not (v(6,'brewsip_stock_day(u(901))')->>'can_take_bills')::boolean);
+select t('leader sees the photo, staff who did not take it do not', rd(7,pic(761),false) and not rd(7,pic(761),true));
+select t('leader takes a bill in', p(7,$$select brewsip_stock_bill_done(n(761),jsonb_build_array(jsonb_build_object('item',n(5),'qty',1)))$$)='OK');
+select t('leader does not drop the bill of another', p(7,'select brewsip_stock_bill_void(n(762))') like '%Nhờ quản lý%');
+select t('leader: still no report, no list, no recipes', p(7,'select brewsip_stock_report(u(901))') like '%Chỉ Quản lý%' and stk(79,'{"name":"L","unit":"hộp","count_every":"day"}',901,7) like '%Chỉ Quản lý%' and not exists(select 1 from jsonb_array_elements(v(7,'brewsip_stock_day(u(901))')->'items') x where x->>'recipe' is not null or (x->>'made_only')::boolean));
+select t('leader of A, not of B', not private_taker(902));
+reset role; select public.act(1); update user_store_access set role='staff' where user_id=u(7) and store_id=u(901); set role authenticated;
 reset role;
 insert into kiosk_devices(store_id,name,token_hash,code_key,created_by) select u(901),'Q','stock','stock',u(1);
 set role authenticated;
