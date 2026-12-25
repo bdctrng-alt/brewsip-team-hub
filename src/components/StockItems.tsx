@@ -315,7 +315,7 @@ function ItemForm({
             submit();
           }}
         >
-          {text("name", made ? "Tên trên nút" : "Tên món")}
+          {text("name", "Tên món")}
           {made && (
             <>
               {text("batch", "Ghi theo", "mẻ, âu, phin, g, lít…", "stock-batch")}
@@ -347,7 +347,11 @@ function ItemForm({
                   </p>
                 </>
               )}
-              {text("days", "Dùng được mấy ngày", "để trống nếu không cần nhắc")}
+              {text(
+                "days",
+                "Nhắc hết hạn sau mấy ngày (không bắt buộc)",
+                "để trống thì không nhắc",
+              )}
               <Recipe batch={f.batch.trim() || "mẻ"} rows={recipe} items={items} set={setRecipe} />
             </>
           )}
