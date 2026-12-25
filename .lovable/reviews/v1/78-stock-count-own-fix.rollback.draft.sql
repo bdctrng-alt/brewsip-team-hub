@@ -1,0 +1,37 @@
+-- Undoes 78: only Quản lý and up correct a count that was sent. Corrected numbers stay; when they were corrected is lost with counted_at.
+BEGIN;
+SET LOCAL check_function_bodies = off;
+DO $do$ DECLARE r record; d text; BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.brewsip_stock_day(uuid,date)', $a$FROM public.stock_count_lines l WHERE l.count_id = c.id))
+$a$, $a$FROM public.stock_count_lines l WHERE l.count_id = c.id),
+        'mine', CASE WHEN private.v1_stock_count_mine(c) THEN (SELECT jsonb_agg(jsonb_build_object('item_id', i.id, 'item', i.name, 'qty', l.qty, 'sub', l.sub, 'tare', l.tare, 'unit', l.unit, 'sub_unit', l.sub_unit) ORDER BY i.sort_order, i.created_at)
+          FROM public.stock_count_lines l JOIN public.stock_items i ON i.id = l.item_id WHERE l.count_id = c.id) END)
+$a$),
+    ('public.brewsip_stock_log(uuid,uuid,jsonb)', $a$c.voided_at IS NULL AND c.at > back)$a$, $a$c.voided_at IS NULL AND coalesce(l.counted_at, c.at) > back)$a$),
+    ('public.brewsip_stock_log(uuid,uuid,jsonb)', $a$(SELECT min(c.at) FROM$a$, $a$(SELECT min(coalesce(l.counted_at, c.at)) FROM$a$),
+    ('public.brewsip_stock_report(uuid,date)', $a$private.v1_stock_moved(i.id, k.at, now(), ARRAY['in']) - private.v1_stock_moved(i.id, k.at, now(), ARRAY['waste','out'])$a$, $a$private.v1_stock_moved(i.id, coalesce(l.counted_at, k.at), now(), ARRAY['in']) - private.v1_stock_moved(i.id, coalesce(l.counted_at, k.at), now(), ARRAY['waste','out'])$a$),
+    ('private.v1_stock_recipe_used(public.stock_items,timestamptz)', $a$SELECT max(c.at) AS at$a$, $a$SELECT max(coalesce(l.counted_at, c.at)) AS at$a$),
+    ('private.v1_stock_recipe_used(public.stock_items,timestamptz)', $a$m.at > p.at AND m.at <= _at)$a$, $a$m.at > p.at AND m.at <= coalesce((SELECT l.counted_at FROM public.stock_count_lines l JOIN public.stock_counts c ON c.id = l.count_id WHERE l.item_id = i.id AND c.at = _at AND c.voided_at IS NULL), _at))$a$),
+    ('private.v1_stock_used(uuid,timestamptz)', $a$lag(c.at) OVER w AS prev_at$a$, $a$lag(coalesce(l.counted_at, c.at)) OVER w AS prev_at$a$),
+    ('private.v1_stock_used(uuid,timestamptz)', $a$(SELECT c.at, c.work_date,$a$, $a$(SELECT coalesce(l.counted_at, c.at) AS at, c.work_date,$a$),
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  UPDATE public.stock_count_lines SET qty = l.qty,$a$, $a$  -- Sold after the count: the new number is what is left now. A typing mistake: still the time of the count.
+  l.counted_at := CASE WHEN why = 'Có đơn muộn' AND private.v1_stock_count_latest(c) THEN now() ELSE o.counted_at END; upto := coalesce(l.counted_at, c.at);
+  IF l.total = 0 THEN UPDATE public.stock_moves m SET finished_at = upto WHERE m.item_id = _item AND m.action = 'make' AND m.finished_at IS NULL AND m.at <= upto;
+  ELSIF o.total = 0 THEN UPDATE public.stock_moves m SET finished_at = NULL WHERE m.item_id = _item AND m.action = 'make' AND m.finished_at IN (c.at, o.counted_at); END IF;
+  UPDATE public.stock_count_lines SET counted_at = l.counted_at, qty = l.qty,$a$),
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$  PERFORM private.v1_stock_admin(c.store_id);$a$, $a$  IF c.actor_id = auth.uid() AND NOT private.v1_sched_admin(c.store_id) THEN
+    PERFORM private.v1_stock_view(c.store_id);
+    IF NOT private.v1_stock_count_mine(c) THEN RAISE EXCEPTION 'Chỉ tự sửa được trước khi Ra ca. Giờ cần sửa thì nhờ quản lý.' USING ERRCODE = '42501'; END IF;
+  ELSE PERFORM private.v1_stock_admin(c.store_id); END IF;$a$),
+    ('public.brewsip_stock_count_fix(uuid,uuid,numeric,numeric,text)', $a$why text := left(btrim(coalesce(_reason,'')), 500);$a$, $a$why text := left(btrim(coalesce(_reason,'')), 500); upto timestamptz;$a$)) v(f, a, b) LOOP
+    d := pg_get_functiondef(r.f::regprocedure);
+    IF length(d) - length(replace(d, r.b, '')) <> length(r.b) THEN RAISE EXCEPTION '78 rollback: % is not the expected version', r.f; END IF;
+    EXECUTE replace(d, r.b, r.a);
+  END LOOP;
+END $do$;
+DROP FUNCTION private.v1_stock_count_mine(public.stock_counts);
+DROP FUNCTION private.v1_stock_count_latest(public.stock_counts);
+ALTER TABLE public.stock_count_lines DROP COLUMN counted_at;
+NOTIFY pgrst, 'reload schema';
+COMMIT;
