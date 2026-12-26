@@ -82,6 +82,9 @@ function Training() {
   const [detail, setDetail] = useState<Material | null>(null);
   const active = detail ? (rows.data?.materials.find((m) => m.id === detail.id) ?? detail) : null;
   const materials = rows.data?.materials ?? [];
+  const first = materials.find(
+    (m) => m.status === "review" && canApproveMaterial(access, m, m.store_id),
+  );
   const done = materials.filter(
     (m) => m.status === "published" && currentCompletion(m, rows.data?.completions ?? []),
   ).length;
@@ -216,7 +219,11 @@ function Training() {
         <>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {materials.map((m) => (
-              <article key={m.id} className="flex flex-col gap-3 rounded-xl border bg-card p-5">
+              <article
+                key={m.id}
+                className="flex flex-col gap-3 rounded-xl border bg-card p-5"
+                data-jump={m === first ? "training" : undefined}
+              >
                 <div className="flex justify-between gap-2 text-xs">
                   <span className="rounded-full bg-muted px-2 py-1">{statuses[m.status]}</span>
                 </div>

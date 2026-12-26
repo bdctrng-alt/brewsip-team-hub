@@ -184,7 +184,10 @@ function Sheet({ d }: { d: PayMonth }) {
       },
     });
   return (
-    <section className="mb-6 rounded-xl border bg-card p-4">
+    <section
+      className="mb-6 rounded-xl border bg-card p-4"
+      data-jump={sheet?.status === "submitted" ? "payroll" : undefined}
+    >
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="text-sm">
           <h2 className="text-base font-semibold">
@@ -770,6 +773,7 @@ function AdvanceAdmin({ store, month }: { store: string; month: string }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const decide = useWrite(useServerFn(decideAdvance));
   if (!q.data) return null;
+  const first = q.data.requests.find((a) => a.status === "pending");
   return (
     <section className="mb-6 rounded-xl border bg-card p-4">
       <h2 className="mb-2 font-semibold">
@@ -780,7 +784,11 @@ function AdvanceAdmin({ store, month }: { store: string; month: string }) {
       ) : (
         <ul className="space-y-2 text-sm">
           {q.data.requests.map((a) => (
-            <li key={a.id} className="rounded-lg border p-2">
+            <li
+              key={a.id}
+              className="rounded-lg border p-2"
+              data-jump={a === first ? "advance" : undefined}
+            >
               <b>{a.full_name}</b> xin ứng <b>{vnd(a.amount)}</b> ·{" "}
               {new Date(a.requested_at).toLocaleString("vi-VN")} · {ADVANCE_STATUS[a.status]}
               <div className="text-xs text-muted-foreground">

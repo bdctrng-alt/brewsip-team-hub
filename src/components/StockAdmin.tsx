@@ -78,14 +78,16 @@ export function StockToday({
     <div className="space-y-4">
       <DayNav date={d.date} today={d.today} onDate={onDate} />
       <BillList d={d} show="waiting" />
-      <CountLeft
-        key={`left${d.date}`}
-        r={r}
-        today={isToday}
-        onFix={(l, count) => setFixing({ kind: "line", l, count })}
-        onReopen={(count) => setFixing({ kind: "reopen", count })}
-        onDate={onDate}
-      />
+      <div data-jump="no_count">
+        <CountLeft
+          key={`left${d.date}`}
+          r={r}
+          today={isToday}
+          onFix={(l, count) => setFixing({ kind: "line", l, count })}
+          onReopen={(count) => setFixing({ kind: "reopen", count })}
+          onDate={onDate}
+        />
+      </div>
       <CountUsed key={`used${d.date}`} r={r} today={isToday} />
       {isToday && <Running need={r.need.filter((n) => n.why)} />}
       {(["in", "make", "waste", "out", "last"] as Action[]).map((a) => {

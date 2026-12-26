@@ -47,7 +47,7 @@ export const INBOX: Record<InboxKind, { label: string; href: string }> = {
     label: "Việc nhân viên làm giúp ca khác, chờ xét điểm chủ động",
     href: "/checklist-ca?tab=chu-dong",
   },
-  training: { label: "Bài đào tạo chờ duyệt", href: "/dao-tao" },
+  training: { label: "Bài đào tạo chờ duyệt", href: "/dao-tao?status=review" },
 };
 /** Same order as INBOX; unknown kinds (newer database) are dropped. */
 export function inboxRows(items: InboxItem[]) {
@@ -58,4 +58,24 @@ export function inboxRows(items: InboxItem[]) {
       (a, b) =>
         order.indexOf(a.kind) - order.indexOf(b.kind) || a.store_name.localeCompare(b.store_name),
     );
+}
+
+/** Kinds decided on a page that shows one month: the month has to be found first. */
+export const MONTHLY = ["advance", "payroll", "bonus_sheet", "kpi_target", "kpi_split"] as const;
+export type MonthlyKind = (typeof MONTHLY)[number];
+export const isMonthly = (k: InboxKind): k is MonthlyKind =>
+  (MONTHLY as readonly string[]).includes(k);
+/** Oldest first, up to two months ahead: targets are set ahead, pay and bonus are sent after the month. */
+export function monthsToLook(month: string) {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  return [-3, -2, -1, 0, 1, 2].map((n) =>
+    new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7),
+  );
+}
+/** SQL 82 writes "Tối 24/12: …" for an evening that is over ("Tối nay" = today, the page's default). */
+export function noCountDate(note: string | null | undefined, today: string) {
+  const m = /^Tối (\d{2})\/(\d{2}):/.exec(note ?? "");
+  if (!m) return "";
+  const date = `${today.slice(0, 4)}-${m[2]}-${m[1]}`;
+  return date <= today ? date : `${Number(today.slice(0, 4)) - 1}${date.slice(4)}`;
 }

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -19,7 +20,9 @@ import {
   hm,
   canDecideOt,
   isDefaultOtReason,
+  otOnFix,
   outsideMinutes,
+  outsideOf,
   hoursText,
   makeUpOf,
   pendingOf,
@@ -31,6 +34,7 @@ import {
 } from "@/lib/attendance";
 import { addDays, dayLabel } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
+import { isJumping, jumpTo } from "@/lib/jump";
 import { PersonName } from "@/components/PersonName";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -204,6 +208,13 @@ function PendingList({
   const loading = q.isLoading;
   // Newest day first.
   const items = [...(q.data ?? [])].reverse().flatMap(pendingOf);
+  // From Tổng quan with a single thing left: straight to its card, no second tap.
+  const only = items.length === 1 ? items[0] : undefined;
+  useEffect(() => {
+    if (!only || !isJumping("attendance")) return;
+    onPick(only.date);
+    jumpTo(only.id);
+  }, [only, onPick]);
   const makeUp = [...(q.data ?? [])].reverse().flatMap(makeUpOf);
   const approveMany = useServerFn(approveHoursMany);
   const hours = [...(q.data ?? [])]
@@ -214,7 +225,10 @@ function PendingList({
         .map((r) => ({ r, date: d.date })),
     );
   return (
-    <section className="rounded-xl border bg-card p-3 text-sm">
+    <section
+      className="rounded-xl border bg-card p-3 text-sm"
+      data-jump={q.data ? "attendance" : undefined}
+    >
       <h3 className="font-semibold">
         Cần xử lý trong {PENDING_DAYS} ngày qua
         {q.data && ` (${items.length})`}
@@ -237,7 +251,10 @@ function PendingList({
                 className={`w-full rounded-lg px-2 py-1 text-left hover:bg-muted ${
                   it.date === current ? "bg-muted" : ""
                 }`}
-                onClick={() => onPick(it.date)}
+                onClick={() => {
+                  onPick(it.date);
+                  jumpTo(it.id);
+                }}
               >
                 <span className="font-medium">{dayLabel(it.date)}</span> · <b>{it.name}</b> ·{" "}
                 <span className="text-amber-700">{it.what}</span>
@@ -269,10 +286,10 @@ function PendingList({
         keys={["v1-attendance-day", "v1-my-attendance", "v1-inbox"]}
       />
       <p className="mt-1 text-xs text-muted-foreground">
-        Bấm vào một dòng để mở đúng ngày đó bên dưới.
+        Bấm vào một dòng để tới đúng thẻ cần xử lý.
       </p>
       {makeUp.length > 0 && (
-        <div className="mt-3 border-t pt-3">
+        <div className="mt-3 border-t pt-3" data-jump="make_up">
           <h4 className="font-semibold">Cần xếp lịch bù ({makeUp.length})</h4>
           <p className="text-xs text-muted-foreground">
             Các ngày này đã duyệt giờ và đã cộng tiền ăn nhưng trong lịch chưa có ca. {MAKE_UP_HOW}
@@ -325,7 +342,10 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
   const r = s.record;
   const warn = (!r?.check_in && s.ended && !s.leave_reason) || r?.forgot_out || r?.late || r?.early;
   return (
-    <li className={`rounded-xl border bg-card p-3 text-sm ${warn ? "border-amber-400" : ""}`}>
+    <li
+      data-jump={s.assignment_id}
+      className={`rounded-xl border bg-card p-3 text-sm ${warn ? "border-amber-400" : ""}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <b>{s.name}</b> · {s.shift_name} {s.start}–{s.end}
@@ -562,7 +582,7 @@ function UnscheduledRow({
 }) {
   const [edit, setEdit] = useState(false);
   return (
-    <li className="rounded-xl border border-amber-400 bg-card p-3 text-sm">
+    <li data-jump={r.id} className="rounded-xl border border-amber-400 bg-card p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <b>{r.name}</b> · Vào {hm(r.check_in)} · Ra {hm(r.check_out)} · có mặt{" "}
@@ -712,10 +732,18 @@ function FixForm({
   const [reason, setReason] = useState("");
   const action = useServerFn(fixAttendance);
   const m = useSave(
-    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
-    ["v1-attendance-day", "v1-my-attendance"],
+    async (data: Parameters<typeof action>[0]["data"]) => {
+      const r = await action({ data });
+      if (r.ot_error)
+        toast.error(`Đã lưu giờ, nhưng chưa lưu được tăng ca: ${r.ot_error}`, { duration: 8000 });
+    },
+    OT_KEYS,
     onDone,
   );
+  const extra = outsideOf(defaults ? { start: defaults.in, end: defaults.out } : null, tin, tout);
+  const fix = otOnFix(record, extra);
+  // Ticked unless this shift's overtime was refused before.
+  const [payOt, setPayOt] = useState(!(record?.ot_reason && !record.ot_minutes));
   // A record keeps its own date; times are Hà Nội times on that date.
   const day = record?.date ?? date;
   return (
@@ -732,6 +760,7 @@ function FixForm({
           check_in: vnIso(day, tin),
           check_out: tout ? vnIso(day, tout) : null,
           reason,
+          ot: fix.ask ? (payOt ? Math.min(extra, 720) : 0) : fix.ot,
         });
       }}
     >
@@ -786,9 +815,23 @@ function FixForm({
           onChange={(e) => setReason(e.target.value)}
         />
       </div>
+      {fix.ask && (
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 sm:col-span-2">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-5 shrink-0"
+            checked={payOt}
+            onChange={(e) => setPayOt(e.target.checked)}
+          />
+          <span>
+            <b>Duyệt luôn tăng ca {hoursText(extra)}</b> (làm ngoài giờ ca). Bỏ tích nếu không tính
+            tăng ca.
+          </span>
+        </label>
+      )}
       <div className="flex gap-2 sm:col-span-2">
         <Button size="sm" disabled={m.isPending || !tin || !reason.trim() || (!!employees && !emp)}>
-          Lưu
+          {fix.ask && payOt ? "Lưu và duyệt tăng ca" : "Lưu"}
         </Button>
         <Button size="sm" type="button" variant="ghost" onClick={onDone}>
           Hủy

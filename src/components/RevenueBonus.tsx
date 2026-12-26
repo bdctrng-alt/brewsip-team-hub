@@ -94,7 +94,10 @@ function StoreCard({
   const locked = k && (k.split_status === "submitted" || k.split_status === "approved");
   const canEditTarget = s.can_set && !locked && (!k || k.target_status !== "approved" || owner);
   return (
-    <article className="space-y-4 rounded-xl border bg-card p-5">
+    <article
+      className="space-y-4 rounded-xl border bg-card p-5"
+      data-jump={k?.target_status === "pending" ? "kpi_target" : undefined}
+    >
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">{s.store_name}</h3>
         {k && (
@@ -446,7 +449,10 @@ function SplitBlock({ s, approver }: { s: StoreMonth; approver: boolean }) {
   const total = rows.reduce((sum, r) => sum + toNumber(r.amount), 0);
   if (!editable)
     return (
-      <div className="space-y-2 text-sm">
+      <div
+        className="space-y-2 text-sm"
+        data-jump={k.split_status === "submitted" ? "kpi_split" : undefined}
+      >
         <p className="font-medium">Bảng chia thưởng · {splitStatusLabel[k.split_status]}</p>
         {k.split_by_name && (
           <p className="text-xs text-muted-foreground">Người chia: {k.split_by_name}</p>

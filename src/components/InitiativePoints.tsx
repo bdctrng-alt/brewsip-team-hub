@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
@@ -21,6 +21,7 @@ import {
   type InitiativeWaiting,
   type Slot,
 } from "@/lib/checklist";
+import { isJumping } from "@/lib/jump";
 import { localDate } from "@/lib/performance";
 import { addDays } from "@/lib/schedule";
 
@@ -63,6 +64,13 @@ export function InitiativePoints({ store }: { store: string }) {
     enabled: !!access && !!store && store !== "all",
     retry: false,
   });
+  // Tổng quan counts the last 7 days: early in a month what waits may be in the month before.
+  const none = q.data?.waiting.length === 0;
+  useEffect(() => {
+    const today = localDate();
+    if (none && isJumping("initiative") && month === today.slice(0, 7))
+      setMonth(addDays(today, -6).slice(0, 7));
+  }, [none, month]);
   if (q.isPending) return <p role="status">Đang tải…</p>;
   if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
   const d = q.data;
@@ -106,7 +114,11 @@ export function InitiativePoints({ store }: { store: string }) {
           Cộng điểm cho việc khác
         </Button>
       </div>
-      <section className="mb-5" aria-label="Việc làm giúp ca khác, chờ bạn xem">
+      <section
+        className="mb-5"
+        aria-label="Việc làm giúp ca khác, chờ bạn xem"
+        data-jump={waiting.length ? "initiative" : undefined}
+      >
         <h2 className="mb-2 font-semibold">
           Việc làm giúp ca khác, chờ bạn xem ({waiting.length})
         </h2>
