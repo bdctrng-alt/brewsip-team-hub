@@ -140,6 +140,7 @@ function CheckIn() {
   const [error, setError] = useState("");
   const [outNote, setOutNote] = useState("");
   const [why, setWhy] = useState<LeavingReasons>({});
+  const [tried, setTried] = useState(false);
   const m = useMutation({
     mutationFn: async (action: "in" | "out") => {
       try {
@@ -175,10 +176,20 @@ function CheckIn() {
     },
   });
   const s = status.data;
-  const outBlocked =
-    m.isPending ||
-    (outNeedsNote(s) && !outNote.trim()) ||
-    leaving.tasks.some((t) => reasonMissing(why[t.id]));
+  // Ids of the boxes still to be filled in, top to bottom.
+  const noNote = outNeedsNote(s) && !outNote.trim();
+  const missing = [
+    ...leaving.tasks.filter((t) => reasonMissing(why[t.id])).map((t) => `why-${t.id}`),
+    ...(noNote ? ["out-note"] : []),
+  ];
+  // The button stays tappable and leads to the empty box: a greyed one looked broken (Owner 2026-12-26).
+  const leave = () => {
+    setTried(true);
+    if (!missing.length) return m.mutate("out");
+    const box = document.getElementById(missing[0]!);
+    box?.focus({ preventScroll: true });
+    box?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
   return (
     <>
       <PageHeader title="Chấm công" desc="Vào ca / Ra ca bằng mã QR ở quầy" />
@@ -291,6 +302,8 @@ function CheckIn() {
                       </Label>
                       <Textarea
                         id="out-note"
+                        aria-invalid={tried && noNote}
+                        className={tried && noNote ? "border-2 border-red-600" : ""}
                         maxLength={500}
                         placeholder={
                           outIsEarly(s)
@@ -300,19 +313,29 @@ function CheckIn() {
                         value={outNote}
                         onChange={(e) => setOutNote(e.target.value)}
                       />
+                      {tried && noNote && (
+                        <p role="alert" className="font-semibold text-red-700">
+                          Gõ lý do vào ô này rồi bấm Ra ca.
+                        </p>
+                      )}
                     </div>
                   )}
                   {s.stock && s.open.store_id && s.open.check_in && (
                     <LeavingStock store={s.open.store_id} since={s.open.check_in} />
                   )}
+                  {tried && missing.length > 0 && (
+                    <p role="alert" className="mb-2 text-sm font-semibold text-red-700">
+                      Chưa Ra ca được: còn {missing.length} ô lý do ở trên chưa điền.
+                    </p>
+                  )}
                   {s.count_first ? (
-                    <CountOrLeave disabled={outBlocked} onLeave={() => m.mutate("out")} />
+                    <CountOrLeave disabled={m.isPending} onLeave={leave} />
                   ) : (
                     <Button
                       size="lg"
                       className="h-auto min-h-12 w-full whitespace-normal"
-                      disabled={outBlocked}
-                      onClick={() => m.mutate("out")}
+                      disabled={m.isPending}
+                      onClick={leave}
                     >
                       {s.stock ? "Đã ghi đủ, Ra ca" : "Ra ca"}
                     </Button>
