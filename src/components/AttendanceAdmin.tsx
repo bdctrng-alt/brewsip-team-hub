@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -19,7 +20,9 @@ import {
   hm,
   canDecideOt,
   isDefaultOtReason,
+  otOnFix,
   outsideMinutes,
+  outsideOf,
   hoursText,
   makeUpOf,
   pendingOf,
@@ -729,10 +732,18 @@ function FixForm({
   const [reason, setReason] = useState("");
   const action = useServerFn(fixAttendance);
   const m = useSave(
-    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
-    ["v1-attendance-day", "v1-my-attendance"],
+    async (data: Parameters<typeof action>[0]["data"]) => {
+      const r = await action({ data });
+      if (r.ot_error)
+        toast.error(`Đã lưu giờ, nhưng chưa lưu được tăng ca: ${r.ot_error}`, { duration: 8000 });
+    },
+    OT_KEYS,
     onDone,
   );
+  const extra = outsideOf(defaults ? { start: defaults.in, end: defaults.out } : null, tin, tout);
+  const fix = otOnFix(record, extra);
+  // Ticked unless this shift's overtime was refused before.
+  const [payOt, setPayOt] = useState(!(record?.ot_reason && !record.ot_minutes));
   // A record keeps its own date; times are Hà Nội times on that date.
   const day = record?.date ?? date;
   return (
@@ -749,6 +760,7 @@ function FixForm({
           check_in: vnIso(day, tin),
           check_out: tout ? vnIso(day, tout) : null,
           reason,
+          ot: fix.ask ? (payOt ? Math.min(extra, 720) : 0) : fix.ot,
         });
       }}
     >
@@ -803,9 +815,23 @@ function FixForm({
           onChange={(e) => setReason(e.target.value)}
         />
       </div>
+      {fix.ask && (
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 sm:col-span-2">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-5 shrink-0"
+            checked={payOt}
+            onChange={(e) => setPayOt(e.target.checked)}
+          />
+          <span>
+            <b>Duyệt luôn tăng ca {hoursText(extra)}</b> (làm ngoài giờ ca). Bỏ tích nếu không tính
+            tăng ca.
+          </span>
+        </label>
+      )}
       <div className="flex gap-2 sm:col-span-2">
         <Button size="sm" disabled={m.isPending || !tin || !reason.trim() || (!!employees && !emp)}>
-          Lưu
+          {fix.ask && payOt ? "Lưu và duyệt tăng ca" : "Lưu"}
         </Button>
         <Button size="sm" type="button" variant="ghost" onClick={onDone}>
           Hủy

@@ -184,6 +184,8 @@ export const fixInput = z
     check_in: z.iso.datetime({ offset: true }),
     check_out: z.iso.datetime({ offset: true }).nullable(),
     reason: z.string().trim().min(1, "Cần ghi lý do sửa").max(500),
+    /** Overtime decided in the same save (0 = not paid); null = leave it as it is. */
+    ot: z.number().int().min(0).max(720).nullable().default(null),
   })
   .refine((v) => !v.check_out || v.check_out > v.check_in, {
     message: "Giờ ra phải sau giờ vào",
@@ -361,6 +363,30 @@ export function outsideMinutes(r: AttendanceRecord | null | undefined) {
   if (!r?.check_in || !r.check_out || !r.assignment_id) return 0;
   const raw = Math.round((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
   return Math.max(0, raw - r.paid_minutes);
+}
+/** The same minutes for times still being typed ("HH:MM", one day), before anything is saved. */
+export function outsideOf(
+  shift: { start: string; end: string } | null | undefined,
+  tin: string,
+  tout: string,
+) {
+  if (!shift || !tin || !tout) return 0;
+  const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const [a, b, s, e] = [min(tin), min(tout), min(shift.start), min(shift.end)];
+  if (b <= a) return 0;
+  return b - a - Math.max(0, Math.min(b, e) - Math.max(a, s));
+}
+/**
+ * Owner 2026-12-26: a manager who types the hours has already checked them, so overtime is decided in
+ * that same save instead of being asked again. "ask" = show the tick; otherwise `ot` is sent as it is.
+ */
+export function otOnFix(r: AttendanceRecord | null | undefined, extra: number) {
+  // Same hours outside the shift as before: an earlier decision stays.
+  if (r?.ot_reason && extra === outsideMinutes(r)) return { ask: false, ot: null };
+  if (extra > 10) return { ask: true, ot: null };
+  // Hours corrected down: what was approved before cannot stay above what was worked.
+  const before = r?.ot_reason ? (r.ot_minutes ?? 0) : 0;
+  return { ask: false, ot: before > extra ? extra : null };
 }
 /** Owner 2026-12-20 (SQL 47): the staff member explains extra time over 10 minutes until a manager decides. */
 export function canWriteOtNote(r: AttendanceRecord | null | undefined) {
