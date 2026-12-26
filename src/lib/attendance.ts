@@ -184,6 +184,8 @@ export const fixInput = z
     check_in: z.iso.datetime({ offset: true }),
     check_out: z.iso.datetime({ offset: true }).nullable(),
     reason: z.string().trim().min(1, "Cần ghi lý do sửa").max(500),
+    /** Overtime decided in the same save (0 = not paid); null = leave it as it is. */
+    ot: z.number().int().min(0).max(720).nullable().default(null),
   })
   .refine((v) => !v.check_out || v.check_out > v.check_in, {
     message: "Giờ ra phải sau giờ vào",
@@ -338,7 +340,13 @@ export function workedMinutes(r: AttendanceRecord) {
   if (!r.check_in || !r.check_out) return 0;
   return Math.floor((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
 }
-export type PendingItem = { date: string; name: string; what: string };
+export type PendingItem = {
+  /** The card on that day: the scheduled shift, or the punch itself when off schedule. */
+  id: string;
+  date: string;
+  name: string;
+  what: string;
+};
 
 /** Minutes worked outside the shift times that a manager has not decided on yet (0 = nothing). */
 /** Owner 2026-12-20: up to 10 minutes outside the shift is approved automatically (SQL 45); "Duyệt tăng ca"
@@ -355,6 +363,30 @@ export function outsideMinutes(r: AttendanceRecord | null | undefined) {
   if (!r?.check_in || !r.check_out || !r.assignment_id) return 0;
   const raw = Math.round((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
   return Math.max(0, raw - r.paid_minutes);
+}
+/** The same minutes for times still being typed ("HH:MM", one day), before anything is saved. */
+export function outsideOf(
+  shift: { start: string; end: string } | null | undefined,
+  tin: string,
+  tout: string,
+) {
+  if (!shift || !tin || !tout) return 0;
+  const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const [a, b, s, e] = [min(tin), min(tout), min(shift.start), min(shift.end)];
+  if (b <= a) return 0;
+  return b - a - Math.max(0, Math.min(b, e) - Math.max(a, s));
+}
+/**
+ * Owner 2026-12-26: a manager who types the hours has already checked them, so overtime is decided in
+ * that same save instead of being asked again. "ask" = show the tick; otherwise `ot` is sent as it is.
+ */
+export function otOnFix(r: AttendanceRecord | null | undefined, extra: number) {
+  // Same hours outside the shift as before: an earlier decision stays.
+  if (r?.ot_reason && extra === outsideMinutes(r)) return { ask: false, ot: null };
+  if (extra > 10) return { ask: true, ot: null };
+  // Hours corrected down: what was approved before cannot stay above what was worked.
+  const before = r?.ot_reason ? (r.ot_minutes ?? 0) : 0;
+  return { ask: false, ot: before > extra ? extra : null };
 }
 /** Owner 2026-12-20 (SQL 47): the staff member explains extra time over 10 minutes until a manager decides. */
 export function canWriteOtNote(r: AttendanceRecord | null | undefined) {
@@ -373,7 +405,8 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
   const out: PendingItem[] = [];
   for (const s of day.shifts) {
     const r = s.record;
-    const add = (what: string) => out.push({ date: day.date, name: s.name, what });
+    const add = (what: string) =>
+      out.push({ id: s.assignment_id, date: day.date, name: s.name, what });
     if (!r?.check_in) {
       if (s.ended && !s.leave_reason) add(`${s.shift_name}: vắng, chưa ghi nghỉ có phép`);
       continue;
@@ -394,12 +427,14 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
   for (const r of day.unscheduled) {
     if (r.check_in && !r.check_out)
       out.push({
+        id: r.id,
         date: day.date,
         name: r.name ?? "",
         what: "Ngoài lịch: chưa Ra ca, cần sửa giờ ra",
       });
     else if (r.pay_status === "pending")
       out.push({
+        id: r.id,
         date: day.date,
         name: r.name ?? "",
         what: `Ngoài lịch: ${hoursText(workedMinutes(r))}, chờ duyệt giờ`,

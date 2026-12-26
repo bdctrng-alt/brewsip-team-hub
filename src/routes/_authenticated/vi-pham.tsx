@@ -246,7 +246,11 @@ function Violations() {
                 </article>
               ))
             : query.data?.records.map((r) => (
-                <article key={r.id} className="rounded-xl border bg-card p-4">
+                <article
+                  key={r.id}
+                  className="rounded-xl border bg-card p-4"
+                  data-jump={r === approvable[0] ? "violation" : undefined}
+                >
                   <div className="flex justify-between gap-2">
                     <h2 className="font-medium">{r.rule_snapshot?.violation_name ?? "Vi phạm"}</h2>
                     <span className="rounded bg-muted px-2 py-1 text-xs">
