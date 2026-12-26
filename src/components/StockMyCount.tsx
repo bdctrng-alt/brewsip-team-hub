@@ -5,10 +5,20 @@ import { AmountFields, readAmount, STOCK } from "./StockQuick";
 import { useSave } from "./useSave";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { amount, entryHint, entryState, num, plain, type MyLine, type StockDay } from "@/lib/stock";
+import {
+  amount,
+  entryHint,
+  entryState,
+  notCounted,
+  num,
+  plain,
+  type MissingLine,
+  type MyLine,
+  type StockDay,
+} from "@/lib/stock";
 import { fixCount } from "@/lib/stock.functions";
 
-/** The numbers one sent oneself: tap an item, type what is left, save; until Ra ca, no reason asked (SQL 78). */
+/** The numbers one sent oneself, first what was left blank: tap an item, type what is left, save; until Ra ca, no reason asked (SQL 78). */
 export function MyCount({ d }: { d: StockDay }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -24,7 +34,7 @@ export function MyCount({ d }: { d: StockDay }) {
         onChange={(e) => setQ(e.target.value)}
       />
       <ul className="max-h-[60vh] divide-y overflow-y-auto rounded-lg border bg-background">
-        {count.mine
+        {[...notCounted(d), ...count.mine]
           .filter((l) => plain(l.item).includes(plain(q)))
           .map((l) => (
             <li key={l.item_id}>
@@ -35,9 +45,13 @@ export function MyCount({ d }: { d: StockDay }) {
                 onClick={() => setOpen(open === l.item_id ? null : l.item_id)}
               >
                 <span className="min-w-0 flex-1">{l.item}</span>
-                <b className="shrink-0">{amount(l)}</b>
+                {l.qty !== undefined ? (
+                  <b className="shrink-0">{amount(l)}</b>
+                ) : (
+                  <span className="shrink-0 text-sm text-amber-800">Chưa kiểm</span>
+                )}
                 <span className="shrink-0 text-sm text-primary underline">
-                  {open === l.item_id ? "Đóng" : "Sửa"}
+                  {open === l.item_id ? "Đóng" : l.qty !== undefined ? "Sửa" : "Điền"}
                 </span>
               </button>
               {open === l.item_id && (
@@ -50,21 +64,30 @@ export function MyCount({ d }: { d: StockDay }) {
   );
 }
 
-function FixMine({ count, l, onDone }: { count: string; l: MyLine; onDone: () => void }) {
+function FixMine({
+  count,
+  l,
+  onDone,
+}: {
+  count: string;
+  l: MyLine | MissingLine;
+  onDone: () => void;
+}) {
   const text = (n: number) => String(n).replace(".", ",");
-  const [qty, setQty] = useState(text(l.qty));
-  const [sub, setSub] = useState(l.sub_unit ? text(l.sub) : "");
+  const old = l.qty !== undefined ? l : null;
+  const [qty, setQty] = useState(old ? text(old.qty) : "");
+  const [sub, setSub] = useState(old?.sub_unit ? text(old.sub) : "");
   const fn = useServerFn(fixCount);
   const value = readAmount(qty, sub);
   const state = entryState(l, { qty, sub });
-  const same = value?.qty === l.qty && value.sub === l.sub;
+  const same = !!old && value?.qty === old.qty && value.sub === old.sub;
   const save = useSave(
     () => fn({ data: { count, item: l.item_id, reason: "", ...value! } }),
     [STOCK],
     onDone,
     {
-      doing: "Đang sửa…",
-      done: () => `Đã sửa ${l.item}: ${amount({ ...l, ...value! })}`,
+      doing: "Đang lưu…",
+      done: () => `${old ? "Đã sửa" : "Đã ghi"} ${l.item}: ${amount({ ...l, ...value! })}`,
     },
   );
   return (
@@ -83,7 +106,7 @@ function FixMine({ count, l, onDone }: { count: string; l: MyLine; onDone: () =>
       {state !== "ok" && <p className="text-sm text-amber-800">{entryHint(state, l)}</p>}
       <OperationError error={save.error} />
       <Button className="min-h-12 w-full" disabled={save.pending || state !== "ok" || same}>
-        {save.pending ? "Đang sửa…" : "Lưu"}
+        {save.pending ? "Đang lưu…" : "Lưu"}
       </Button>
     </form>
   );

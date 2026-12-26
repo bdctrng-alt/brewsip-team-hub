@@ -2,9 +2,17 @@ import { useState } from "react";
 import { CARD } from "./StockQuick";
 import { Button } from "./ui/button";
 import { dm, hm } from "@/lib/checklist";
-import { countCsv, netAmount, num, pieces, type Line, type StockReport } from "@/lib/stock";
+import {
+  countCsv,
+  netAmount,
+  num,
+  pieces,
+  type Line,
+  type MissingLine,
+  type StockReport,
+} from "@/lib/stock";
 
-type Fix = (l: Line, count: string) => void;
+type Fix = (l: Line | MissingLine, count: string) => void;
 
 /** How many items a part shows before "Xem cả". */
 const SHORT = 10;
@@ -24,6 +32,8 @@ export function CountLeft({
   onDate: (d: string) => void;
 }) {
   const [all, setAll] = useState(false);
+  const [blanks, setBlanks] = useState(false);
+  const missing = r.missing ?? [];
   const id = r.count_id;
   const last = r.last_count;
   const title = "Kiểm hàng: còn lại";
@@ -54,7 +64,8 @@ export function CountLeft({
     <section className={CARD} aria-label={title}>
       <h2 className="text-lg font-semibold">{title}</h2>
       <p className="text-sm text-muted-foreground">
-        {r.counted_by} kiểm lúc {hm(r.counted_at!)}, {r.lines.length} món. Bấm vào món để sửa số.
+        {r.counted_by} kiểm lúc {hm(r.counted_at!)}, {r.lines.length}
+        {missing.length > 0 && `/${r.lines.length + missing.length}`} món. Bấm vào món để sửa số.
       </p>
       <ul className="mt-2 divide-y">
         {list.map((l) => {
@@ -83,7 +94,36 @@ export function CountLeft({
           );
         })}
       </ul>
+      {blanks && missing.length > 0 && (
+        <>
+          <h3 className="mt-4 font-semibold">Chưa kiểm ({missing.length} món)</h3>
+          <ul className="divide-y">
+            {missing.map((l) => (
+              <li key={l.item_id}>
+                <button
+                  type="button"
+                  className="flex min-h-11 w-full items-center justify-between gap-3 py-1.5 text-left"
+                  aria-label={`Điền ${l.item}`}
+                  onClick={() => onFix(l, id)}
+                >
+                  <span className="min-w-0">{l.item}</span>
+                  <span className="shrink-0 text-sm text-amber-800">Chưa kiểm</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
+        {missing.length > 0 && !blanks && (
+          <Button
+            variant="outline"
+            className="min-h-11 text-amber-800"
+            onClick={() => setBlanks(true)}
+          >
+            Xem {missing.length} món chưa kiểm
+          </Button>
+        )}
         {r.lines.length > list.length && (
           <Button variant="outline" className="min-h-11" onClick={() => setAll(true)}>
             Xem cả {r.lines.length} món
@@ -112,7 +152,9 @@ export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
   // Loose grams were counted, but nobody said how many make one pack.
   const unset = r.lines.filter((l) => l.total === null);
   const missing = [...new Set(unset.map((l) => `1 ${l.unit} bằng bao nhiêu ${l.sub_unit}`))];
-  const days = Math.max(1, ...lines.map((l) => l.days ?? 1));
+  // Items left blank some evening run over more days than the others.
+  const spans = new Set(lines.map((l) => l.days ?? 1));
+  const days = spans.size === 1 ? [...spans][0]! : 1;
   const text = !r.count_id
     ? today
       ? "Có số sau khi ca tối kiểm hàng."
@@ -131,7 +173,12 @@ export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
       <ul className="mt-2 divide-y">
         {shown.map((l) => (
           <li key={l.item_id} className="flex min-h-11 items-center justify-between gap-3 py-1.5">
-            <span className="min-w-0">{l.item}</span>
+            <span className="min-w-0">
+              {l.item}
+              {spans.size > 1 && (l.days ?? 1) > 1 && (
+                <span className="block text-sm text-muted-foreground">trong {l.days} ngày</span>
+              )}
+            </span>
             <b className="shrink-0 text-lg">
               {num(pieces(l, l.used) ?? l.used!)} {pieces(l, l.used) === null ? l.unit : l.sub_unit}
             </b>

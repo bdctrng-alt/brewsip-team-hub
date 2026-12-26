@@ -54,7 +54,7 @@ select t('cancel an order', p(6,format('select brewsip_stock_order_cancel(%L)',o
 
 -- Counting. The first night everything is due.
 select t('staff not before 17:00 '||e, e like '%17 giờ%') from cnt(6,200,'01:4') e;
-select t('no blanks '||e, e like '%Chưa nhập “Sua tuoi”%') from cnt(4,200,'01:4,110|03:640|04:3|05:16,25') e;
+select t('not all blank '||e, e like '%Chưa nhập số của món nào%') from cnt(4,200,'99:1') e;
 select t('lighter than the box '||e, e like '%nhẹ hơn cả vỏ hộp%') from cnt(4,200,'01:4,110|02:15|03:90|04:3|05:16,25') e;
 select t('first count', cnt(4,200,'01:4,110|02:15|03:640|04:3|05:16,25')='OK');
 select t('4 gói + 110 g with 10 g box = 5', (ln(1)->>'total')::numeric=5 and ln(1)->>'used' is null);
@@ -280,6 +280,32 @@ update attendance_records set check_out_at=now() where employee_id in (select id
 set role authenticated;
 select t('after Ra ca: only Quản lý', fixc(6,785,781,21,'') like '%trước khi Ra ca%' and jsonb_typeof(mine(6))='null' and fixc(4,785,781,21,'đếm lại')='OK');
 reset role;
+-- 83: blank = not counted. 831 is counted, 832 left blank and filled in later, 833 filled in by Quản lý, 834 is of store B.
+update stock_items set is_active=false where store_id=u(901);
+update stock_counts set voided_at=now(),voided_by=u(4) where store_id=u(901) and work_date='2026-12-23' and voided_at is null;
+select public.act(4);
+set role authenticated;
+select t('items for 83', stk(831,'{"name":"G sua","unit":"hộp","count_every":"day"}')='OK' and stk(832,'{"name":"G rich","unit":"hộp","count_every":"day"}')='OK' and stk(833,'{"name":"G kem","kind":"made","unit":"g","count_every":"day","batch_unit":"âu","shelf_hours":72}')='OK' and stk(834,'{"name":"G sua","unit":"hộp","count_every":"day"}',902)='OK');
+reset role;
+insert into stock_count_lines(count_id,item_id,qty,sub,tare,unit,total) values(n(780),n(831),20,0,0,'hộp',20),(n(780),n(832),9,0,0,'hộp',9);
+update stock_items set created_at=now()-interval '3 days' where id in (n(831),n(832),n(833));
+insert into stock_moves(id,store_id,item_id,action,work_date,actor_id,qty,sub,unit,at) values(n(836),u(901),n(833),'make','2026-12-23',u(6),1,0,'âu',now()-interval '1 hour');
+create function miss() returns text language sql as $$ select string_agg(x->>'item',',') from jsonb_array_elements(v(4,'brewsip_stock_report(u(901))')->'missing') x $$;
+grant execute on function miss() to authenticated;
+set role authenticated;
+select t('sent with one item', cnt(4,830,'31:15')='OK' or p(4,$$select brewsip_stock_count(n(830),u(901),jsonb_build_object(n(831),jsonb_build_object('qty',15)))$$)='OK');
+select t('blank has no line and is listed, not 0', ln(832) is null and ln(833) is null and miss()='G rich,G kem' and (ln(831)->>'used')::numeric=5);
+select t('blank is not "đã hết": still the 9 of the night before', nd(832) is null or nd(832)->>'why' is null);
+reset role; select t('blank ends no batch', finished_at is null) from stock_moves where id=n(836);
+update stock_counts set actor_id=u(6) where id=n(830);
+update attendance_records set check_out_at=null where employee_id in (select id from employees where user_id=u(6)) and work_date='2026-12-23';
+set role authenticated;
+select t('the sender fills in the rest', fixc(6,830,832,7,'')='OK' and (ln(832)->>'used')::numeric=2 and miss()='G kem');
+select t('history says it was not counted', (v(4,'brewsip_stock_report(u(901))')->'changes'->0) @> '{"what":"count_fix","old":"chưa kiểm","new":"7 hộp"}');
+select t('item of another store refused '||fixc(6,830,834,7,''), fixc(6,830,834,7,'') like '%Không tìm thấy%');
+select t('a colleague cannot fill in', fixc(7,830,833,0,'') like '%Chỉ Quản lý%');
+select t('Quản lý fills in, with a reason', fixc(4,830,833,0,'') like '%lý do%' and fixc(4,830,833,0,'hết')='OK' and coalesce(miss(),'')='');
+reset role; select t('0 ends the batch', finished_at is not null) from stock_moves where id=n(836);
 select t('anon has nothing', not exists(select 1 from pg_proc where proname like 'brewsip\_stock%' and has_function_privilege('anon',oid,'execute')));
 select t('helpers closed', not exists(select 1 from pg_proc where proname like 'v1\_stock%' and has_function_privilege('authenticated',oid,'execute')));
 \echo done stock.test

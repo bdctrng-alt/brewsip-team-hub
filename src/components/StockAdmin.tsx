@@ -21,6 +21,7 @@ import {
   type Action,
   type Change,
   type Line,
+  type MissingLine,
   type Move,
   type Need,
   type StockReport,
@@ -39,7 +40,7 @@ function useStockReport(store: string, date?: string) {
 }
 type Fixing =
   | { kind: "move"; m: Move }
-  | { kind: "line"; l: Line; count: string }
+  | { kind: "line"; l: Line | MissingLine; count: string }
   | { kind: "reopen"; count: string }
   | null;
 
@@ -297,6 +298,7 @@ function Row({
 }
 function FixForm({ f, onClose }: { f: NonNullable<Fixing>; onClose: () => void }) {
   const old = f.kind === "move" ? f.m : f.kind === "line" ? f.l : null;
+  const blank = old !== null && old.qty === undefined;
   const text = (n: number | undefined) => (n ? num2(n) : "");
   const [qty, setQty] = useState(text(old?.qty));
   const [sub, setSub] = useState(text(old?.sub));
@@ -319,11 +321,13 @@ function FixForm({ f, onClose }: { f: NonNullable<Fixing>; onClose: () => void }
   return (
     <Dialog open onOpenChange={(o) => !o && !save.pending && onClose()}>
       <DialogContent>
-        <DialogTitle>{old ? `Sửa ${old.item}` : "Cho kiểm lại"}</DialogTitle>
+        <DialogTitle>{old ? `${blank ? "Điền" : "Sửa"} ${old.item}` : "Cho kiểm lại"}</DialogTitle>
         <DialogDescription>
-          {old
-            ? "Số cũ vẫn được giữ trong lịch sử sửa."
-            : "Nhân viên kiểm lại từ đầu. Lần kiểm cũ không tính nữa."}
+          {blank
+            ? "Món này lúc kiểm bị để trống."
+            : old
+              ? "Số cũ vẫn được giữ trong lịch sử sửa."
+              : "Nhân viên kiểm lại từ đầu. Lần kiểm cũ không tính nữa."}
           {f.kind === "line" && f.l.tare > 0 && ` Gõ số cân cả vỏ (vỏ ${num(f.l.tare)}).`}
         </DialogDescription>
         <form

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CountLeft, CountUsed } from "@/components/StockResult";
-import type { Line, StockReport } from "@/lib/stock";
+import { countCsv, type Line, type StockReport } from "@/lib/stock";
 
 const line = (item: string, area: string, qty: number, more: Partial<Line> = {}): Line => ({
   item_id: item,
@@ -79,6 +79,30 @@ describe("Kết quả kiểm hàng", () => {
     expect(used.textContent).toContain("Cốc M71 cái");
     expect(used.textContent).toContain("Cốc L1 cái");
     expect(used.textContent).toContain("1 dây bằng bao nhiêu cái, 1 gói bằng bao nhiêu g");
+  });
+  it("lists what was left blank apart, never as Hết", () => {
+    const fix = vi.fn();
+    const blank = { item_id: "r", item: "Rich", unit: "hộp", sub_unit: null, tare: 0 };
+    const r = {
+      ...report([
+        line("Sữa tươi", "Tủ mát", 15, { used: 4, days: 1 }),
+        line("Base", "Tủ mát", 2, { used: 3, days: 3 }),
+      ]),
+      missing: [blank],
+    };
+    render(<CountLeft r={r} today onFix={fix} onReopen={vi.fn()} onDate={vi.fn()} />);
+    expect(screen.getByText(/2\/3 món/)).toBeTruthy();
+    expect(screen.queryByText("Rich")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Xem 1 món chưa kiểm" }));
+    const row = screen.getByRole("button", { name: "Điền Rich" });
+    expect(row.textContent).toBe("RichChưa kiểm");
+    fireEvent.click(row);
+    expect(fix).toHaveBeenCalledWith(blank, "c1");
+    render(<CountUsed r={r} today />);
+    const used = screen.getByRole("region", { name: "Nguyên liệu đã dùng" }).textContent;
+    expect(used).toContain("Basetrong 3 ngày3 hộp");
+    expect(used).toContain("Sữa tươi4 hộp");
+    expect(countCsv(r)).toContain('"Rich";"hộp";"";"chưa kiểm"');
   });
   it("says why the first count has nothing used yet", () => {
     render(<CountUsed r={first} today />);
