@@ -4,7 +4,7 @@ import { MyCount } from "./StockMyCount";
 import { StockQuick, useStockDay, type Part } from "./StockQuick";
 import { Button } from "./ui/button";
 import { hm } from "@/lib/checklist";
-import { shiftNotes } from "@/lib/stock";
+import { notCounted, shiftNotes } from "@/lib/stock";
 
 const ROWS: { part: Part; title: string }[] = [
   { part: "in", title: "Nhập hàng" },
@@ -66,7 +66,10 @@ export function LeavingStock({
             <span className="min-w-0 flex-1">
               <b className="block">Kiểm hàng</b>
               <span className="block text-sm text-muted-foreground">
-                Bạn đã gửi lúc {hm(d.count.at)}. Vừa bán thêm thì sửa lại số.
+                Bạn đã gửi lúc {hm(d.count.at)}.{" "}
+                {notCounted(d).length > 0
+                  ? `Còn ${notCounted(d).length} món chưa kiểm.`
+                  : "Vừa bán thêm thì sửa lại số."}
               </span>
             </span>
             <Button
