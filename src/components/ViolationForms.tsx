@@ -26,6 +26,8 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
+import { formatDay } from "@/lib/employee-labels";
+import { PointsBox, StatusBadge, statusLabels } from "./ViolationCard";
 import { usePerformanceWrite, ViolationUpload, EvidenceButton } from "./PerformanceUI";
 const selectClass = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 export function RuleForm({
@@ -152,6 +154,8 @@ export function ReportForm({
   const [rule, setRule] = useState("");
   const [date, setDate] = useState("");
   const [text, setText] = useState("");
+  const person = employees.find((v) => v.id === employee);
+  const picked = rules.find((v) => v.id === rule);
   const action = useServerFn(createViolation);
   const m = usePerformanceWrite(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
@@ -206,6 +210,12 @@ export function ReportForm({
             </option>
           ))}
       </select>
+      {person && picked && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
+          <b>{person.full_name}</b> sẽ bị trừ <b>{picked.point_deduction} điểm</b> khi biên bản được
+          duyệt.
+        </p>
+      )}
       <Label htmlFor="incident">Ngày xảy ra</Label>
       <Input
         id="incident"
@@ -229,12 +239,6 @@ export function ReportForm({
       <Button disabled={m.isPending}>Lưu biên bản</Button>
     </form>
   );
-}
-export const statusLabels = { pending: "Chờ duyệt", approved: "Đã duyệt", rejected: "Từ chối" };
-/** dd/mm/yyyy from a yyyy-mm-dd date. */
-export function formatDay(d: string) {
-  const [y, m, day] = d.split("-");
-  return y && m && day ? `${day}/${m}/${y}` : d;
 }
 function eventLabel(type: string, to: string, reason?: string | null) {
   if (type === "reported") return "Lập biên bản";
@@ -316,38 +320,45 @@ export function ViolationDetail({
       {query.error && <p role="alert">{query.error.message}</p>}
       {r && (
         <>
-          <h3 className="font-medium">
-            {r.rule_snapshot?.violation_name ?? "Vi phạm"} · {statusLabels[r.status]}
-          </h3>
-          <p className="text-sm">
-            Ngày {formatDay(r.incident_date)} · trừ {r.rule_snapshot?.point_deduction} điểm{" "}
-            {r.status === "approved"
-              ? ""
-              : r.status === "rejected"
-                ? "(không tính vì bị từ chối)"
-                : "(chưa tính, đang chờ duyệt)"}
-          </p>
-          <div className="rounded-lg border bg-muted/40 p-3" aria-label="Người vi phạm">
-            <h4 className="mb-2 text-sm font-semibold">Người vi phạm</h4>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt className="text-muted-foreground">Họ tên</dt>
-              <dd className="font-medium">
-                {v?.full_name ?? name ?? "Không hiển thị"}
+          <div className="flex items-start justify-between gap-3" aria-label="Người vi phạm">
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-xs text-muted-foreground">Người vi phạm</p>
+              <h3 className="break-words text-xl font-bold leading-snug">
+                {v?.full_name ?? name ?? "Không hiển thị tên"}
                 {own && " (bạn)"}
-              </dd>
-              <dt className="text-muted-foreground">Mã nhân viên</dt>
-              <dd>{v?.employee_code || "—"}</dd>
-              <dt className="text-muted-foreground">Vị trí</dt>
-              <dd>{v?.position || "—"}</dd>
-              <dt className="text-muted-foreground">Cửa hàng</dt>
-              <dd>{access?.stores.find((s) => s.id === r.store_id)?.store_name ?? "—"}</dd>
-              <dt className="text-muted-foreground">Người lập</dt>
-              <dd>
-                <PersonName id={r.reported_by} />
-              </dd>
-            </dl>
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {[
+                  v?.employee_code,
+                  v?.position,
+                  access?.stores.find((s) => s.id === r.store_id)?.store_name,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              <StatusBadge status={r.status} />
+            </div>
+            <PointsBox large points={r.rule_snapshot?.point_deduction} status={r.status} />
           </div>
-          <p className="whitespace-pre-wrap text-sm">{r.description}</p>
+          {r.status !== "approved" && (
+            <p className="text-sm text-muted-foreground">
+              {r.status === "pending"
+                ? "Chỉ trừ điểm khi biên bản được duyệt."
+                : "Biên bản này không bị trừ điểm."}
+            </p>
+          )}
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-y py-3 text-sm">
+            <dt className="text-muted-foreground">Lỗi</dt>
+            <dd className="font-semibold">{r.rule_snapshot?.violation_name ?? "Vi phạm"}</dd>
+            <dt className="text-muted-foreground">Ngày xảy ra</dt>
+            <dd>{formatDay(r.incident_date)}</dd>
+            <dt className="text-muted-foreground">Người lập</dt>
+            <dd>
+              <PersonName id={r.reported_by} />
+            </dd>
+            <dt className="text-muted-foreground">Nội dung</dt>
+            <dd className="whitespace-pre-wrap break-words">{r.description}</dd>
+          </dl>
           <div className="rounded-lg border p-3 text-sm" aria-label="Giải trình của nhân viên">
             <p className="font-medium">Giải trình của nhân viên</p>
             <p className="whitespace-pre-wrap">{r.employee_explanation ?? "Chưa có"}</p>

@@ -13,14 +13,9 @@ import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  RuleForm,
-  ReportForm,
-  ViolationDetail,
-  statusLabels,
-  formatDay,
-  RuleHistory,
-} from "@/components/ViolationForms";
+import { RuleForm, ReportForm, ViolationDetail, RuleHistory } from "@/components/ViolationForms";
+import { ViolationCard, statusLabels } from "@/components/ViolationCard";
+import { formatDay } from "@/lib/employee-labels";
 
 export const Route = createFileRoute("/_authenticated/vi-pham")({
   validateSearch: z.object({
@@ -129,10 +124,10 @@ function Violations() {
         )}
       </div>
       <PickStoreNotice what="lập biên bản vi phạm" />
-      <div className="mb-4 grid gap-2 sm:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 items-end gap-2 sm:grid-cols-4">
         <select
           aria-label="Lọc trạng thái"
-          className="h-10 rounded-md border bg-background px-2"
+          className="h-10 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm"
           value={search.status}
           onChange={(e) => navigate({ search: (p) => ({ ...p, status: e.target.value, page: 1 }) })}
         >
@@ -145,7 +140,7 @@ function Violations() {
         </select>
         <select
           aria-label="Lọc nhân viên"
-          className="h-10 rounded-md border bg-background px-2"
+          className="h-10 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm"
           value={search.employee}
           onChange={(e) =>
             navigate({ search: (p) => ({ ...p, employee: e.target.value, page: 1 }) })
@@ -158,18 +153,26 @@ function Violations() {
             </option>
           ))}
         </select>
-        <Input
-          aria-label="Vi phạm từ ngày"
-          type="date"
-          value={search.from}
-          onChange={(e) => navigate({ search: (p) => ({ ...p, from: e.target.value, page: 1 }) })}
-        />
-        <Input
-          aria-label="Vi phạm đến ngày"
-          type="date"
-          value={search.to}
-          onChange={(e) => navigate({ search: (p) => ({ ...p, to: e.target.value, page: 1 }) })}
-        />
+        <label className="min-w-0 text-xs text-muted-foreground">
+          Từ ngày
+          <Input
+            aria-label="Vi phạm từ ngày"
+            type="date"
+            className="min-w-0 text-foreground"
+            value={search.from}
+            onChange={(e) => navigate({ search: (p) => ({ ...p, from: e.target.value, page: 1 }) })}
+          />
+        </label>
+        <label className="min-w-0 text-xs text-muted-foreground">
+          Đến ngày
+          <Input
+            aria-label="Vi phạm đến ngày"
+            type="date"
+            className="min-w-0 text-foreground"
+            value={search.to}
+            onChange={(e) => navigate({ search: (p) => ({ ...p, to: e.target.value, page: 1 }) })}
+          />
+        </label>
       </div>
       <p className="mb-4 text-xs text-muted-foreground">
         Chỉ biên bản đã duyệt mới bị trừ điểm KPI (ảnh hưởng tiền thưởng). Không trừ lương.
@@ -193,8 +196,8 @@ function Violations() {
                 text: (
                   <>
                     <b>{employees.find((e) => e.id === r.employee_id)?.full_name}</b> ·{" "}
-                    {formatDay(r.incident_date)} · {r.rule_snapshot?.violation_name} (trừ{" "}
-                    {r.rule_snapshot?.point_deduction} điểm)
+                    {formatDay(r.incident_date)} · {r.rule_snapshot?.violation_name} ·{" "}
+                    <b>trừ {r.rule_snapshot?.point_deduction} điểm</b>
                     <span className="block text-muted-foreground">{r.description}</span>
                     {r.employee_explanation && (
                       <span className="block">
@@ -246,34 +249,25 @@ function Violations() {
                 </article>
               ))
             : query.data?.records.map((r) => (
-                <article
-                  key={r.id}
-                  className="rounded-xl border bg-card p-4"
-                  data-jump={r === approvable[0] ? "violation" : undefined}
-                >
-                  <div className="flex justify-between gap-2">
-                    <h2 className="font-medium">{r.rule_snapshot?.violation_name ?? "Vi phạm"}</h2>
-                    <span className="rounded bg-muted px-2 py-1 text-xs">
-                      {statusLabels[r.status]}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {employees.find((e) => e.id === r.employee_id)?.full_name ??
-                      "Nhân viên không còn ở cửa hàng này"}{" "}
-                    · {formatDay(r.incident_date)} · trừ {r.rule_snapshot?.point_deduction} điểm
-                  </p>
-                  <p className="my-2 line-clamp-2 text-sm">{r.description}</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
+                <div key={r.id} data-jump={r === approvable[0] ? "violation" : undefined}>
+                  <ViolationCard
+                    record={r}
+                    name={
+                      employees.find((e) => e.id === r.employee_id)?.full_name ??
+                      "Nhân viên không còn ở cửa hàng này"
+                    }
+                    store={
+                      store === "all"
+                        ? access?.stores.find((s) => s.id === r.store_id)?.store_name
+                        : undefined
+                    }
+                    selected={detail === r.id}
+                    onOpen={() => {
                       setDetail(r.id);
                       setForm(null);
                     }}
-                  >
-                    Xem biên bản
-                  </Button>
-                </article>
+                  />
+                </div>
               ))}
           {query.data &&
             (search.tab === "rules" ? !query.data.rules.length : !query.data.records.length) && (
