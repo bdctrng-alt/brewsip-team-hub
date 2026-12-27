@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { approveViolations, listViolations } from "@/lib/performance.functions";
 import { canManageRule, type Rule } from "@/lib/performance";
@@ -13,6 +14,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RuleForm, ReportForm, ViolationDetail, RuleHistory } from "@/components/ViolationForms";
 import { ViolationCard, statusLabels } from "@/components/ViolationCard";
 import { formatDay } from "@/lib/employee-labels";
@@ -46,6 +48,7 @@ function Violations() {
   const { store } = useStore();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const onRules = search.tab === "rules";
   const [form, setForm] = useState<"rule" | "report" | null>(null);
   const [editing, setEditing] = useState<Rule>();
   const [detail, setDetail] = useState(search.id);
@@ -93,87 +96,107 @@ function Violations() {
   );
   return (
     <>
-      <PageHeader title="Vi phạm" desc="Ghi lỗi, nhân viên giải thích, quản lý duyệt" />
+      <PageHeader
+        title="Vi phạm"
+        desc="Ghi lỗi, nhân viên giải thích, quản lý duyệt"
+        // One button, for the open tab: writing a report, or adding a rule to the list.
+        action={
+          onRules
+            ? canManageRule(access, store === "all" ? null : store) && (
+                <Button
+                  onClick={() => {
+                    setEditing(undefined);
+                    setForm("rule");
+                  }}
+                >
+                  <Plus /> Thêm lỗi
+                </Button>
+              )
+            : store !== "all" &&
+              can(access, "violations.report", store) && (
+                <Button onClick={() => setForm("report")}>
+                  <Plus /> Lập biên bản
+                </Button>
+              )
+        }
+      />
       <ViolationNotice />
-      <div className="mb-4 flex flex-wrap gap-2">
-        <Button
-          variant={search.tab !== "rules" ? "default" : "outline"}
-          onClick={() => navigate({ search: (p) => ({ ...p, tab: "records" }) })}
-        >
-          Biên bản
-        </Button>
-        <Button
-          variant={search.tab === "rules" ? "default" : "outline"}
-          onClick={() => navigate({ search: (p) => ({ ...p, tab: "rules" }) })}
-        >
-          Danh sách lỗi và điểm trừ
-        </Button>
-        {canManageRule(access, store === "all" ? null : store) && (
-          <Button
-            variant="outline"
-            onClick={() => {
-              setEditing(undefined);
-              setForm("rule");
-            }}
-          >
-            Thêm lỗi
-          </Button>
-        )}
-        {store !== "all" && can(access, "violations.report", store) && (
-          <Button onClick={() => setForm("report")}>Lập biên bản</Button>
-        )}
-      </div>
-      <PickStoreNotice what="lập biên bản vi phạm" />
-      <div className="mb-4 grid grid-cols-2 items-end gap-2 sm:grid-cols-4">
-        <select
-          aria-label="Lọc trạng thái"
-          className="h-10 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm"
-          value={search.status}
-          onChange={(e) => navigate({ search: (p) => ({ ...p, status: e.target.value, page: 1 }) })}
-        >
-          <option value="">Tất cả</option>
-          {Object.entries(statusLabels).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Lọc nhân viên"
-          className="h-10 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm"
-          value={search.employee}
-          onChange={(e) =>
-            navigate({ search: (p) => ({ ...p, employee: e.target.value, page: 1 }) })
-          }
-        >
-          <option value="">Tất cả nhân viên</option>
-          {employees.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.full_name}
-            </option>
-          ))}
-        </select>
-        <label className="min-w-0 text-xs text-muted-foreground">
-          Từ ngày
-          <Input
-            aria-label="Vi phạm từ ngày"
-            type="date"
-            className="min-w-0 text-foreground"
-            value={search.from}
-            onChange={(e) => navigate({ search: (p) => ({ ...p, from: e.target.value, page: 1 }) })}
-          />
-        </label>
-        <label className="min-w-0 text-xs text-muted-foreground">
-          Đến ngày
-          <Input
-            aria-label="Vi phạm đến ngày"
-            type="date"
-            className="min-w-0 text-foreground"
-            value={search.to}
-            onChange={(e) => navigate({ search: (p) => ({ ...p, to: e.target.value, page: 1 }) })}
-          />
-        </label>
-      </div>
+      <Tabs
+        value={onRules ? "rules" : "records"}
+        onValueChange={(tab) => {
+          // What is open beside the list belongs to the tab being left.
+          setForm(null);
+          setDetail("");
+          setHistory("");
+          navigate({ search: (p) => ({ ...p, tab, id: "" }) });
+        }}
+      >
+        <TabsList className="mb-4">
+          <TabsTrigger value="records">Biên bản</TabsTrigger>
+          <TabsTrigger value="rules">Danh sách lỗi và điểm trừ</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {!onRules && (
+        <>
+          <PickStoreNotice what="lập biên bản vi phạm" />
+          <div className="mb-4 grid grid-cols-2 items-end gap-2 sm:grid-cols-4">
+            <select
+              aria-label="Lọc trạng thái"
+              className="h-10 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm"
+              value={search.status}
+              onChange={(e) =>
+                navigate({ search: (p) => ({ ...p, status: e.target.value, page: 1 }) })
+              }
+            >
+              <option value="">Tất cả</option>
+              {Object.entries(statusLabels).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Lọc nhân viên"
+              className="h-10 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm"
+              value={search.employee}
+              onChange={(e) =>
+                navigate({ search: (p) => ({ ...p, employee: e.target.value, page: 1 }) })
+              }
+            >
+              <option value="">Tất cả nhân viên</option>
+              {employees.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.full_name}
+                </option>
+              ))}
+            </select>
+            <label className="min-w-0 text-xs text-muted-foreground">
+              Từ ngày
+              <Input
+                aria-label="Vi phạm từ ngày"
+                type="date"
+                className="min-w-0 text-foreground"
+                value={search.from}
+                onChange={(e) =>
+                  navigate({ search: (p) => ({ ...p, from: e.target.value, page: 1 }) })
+                }
+              />
+            </label>
+            <label className="min-w-0 text-xs text-muted-foreground">
+              Đến ngày
+              <Input
+                aria-label="Vi phạm đến ngày"
+                type="date"
+                className="min-w-0 text-foreground"
+                value={search.to}
+                onChange={(e) =>
+                  navigate({ search: (p) => ({ ...p, to: e.target.value, page: 1 }) })
+                }
+              />
+            </label>
+          </div>
+        </>
+      )}
       <p className="mb-4 text-xs text-muted-foreground">
         Chỉ biên bản đã duyệt mới bị trừ điểm KPI (ảnh hưởng tiền thưởng). Không trừ lương.
       </p>
@@ -188,7 +211,7 @@ function Violations() {
       )}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
         <div className="space-y-3">
-          {search.tab !== "rules" && (
+          {!onRules && (
             <BulkApprove
               what="biên bản"
               items={approvable.map((r) => ({
@@ -219,7 +242,7 @@ function Violations() {
               keys={["v1-violations", "v1-violation", "v1-performance", "v1-inbox"]}
             />
           )}
-          {search.tab === "rules"
+          {onRules
             ? query.data?.rules.map((r) => (
                 <article key={r.id} className="rounded-xl border bg-card p-4">
                   <h2 className="font-medium">{r.violation_name}</h2>
@@ -269,13 +292,12 @@ function Violations() {
                   />
                 </div>
               ))}
-          {query.data &&
-            (search.tab === "rules" ? !query.data.rules.length : !query.data.records.length) && (
-              <p className="rounded-xl border p-8 text-center text-muted-foreground">
-                Không có gì để hiện.
-              </p>
-            )}
-          {search.tab !== "rules" && (
+          {query.data && (onRules ? !query.data.rules.length : !query.data.records.length) && (
+            <p className="rounded-xl border p-8 text-center text-muted-foreground">
+              Không có gì để hiện.
+            </p>
+          )}
+          {!onRules && (
             <div className="flex items-center gap-3">
               <Button
                 variant="outline"
