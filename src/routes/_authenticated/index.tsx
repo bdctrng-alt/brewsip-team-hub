@@ -14,6 +14,7 @@ import { getOperationalProgress } from "@/lib/operations.functions";
 import { getDashboard, getMyPay } from "@/lib/v1.functions";
 import { getMyShifts } from "@/lib/schedule.functions";
 import { addDays, dayLabel } from "@/lib/schedule";
+import { BirthdayNotice } from "@/components/BirthdayNotice";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ViolationNotice } from "@/components/ViolationNotice";
 import { PushPrompt } from "@/components/PushNotices";
@@ -153,6 +154,7 @@ function StoreDashboard() {
         title="Tổng quan"
         desc={storeName ? `Cửa hàng Brewsip ${storeName}` : "Toàn bộ chuỗi Brewsip Coffee"}
       />
+      <BirthdayNotice />
       <PushPrompt />
       <ApprovalInbox />
       <StoreComparison />
