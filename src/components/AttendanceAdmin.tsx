@@ -10,7 +10,6 @@ import {
   getAttendanceDay,
   listKiosks,
   approveOvertime,
-  markLate,
   markEarly,
   markShiftLeave,
   revokeKiosk,
@@ -41,6 +40,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AttendanceMonth } from "@/components/AttendanceMonth";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { LateLevel } from "@/components/LateLevel";
 import { useAttendanceDays } from "@/components/useAttendanceDays";
 import { BulkApprove } from "@/components/BulkApprove";
 import { useSave } from "@/components/useSave";
@@ -124,8 +124,8 @@ export function AttendanceTab({
             </Button>
           </div>
           <p className="text-sm text-muted-foreground">
-            {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); bấm
-            Có phép / Không phép, Không phép sẽ tự tạo vi phạm và trừ điểm. Giờ công chỉ tính trong
+            {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); chọn
+            mức theo lúc bạn đó nhắn xin trên Zalo, app tự trừ đúng số điểm. Giờ công chỉ tính trong
             giờ ca; quên Ra ca hoặc chấm công ngoài lịch thì chưa tính giờ cho tới khi quản lý duyệt
             (không ai tự duyệt cho mình, trừ Owner); làm ngoài giờ ca không quá 10 phút được tự
             duyệt tăng ca, quá 10 phút thì quản lý duyệt. Làm liền nhiều ca thì chỉ cần Vào ca đầu
@@ -408,8 +408,8 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
         </div>
       )}
       {r?.forgot_out && !r.self && <ConfirmOut r={r} store={store} />}
-      {r?.late && <LateMark r={r} />}
-      {r?.early && <LateMark r={r} kind="early" />}
+      {r?.late && <LateLevel key={`${r.late_status}-${r.late_asked}`} r={r} />}
+      {r?.early && <EarlyMark r={r} />}
       {r && <History r={r} />}
       {extra === "ot" && r && <OtForm r={r} onDone={() => setExtra(null)} />}
       {extra === "leave" && <LeaveForm s={s} onDone={() => setExtra(null)} />}
@@ -467,14 +467,11 @@ function ConfirmOut({ r, store }: { r: AttendanceRecord; store: string }) {
   );
 }
 
-// A check-in more than 10 minutes late: the manager marks it có phép or không phép (SQL 37/38).
-// "Không phép" files an approved violation with the store's "Đi muộn …" rule for those minutes;
-// changing the mark cancels it.
-// SQL 51: the same for Ra ca more than 10 minutes before the shift end ("Cho phép" / "Không cho phép").
-function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "early" }) {
+// SQL 51: Ra ca more than 10 minutes before the shift end. "Không cho phép" files an approved violation with
+// the store's "Về sớm …" rule for those minutes; changing the mark cancels it.
+function EarlyMark({ r }: { r: AttendanceRecord }) {
   const [reason, setReason] = useState("");
-  const early = kind === "early";
-  const action = useServerFn(early ? markEarly : markLate);
+  const action = useServerFn(markEarly);
   const m = useSave(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
     ["v1-attendance-day", "v1-my-attendance"],
@@ -482,11 +479,11 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
   );
   const set = (status: "excused" | "unexcused" | "clear") =>
     m.mutate({ record: r.id, status, reason });
-  const st = (early ? r.early_status : r.late_status) ?? null;
-  const by = early ? r.early_by_name : r.late_by_name;
-  const why = early ? r.early_reason : r.late_reason;
-  const yes = early ? "Cho phép" : "Có phép";
-  const no = early ? "Không cho phép" : "Không phép";
+  const st = r.early_status ?? null;
+  const by = r.early_by_name;
+  const why = r.early_reason;
+  const yes = "Cho phép";
+  const no = "Không cho phép";
   return (
     <div
       className={`mt-2 rounded-lg border p-2 ${
@@ -498,23 +495,21 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
       }`}
     >
       <p>
-        <b>{early ? `Về sớm ${r.early_minutes} phút` : `Muộn ${r.late_minutes} phút`}</b> ·{" "}
+        <b>Về sớm {r.early_minutes} phút</b> ·{" "}
         {st === "excused"
           ? `${yes} (không trừ điểm)`
           : st === "unexcused"
             ? `${no} · đã tạo vi phạm và trừ điểm`
-            : early
-              ? "Chưa chọn cho phép hay không"
-              : "Chưa xác nhận có phép hay không"}
+            : "Chưa chọn cho phép hay không"}
         {st && by ? ` · ${by}` : ""}
         {st && why ? ` · “${why}”` : ""}
       </p>
-      {early && r.early_note && (
+      {r.early_note && (
         <p className="mt-1">
           <b>Lý do nhân viên ghi:</b> {r.early_note}
         </p>
       )}
-      {(early ? r.early_status : r.late_status) === undefined ? (
+      {r.early_status === undefined ? (
         <p className="text-xs text-muted-foreground">
           Chưa dùng được. Tải lại trang, nếu vẫn vậy thì báo Owner.
         </p>
@@ -546,10 +541,7 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
               disabled={m.isPending}
               onConfirm={() => set("unexcused")}
             >
-              <p>
-                App tạo ngay một vi phạm đã duyệt cho lần{" "}
-                {early ? `về sớm ${r.early_minutes} phút` : `đi muộn ${r.late_minutes} phút`} này.
-              </p>
+              <p>App tạo ngay một vi phạm đã duyệt cho lần về sớm {r.early_minutes} phút này.</p>
               <p>Bấm nhầm thì chọn “{yes}” hoặc “Bỏ chọn” để hủy vi phạm.</p>
             </ConfirmButton>
           )}

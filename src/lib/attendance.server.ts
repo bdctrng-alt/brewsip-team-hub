@@ -7,7 +7,7 @@ import { otReasonText } from "./attendance";
 import { PRODUCTION_PUBLISHABLE_KEY, PRODUCTION_URL, STAGING_URL, isStagingTarget } from "./access";
 import type {
   AttendanceDay,
-  lateInput,
+  lateLevelInput,
   earlyInput,
   AttendanceRecord,
   Kiosk,
@@ -225,12 +225,12 @@ export async function saveOtNote(input: z.infer<typeof otNoteInput>) {
   fail(r.error, "Không lưu được lý do.");
   return { ok: true };
 }
-export async function markLate(input: z.infer<typeof lateInput>) {
+export async function markLateLevel(input: z.infer<typeof lateLevelInput>) {
   const { supabase } = await caller();
-  const r = await supabase.rpc("brewsip_attendance_late", {
+  const r = await supabase.rpc("brewsip_attendance_late_level", {
     _record: input.record,
-    _status: input.status,
-    _reason: input.reason,
+    _level: input.level,
+    _note: input.note,
   });
   fail(r.error, "Không lưu được.");
   return { ok: true };

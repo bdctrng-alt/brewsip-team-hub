@@ -47,7 +47,7 @@ function cellTitle(c: MonthCell) {
   const p: string[] = [];
   if (c.minutes) p.push(`Tính công ${shortHours(c.minutes)} giờ`);
   if (c.ot) p.push(`tăng ca ${shortHours(c.ot)} giờ`);
-  if (c.late) p.push(`đi muộn${c.lateUnexcused ? " (không phép)" : ""}`);
+  if (c.late) p.push(`đi muộn${c.lateUnexcused ? " (đã trừ điểm)" : ""}`);
   if (c.early) p.push(`về sớm${c.earlyUnexcused ? " (không cho phép)" : ""}`);
   if (c.forgot) p.push("quên Ra ca");
   if (c.working) p.push("đang làm");
