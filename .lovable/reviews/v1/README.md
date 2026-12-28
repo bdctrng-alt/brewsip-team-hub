@@ -406,3 +406,10 @@ back e948c41a…). Production: not yet.
 
 ## Lỗi hay gặp (90) — on Staging 2026-12-28 (migrations v1_90_common_faults + v1_90b_uniform_and_apron_one_fault, the file has both), Production not yet
 `90-common-faults.draft.sql` (inverse `90-common-faults.rollback.draft.sql`), Owner 2026-12-28. Nine ready-made rules per active store (Đồng phục, Chuẩn bị ca, Vệ sinh, Thái độ) for Lập biên bản; the points are suggestions, changed in Vi phạm → Danh sách lỗi. Only inserts, skips a name the store already has, needs none of 84–89. The form groups rules by `category`; "Chuyên cần" is folded away because Chấm công files those. Order with the app does not matter.
+
+## Thưởng ca theo giờ (93) — Staging only 2026-12-28 (migration v1_93_shift_bonus_by_hours)
+Owner 2026-12-28 "Ok": 10.000đ per hour worked inside the part of the day (Sáng/Chiều/Tối = the store's "Ca …" hours)
+that reached its target, at most 50.000đ (shift_bonus) per part. Minutes = Vào→Ra (forgot Ra = scheduled end) clipped
+to the scheduled shift and to the part; no check-in = published schedule; neither = whole part. Amount rounded to the
+nearest 1.000đ (6 minutes). Runs after 92 (compute stripped md5 360e946b… before, 4036fd78… after); rollback checked on
+Staging (gives back 360e946b…). Production: not yet.

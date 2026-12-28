@@ -53,8 +53,9 @@ export function ShiftRevenueTab() {
     <section aria-label="Doanh thu ca" className="space-y-4">
       <p className="text-sm text-muted-foreground">
         Cuối ngày, xem doanh thu từng ca trên FABi rồi nhập vào đây. Ca đạt mục tiêu thì mỗi bạn làm
-        ca được cộng {vnd(d?.shift_bonus ?? 50000)} vào lương cuối tháng (nếu làm xong việc được
-        giao và không có vi phạm hôm đó). Thưởng ca tính từ 01/01/2027.
+        ca được cộng 10.000 đ cho mỗi giờ làm trong ca đó, tối đa {vnd(d?.shift_bonus ?? 50000)},
+        vào lương cuối tháng (nếu làm xong việc được giao và không có vi phạm hôm đó). Thưởng ca
+        tính từ 01/01/2027.
       </p>
       <div className="max-w-xs">
         <Input
