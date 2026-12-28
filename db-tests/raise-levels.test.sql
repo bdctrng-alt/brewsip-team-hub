@@ -7,7 +7,7 @@ delete from raise_settings where true;
 insert into raise_settings(levels,full_time_hours,part_time_hours) values ('[
   {"key":"excellent","months":2,"avg_min":100,"month_min":100,"max_violations":0,"max_late":2,"max_self":1,"hourly_add":3000,"base_pct":12},
   {"key":"very_good","months":4,"avg_min":95,"month_min":90,"max_violations":null,"max_late":null,"max_self":null,"hourly_add":2000,"base_pct":8},
-  {"key":"good","months":5,"avg_min":92,"month_min":85,"max_violations":null,"max_late":null,"max_self":null,"hourly_add":2000,"base_pct":8}]',200,100);
+  {"key":"good","months":6,"avg_min":92,"month_min":85,"max_violations":null,"max_late":null,"max_self":null,"hourly_add":1000,"base_pct":4}]',200,100);
 select t('100 points for two months = Xuất sắc', pg_temp.lv('{101,100}')='excellent');
 select t('99 is not enough', pg_temp.lv('{105,99}')='none');
 select t('2 late arrivals a month still pass', pg_temp.lv('{101,101}',2)='excellent');
@@ -15,7 +15,7 @@ select t('3 late arrivals do not', pg_temp.lv('{101,101}',3)='none');
 select t('2 own-reported mistakes do not', pg_temp.lv('{101,101}',0,2)='none');
 select t('a violation does not', pg_temp.lv('{101,101}',0,0,1)='none');
 select t('often late but good: Rất tốt only after 4 months', pg_temp.lv('{99,99,100}',5)='none' and pg_temp.lv('{99,99,100,99}',5)='very_good');
-select t('Tốt takes 5 months', pg_temp.lv('{93,92,93,92}')='none' and pg_temp.lv('{93,92,93,92,93}')='good');
+select t('Tốt takes 6 months', pg_temp.lv('{93,92,93,92,93}')='none' and pg_temp.lv('{93,92,93,92,93,92}')='good');
 set session_replication_role=replica;
 insert into stores(id,store_code,store_name) values(u(991),'RL','RL');
 insert into employees(id,employee_code,full_name,store_id,employment_type) values(u(191),'E191','N191',u(991),'full_time');

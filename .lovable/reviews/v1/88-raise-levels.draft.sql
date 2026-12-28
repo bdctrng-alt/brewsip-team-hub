@@ -1,9 +1,10 @@
--- 88 — Xét tăng lương: "Xuất sắc" only for the truly excellent, normal good work every 4–5 months.
--- Owner 2026-12-28: "2 tháng một lần chỉ dành cho những bạn thật sự xuất sắc", "bình thường 4 tháng hoặc 5 tháng thì tăng 2.000".
+-- 88 — Xét tăng lương: "Xuất sắc" only for the truly excellent, normal good work every 4–6 months.
+-- Owner 2026-12-28: "2 tháng một lần chỉ dành cho những bạn thật sự xuất sắc", "bình thường 4 tháng hoặc 5 tháng thì tăng 2.000",
+-- then "6 tháng tăng 1.000 một giờ".
 -- Runs after 84 (no-show pause), 86 (late_asked) and 87 (v1_mistakes_month).
 --  * Xuất sắc: 2 months, every month from 100 points, no violation, at most 2 late arrivals a month (asked ahead or
 --    not) and at most 1 own-reported mistake with a customer a month. +3.000đ/giờ, as before.
---  * Rất tốt: 4 months (was 3), +2.000đ. Tốt: 5 months (was 4), +2.000đ (was 1.000), 8% on a monthly salary.
+--  * Rất tốt: 4 months (was 3), +2.000đ. Tốt: 6 months (was 4), +1.000đ and 4% as before.
 --  * Two new optional limits per level: max_late, max_self (per month, null = no limit). A month with more fails.
 -- A late arrival with a genuine reason (marked Có phép without "xin trước", or an accepted explanation) does not count.
 -- The app before this one still works: when it saves the settings without the new limits, the stored ones stay.
@@ -63,7 +64,7 @@ END $do$;
 UPDATE public.raise_settings SET levels='[
   {"key":"excellent","months":2,"avg_min":100,"month_min":100,"max_violations":0,"max_late":2,"max_self":1,"hourly_add":3000,"base_pct":12},
   {"key":"very_good","months":4,"avg_min":95,"month_min":90,"max_violations":null,"max_late":null,"max_self":null,"hourly_add":2000,"base_pct":8},
-  {"key":"good","months":5,"avg_min":92,"month_min":85,"max_violations":null,"max_late":null,"max_self":null,"hourly_add":2000,"base_pct":8}
+  {"key":"good","months":6,"avg_min":92,"month_min":85,"max_violations":null,"max_late":null,"max_self":null,"hourly_add":1000,"base_pct":4}
 ]', updated_at=now() WHERE id IS NOT NULL;
 NOTIFY pgrst, 'reload schema';
 COMMIT;
