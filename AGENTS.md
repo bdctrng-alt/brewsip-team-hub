@@ -43,6 +43,8 @@ use the editor.
 - Auth email links are classified once by captureAuthLink() before the SDK loads; invite (verified user + type=invite → /accept-invite) and recovery (PASSWORD_RECOVERY + type=recovery → /reset-password) never share a condition. Tokens are never stored or logged.
 - A pending invite is a localStorage flag map keyed by verified user ID (never tokens), shared across tabs via the storage event; the _authenticated guard sends flagged users to /accept-invite, and only a successful password update plus sign-out clears it. UI routing only, never a substitute for RLS.
 
+- No answer is not a sign-out: only a real refusal or no saved session sends someone to /login. When the auth server is slow or unreachable (4 s), getVerifiedUser falls back to the user of the saved session (routing only) and checks again on the next page; v1Caller throws NoAnswerError so loadAccess keeps the rights already loaded, while a locked account is still returned as a refusal.
+
 - After sign-in, navigation happens once, from the login page effect after AuthProvider verified the user and invite state; SIGNED_IN does not invalidate the router and concurrent getVerifiedUser calls share one request. Prevents the stuck pending screen.
 
 - V1 business operations use src/lib/v1.functions.ts and v1.server.ts. v1Caller picks the database from the session issuer (resolveTarget in access.ts): a Staging-issued session goes only to Staging (and needs the BREWSIP_STAGING_* config), a Production-issued session goes only to Production; unknown issuers are refused before any network access. Since 2026-12-10 Production has Phase 1 + V1 01-07 applied.
