@@ -114,7 +114,12 @@ export const metricFilter = z
     (v) => v.from <= v.to && (Date.parse(v.to) - Date.parse(v.from)) / 86400000 <= 366,
     "Chọn khoảng thời gian không quá 366 ngày",
   );
-export type Rule = z.infer<typeof ruleInput> & { id: string; updated_at: string };
+export type Rule = z.infer<typeof ruleInput> & {
+  id: string;
+  updated_at: string;
+  /** SQL 87: used by the "Lỗi với khách" tab, which also knows the shift. */
+  customer_fault?: "manager" | "customer" | null;
+};
 export type Violation = {
   id: string;
   store_id: string;

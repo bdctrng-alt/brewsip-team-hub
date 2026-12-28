@@ -203,13 +203,16 @@ export function ReportForm({
       >
         <option value="">Chọn lỗi</option>
         {rules
-          .filter((v) => v.active && (!v.store_id || v.store_id === store))
+          .filter((v) => v.active && !v.customer_fault && (!v.store_id || v.store_id === store))
           .map((v) => (
             <option key={v.id} value={v.id}>
               {v.violation_name} · trừ {v.point_deduction} điểm
             </option>
           ))}
       </select>
+      <p className="text-xs text-muted-foreground">
+        Thiếu topping, sai món, khách phản ánh: ghi ở mục “Lỗi với khách”.
+      </p>
       {person && picked && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
           <b>{person.full_name}</b> sẽ bị trừ <b>{picked.point_deduction} điểm</b> khi biên bản được
