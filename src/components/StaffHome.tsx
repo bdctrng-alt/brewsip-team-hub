@@ -29,6 +29,7 @@ import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { LoadError } from "@/components/LoadError";
 import { MyKpiCard } from "@/components/MyKpiCard";
 import { MyShiftBonusCard } from "@/components/MyShiftBonusCard";
+import { PushPrompt } from "@/components/PushNotices";
 import { RegisterReminder } from "@/components/RegisterReminder";
 import { RequestsNotice } from "@/components/ShiftRequests";
 import { useStore } from "@/components/StoreContext";
@@ -80,6 +81,7 @@ export function StaffHome() {
   return (
     <>
       <PageHeader title="Tổng quan" desc={`Hôm nay, ${dayLabel(today)}`} />
+      <PushPrompt />
       <RegisterReminder today={today} />
       <ViolationNotice />
       <ExtraShiftNotice shifts={(shifts.data ?? []).filter((x) => x.extra && !x.seen)} />
