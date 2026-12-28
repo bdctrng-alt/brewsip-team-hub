@@ -114,7 +114,12 @@ export const metricFilter = z
     (v) => v.from <= v.to && (Date.parse(v.to) - Date.parse(v.from)) / 86400000 <= 366,
     "Chọn khoảng thời gian không quá 366 ngày",
   );
-export type Rule = z.infer<typeof ruleInput> & { id: string; updated_at: string };
+export type Rule = z.infer<typeof ruleInput> & {
+  id: string;
+  updated_at: string;
+  /** SQL 87: used by the "Lỗi với khách" tab, which also knows the shift. */
+  customer_fault?: "self" | "manager" | "customer" | null;
+};
 export type Violation = {
   id: string;
   store_id: string;
@@ -232,4 +237,30 @@ export function localDate() {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+}
+
+/** Rules of this group are filed by the app from Chấm công, so the report form folds them away. */
+const ATTENDANCE_GROUP = "Chuyên cần";
+const GROUP_ORDER = ["Đồng phục", "Chuẩn bị ca", "Vệ sinh", "Thái độ"];
+/** Faults to choose from in "Lập biên bản", by group. Mistakes with customers have their own form. */
+export function reportGroups(rules: Rule[], store: string) {
+  const attendance: Rule[] = [];
+  const groups = new Map<string, Rule[]>();
+  for (const r of rules) {
+    if (!r.active || r.customer_fault || (r.store_id && r.store_id !== store)) continue;
+    const name = r.category?.trim() || "Khác";
+    if (name === ATTENDANCE_GROUP) attendance.push(r);
+    else groups.set(name, [...(groups.get(name) ?? []), r]);
+  }
+  const place = (name: string) => {
+    if (name === "Khác") return GROUP_ORDER.length + 1;
+    const i = GROUP_ORDER.indexOf(name);
+    return i < 0 ? GROUP_ORDER.length : i;
+  };
+  return {
+    attendance,
+    groups: [...groups]
+      .map(([name, items]) => ({ name, items }))
+      .sort((a, b) => place(a.name) - place(b.name)),
+  };
 }

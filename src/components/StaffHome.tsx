@@ -2,7 +2,15 @@ import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, ChevronRight, ClipboardCheck, Package, QrCode, Wallet } from "lucide-react";
+import {
+  CalendarDays,
+  ChevronRight,
+  ClipboardCheck,
+  HandHeart,
+  Package,
+  QrCode,
+  Wallet,
+} from "lucide-react";
 import { getMyAttendance } from "@/lib/attendance.functions";
 import { vnTime } from "@/lib/attendance";
 import { isOpen, SLOTS, staffLists } from "@/lib/checklist";
@@ -20,6 +28,7 @@ import { useChecklistDay } from "@/components/ChecklistDay";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { LoadError } from "@/components/LoadError";
 import { MyKpiCard } from "@/components/MyKpiCard";
+import { MyShiftBonusCard } from "@/components/MyShiftBonusCard";
 import { RegisterReminder } from "@/components/RegisterReminder";
 import { RequestsNotice } from "@/components/ShiftRequests";
 import { useStore } from "@/components/StoreContext";
@@ -156,7 +165,22 @@ export function StaffHome() {
         <span className="text-sm font-normal text-muted-foreground">nhập, xuất, đồ vừa làm</span>
         <ChevronRight className="ml-auto size-5" />
       </Link>
+      <Link
+        to="/vi-pham"
+        search={{ tab: "loi-khach", status: "", employee: "", from: "", to: "", page: 1, id: "" }}
+        className="mb-4 flex min-h-14 items-center gap-3 rounded-xl border bg-card p-4"
+      >
+        <HandHeart className="size-5 shrink-0" />
+        <span>
+          <span className="block font-semibold">Lỡ làm sai món, thiếu topping?</span>
+          <span className="block text-sm text-muted-foreground">
+            Tự báo ngay, 2 lần đầu trong tháng không trừ điểm
+          </span>
+        </span>
+        <ChevronRight className="ml-auto size-5 shrink-0" />
+      </Link>
       <PaySoFar month={today.slice(0, 7)} />
+      <MyShiftBonusCard />
       <MyKpiCard compact />
       <TrainingLeft />
     </>
