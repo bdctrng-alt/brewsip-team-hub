@@ -3,7 +3,6 @@ import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
   saveRule,
-  createViolation,
   decideViolation,
   explainViolation,
   getViolation,
@@ -133,113 +132,6 @@ export function RuleForm({
       <Button disabled={m.isPending || !canManageRule(access, rule ? rule.store_id : store)}>
         Lưu
       </Button>
-    </form>
-  );
-}
-export function ReportForm({
-  store,
-  rules,
-  employees,
-  reportable,
-  onSaved,
-}: {
-  store: string;
-  rules: Rule[];
-  employees: { id: string; store_id: string; full_name: string }[];
-  /** Cấp dưới không lập biên bản cho cấp trên: only these ids are offered (null = no filter). */
-  reportable?: string[] | null;
-  onSaved: (id: string) => void;
-}) {
-  const [employee, setEmployee] = useState("");
-  const [rule, setRule] = useState("");
-  const [date, setDate] = useState("");
-  const [text, setText] = useState("");
-  const person = employees.find((v) => v.id === employee);
-  const picked = rules.find((v) => v.id === rule);
-  const action = useServerFn(createViolation);
-  const m = usePerformanceWrite(
-    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
-    (r) => onSaved(r.id),
-  );
-  return (
-    <form
-      className="space-y-3 rounded-xl border bg-card p-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        m.mutate({
-          store_id: store,
-          employee_id: employee,
-          violation_rule_id: rule,
-          incident_date: date,
-          description: text,
-        });
-      }}
-    >
-      <h2 className="font-semibold">Lập biên bản</h2>
-      <Label htmlFor="report-employee">Ai vi phạm?</Label>
-      <select
-        id="report-employee"
-        className={selectClass}
-        value={employee}
-        onChange={(e) => setEmployee(e.target.value)}
-        required
-      >
-        <option value="">Chọn nhân viên</option>
-        {employees
-          .filter((v) => v.store_id === store && (!reportable || reportable.includes(v.id)))
-          .map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.full_name}
-            </option>
-          ))}
-      </select>
-      <Label htmlFor="report-rule">Lỗi gì?</Label>
-      <select
-        id="report-rule"
-        className={selectClass}
-        value={rule}
-        onChange={(e) => setRule(e.target.value)}
-        required
-      >
-        <option value="">Chọn lỗi</option>
-        {rules
-          .filter((v) => v.active && !v.customer_fault && (!v.store_id || v.store_id === store))
-          .map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.violation_name} · trừ {v.point_deduction} điểm
-            </option>
-          ))}
-      </select>
-      <p className="text-xs text-muted-foreground">
-        Thiếu topping, sai món, khách phản ánh: ghi ở mục “Lỗi với khách”.
-      </p>
-      {person && picked && (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
-          <b>{person.full_name}</b> sẽ bị trừ <b>{picked.point_deduction} điểm</b> khi biên bản được
-          duyệt.
-        </p>
-      )}
-      <Label htmlFor="incident">Ngày xảy ra</Label>
-      <Input
-        id="incident"
-        type="date"
-        required
-        value={date}
-        onChange={(e) => setDate(e.target.value)}
-      />
-      <Label htmlFor="report-text">Chuyện gì đã xảy ra?</Label>
-      <Textarea
-        id="report-text"
-        required
-        value={text}
-        maxLength={4000}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <p className="text-xs text-muted-foreground">
-        Muốn thêm ảnh: lưu biên bản trước, rồi thêm ảnh ở phần chi tiết.
-      </p>
-      {m.error && <p role="alert">{m.error}</p>}
-      <Button disabled={m.isPending}>Lưu biên bản</Button>
     </form>
   );
 }

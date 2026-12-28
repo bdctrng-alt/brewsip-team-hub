@@ -16,7 +16,8 @@ import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { RuleForm, ReportForm, ViolationDetail, RuleHistory } from "@/components/ViolationForms";
+import { ReportForm } from "@/components/ReportForm";
+import { RuleForm, ViolationDetail, RuleHistory } from "@/components/ViolationForms";
 import { ViolationCard, statusLabels } from "@/components/ViolationCard";
 import { formatDay } from "@/lib/employee-labels";
 
@@ -376,6 +377,10 @@ function Violations() {
                   rules={query.data?.rules ?? []}
                   employees={employees}
                   reportable={query.data?.reportable ?? null}
+                  onCustomerMistake={() => {
+                    setForm("mistake");
+                    navigate({ search: (p) => ({ ...p, tab: "loi-khach", id: "" }) });
+                  }}
                   onSaved={(id) => {
                     setForm(null);
                     setDetail(id);
