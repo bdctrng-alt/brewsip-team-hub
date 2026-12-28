@@ -377,14 +377,18 @@ when "Doanh thu thực tế" is empty. Shift bonus 50.000đ counts from 01/01/20
 staff see it the same day (brewsip_my_shift_bonus). Runs after 84 (expects v1_bonus_compute hash e1f8bcfa…).
 Rollback: 85-bonus-one-fund-shift-revenue.rollback.draft.sql. Production: not yet.
 
-## Lỗi với khách (87) — on Staging 2026-12-28 (migration v1_87_customer_mistakes), Production not yet; run after 85
-`87-customer-mistakes.draft.sql` (inverse `87-customer-mistakes.rollback.draft.sql`, run it before 85's), Owner 2026-12-28. Tab "Lỗi với khách" on Vi phạm: a mistake the person reports themselves costs nothing; one found by the manager (5) or by a customer (10) is a violation and costs that person, and nobody else, the shift bonus of that shift. Points are the two rules marked `violation_rules.customer_fault`. Run it before publishing the app. Tests: `db-tests/customer-mistakes.test.sql`, `src/test/customer-mistake.test.ts`.
-
 ## Mức đi muộn (86) — on Staging 2026-12-28 (migration v1_86_late_levels); Production not yet
 `86-late-levels.draft.sql` (inverse `86-late-levels.rollback.draft.sql`), Owner 2026-12-28. Staff ask to come late in the Zalo group; on Chấm công, Quản lý and up pick `attendance_records.late_asked` for a check-in more than 10 minutes late: `early` (asked 30 minutes or more ahead, no points, 5 per person per month, then as `short`), `short` (the rules "Đi muộn …, xin gấp": 2, 3, 4, 8) or `none` (the rules of 38). `brewsip_attendance_late_level` saves it; `brewsip_attendance_late` stays for the app before. Points in Vi phạm → Quy định, the 5 in `private.v1_late_early_limit`. Older marks are not changed and not counted. Run it before publishing the app. Does not need 84 or 85. Tests: `db-tests/late-levels.test.sql`.
 
-## Mức gợi ý tăng lương (88) — run after 84, 86 and 87
+## Mức gợi ý tăng lương (88) — on Staging 2026-12-28 (migration v1_88_raise_levels); run after 84, 86 and 87
 `88-raise-levels.draft.sql` (inverse `88-raise-levels.rollback.draft.sql`), Owner 2026-12-28. Xuất sắc needs 2 months from 100 points without violations, at most 2 late arrivals and 1 own-reported mistake with a customer a month; Rất tốt takes 4 months and Tốt 5, both +2.000đ. New optional limits `max_late` and `max_self` per level in `raise_settings.levels`; an older app leaves them as they are. Stops when the Owner has already changed the levels. Tests: `db-tests/raise-levels.test.sql`.
 
 ## Lỗi với khách (87) — on Staging 2026-12-28 (migrations v1_87_customer_mistakes + v1_87b_self_report_two_free, the file has both), Production not yet; run after 85
 `87-customer-mistakes.draft.sql` (inverse `87-customer-mistakes.rollback.draft.sql`, run it before 85's), Owner 2026-12-28. Tab "Lỗi với khách" on Vi phạm: a mistake the person reports themselves keeps the shift bonus and costs nothing twice a month, then 3 points each; one found by the manager (5) or by a customer (10) is a violation and costs that person, and nobody else, the shift bonus of that shift. `private.v1_mistakes_month` counts them. Points are the three rules marked `violation_rules.customer_fault`. Run it before publishing the app. Tests: `db-tests/customer-mistakes.test.sql`, `src/test/customer-mistake.test.ts`.
+
+## Tái phạm tự ý bỏ ca = no bonus that month (89) — Staging only 2026-12-28 (migration v1_89_repeat_no_show_no_bonus)
+Owner 2026-12-28 ("Cách sửa cũng ok đấy"). An approved "Tự ý bỏ ca (tái phạm)" in the month (any store): no share of the
+revenue fund nor of the hiệu suất + chuyên cần fund, no 50.000đ shift bonus ("Tái phạm tự ý bỏ ca trong tháng").
+Birthday unchanged; a first no-show stays as in 85. Runs after 85 and 87 (text patches, each must match once;
+Staging hash before 89 ff90000d…, after 890c53ed…). Rollback: 89-repeat-no-show-no-bonus.rollback.draft.sql
+(checked on Staging: gives back ff90000d…). Production: not yet.
