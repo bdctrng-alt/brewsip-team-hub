@@ -85,6 +85,12 @@ export function TemplateForm({
               setValidation("Nhập tên mẫu và ít nhất một việc, việc nào cũng cần có tên.");
               return;
             }
+            const end = day.data?.slots.find((s) => s.slot === slotOf(parsed.data))?.end;
+            const late = parsed.data.items.find((i) => i.open_from && end && i.open_from >= end);
+            if (late) {
+              setValidation(`Việc “${late.label}”: giờ được làm phải trước khi hết ca (${end}).`);
+              return;
+            }
             mutation.mutate({ ...parsed.data, slot: slotOf(parsed.data) });
           }}
         >
@@ -202,6 +208,37 @@ export function TemplateForm({
                   </span>
                 </span>
               </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-5 shrink-0"
+                  checked={item.no_early ?? false}
+                  onChange={(e) =>
+                    update(item.id, {
+                      no_early: e.target.checked || undefined,
+                      open_from: undefined,
+                    })
+                  }
+                />
+                <span>
+                  Không cho làm trước
+                  <span className="block text-xs text-muted-foreground">
+                    Đến ca mới tick được, ví dụ kiểm két, kiểm hàng ca tối.
+                  </span>
+                </span>
+              </label>
+              {item.no_early && (
+                <label className="block space-y-1 pl-7 text-sm">
+                  <span>Từ mấy giờ mới được làm (bỏ trống = từ đầu ca)</span>
+                  <Input
+                    aria-label={`Giờ được làm việc ${index + 1}`}
+                    type="time"
+                    className="w-36"
+                    value={item.open_from ?? ""}
+                    onChange={(e) => update(item.id, { open_from: e.target.value || undefined })}
+                  />
+                </label>
+              )}
               <label className="flex items-start gap-2 text-sm">
                 <input
                   type="checkbox"

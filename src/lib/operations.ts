@@ -122,6 +122,12 @@ export const itemSchema = z.object({
   priority: z.enum(["low", "normal", "high"]).optional(),
   /** false = must be done in its own shift (chốt két, đóng cửa); missing = may be handed over. */
   transferable: z.boolean().optional(),
+  /** SQL 101: nobody can tick it before its shift starts, or before open_from (bật đèn từ 16:30). */
+  no_early: z.boolean().optional(),
+  open_from: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
   assignee: z.uuid().optional(),
   /** Uses ingredients: whoever does it confirms standard and SOP, and the expiry is recorded. */
   food: z.boolean().optional(),

@@ -99,6 +99,8 @@ export type Task = {
   origin_date: string;
   origin_slot: Slot;
   due_at: string;
+  /** SQL 101: nobody can tick it before this. Missing or null = may be done early. */
+  opens_at?: string | null;
   holder_date: string;
   holder_slot: Slot;
   status: TaskStatus;
@@ -217,6 +219,9 @@ export const isDone = (t: Pick<Task, "status">) =>
 /** Can still be done now. A task that must stay in its own shift (chốt két) ends with that shift. */
 export const isLive = (t: Pick<Task, "status" | "stopped_at" | "transferable">) =>
   isOpen(t) && (!t.stopped_at || t.transferable);
+/** May not be done yet: its shift, or its own hour, has not come (SQL 101). */
+export const isLocked = (t: Pick<Task, "status" | "opens_at">, now = Date.now()) =>
+  isOpen(t) && !!t.opens_at && Date.parse(t.opens_at) > now;
 /** "Còn tồn", same rule as private.v1_cl_stuck. */
 export const isStuck = (
   t: Pick<Task, "status" | "carry_count" | "transferable" | "review_status">,
@@ -263,11 +268,12 @@ export function cardTone(t: Task, ahead = false) {
 }
 const idx = (s: Slot) => slotKeys.indexOf(s);
 const rank = { high: 0, normal: 1, low: 2 };
-/** Open first, then by priority and deadline; finished ones go to the bottom. */
+/** Open first, then by priority and deadline; those that cannot be done yet, then finished ones, go to the bottom. */
 export function sortTasks(tasks: Task[]) {
   return [...tasks].sort(
     (a, b) =>
       Number(!isOpen(a)) - Number(!isOpen(b)) ||
+      Number(isLocked(a)) - Number(isLocked(b)) ||
       rank[a.priority] - rank[b.priority] ||
       a.due_at.localeCompare(b.due_at),
   );
@@ -293,7 +299,7 @@ export function staffLists(d: ChecklistDay) {
     else if (today && isLive(t)) {
       // Chốt két, đóng cửa… only make sense in their own shift: never offered early.
       if (idx(t.origin_slot) <= idx(d.now_slot)) own.push(t);
-      else if (t.transferable) ahead.push(t);
+      else if (t.transferable && !isLocked(t)) ahead.push(t);
     }
   }
   return {
