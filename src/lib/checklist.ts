@@ -95,6 +95,7 @@ export type Task = {
   food: boolean;
   standard: string;
   shelf_hours: number | null;
+  weight?: number;
   origin_date: string;
   origin_slot: Slot;
   due_at: string;
@@ -139,7 +140,27 @@ export type Task = {
   reports?: { name: string; points: number; status: "pending" | "approved" | "rejected" }[];
 };
 /** SQL 97: points of the report a manager may file with a conclusion. null = the rule is switched off. */
-export type ReportPoints = { ticked: number | null; undone: number | null };
+export type ReportPoints = {
+  ticked: number | null;
+  undone: number | null;
+  /** SQL 98: points of a Nhẹ / Vừa / Nặng task found not done, for shifts from this day on. */
+  levels?: number[] | null;
+  levels_from?: string;
+};
+/** What each person at fault loses for this task; null while the month is still counted by percentage. */
+export function taskCost(t: Pick<Task, "weight" | "origin_date">, r?: ReportPoints | null) {
+  if (!r?.levels || !r.levels_from || t.origin_date < r.levels_from) return null;
+  return r.levels[(t.weight ?? 2) - 1] ?? null;
+}
+/** Points of a report about this task: never less than the task itself. null = the rule is off. */
+export function reportPoints(
+  t: Pick<Task, "weight" | "origin_date">,
+  kind: "ticked" | "undone",
+  r?: ReportPoints | null,
+) {
+  const base = r?.[kind];
+  return base ? Math.max(base, taskCost(t, r) ?? 0) : null;
+}
 export type SlotInfo = {
   slot: Slot;
   start: string;

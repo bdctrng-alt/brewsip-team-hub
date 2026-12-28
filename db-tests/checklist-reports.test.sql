@@ -23,7 +23,7 @@ select act(283);
 insert into checklist_templates(id,store_id,name,kind,slot,items) values
  (u(98151),u(5981),'Ca sáng','shift','morning',jsonb_build_array(pg_temp.i(98101,'Xả đá'),pg_temp.i(98102,'Lau quầy'),pg_temp.i(98103,'Đếm két'),pg_temp.i(98104,'Rửa máy'),pg_temp.i(98105,'Cân bột'))),
  (u(98152),u(5981),'Ca chiều','shift','afternoon',jsonb_build_array(pg_temp.i(98106,'Bổ sung ly')));
-select t('points only for a manager', (select brewsip_checklist_day(u(5981))->'report_rules')='{"ticked":5,"undone":3}'); select act(281); select t('…not for staff', brewsip_checklist_day(u(5981))->'report_rules'='null');
+select t('points only for a manager', (select brewsip_checklist_day(u(5981))->'report_rules') @> '{"ticked":5,"undone":3}'); select act(281); select t('…not for staff', brewsip_checklist_day(u(5981))->'report_rules'='null');
 select t('ticks', pg_temp.go(281,'Xả đá','done')='OK' and pg_temp.go(282,'Lau quầy','done')='OK' and pg_temp.go(281,'Bổ sung ly','done')='OK' and pg_temp.go(283,'Rửa máy','done')='OK');
 select t('all done = 100', pg_temp.kpi(281)='100.00 0 100.00');
 select t('staff and Trưởng ca cannot report', pg_temp.go(282,'Xả đá','reject','{"note":"x","report":true}') like '%Quản lý%' and pg_temp.go(284,'Xả đá','reject','{"note":"x","report":true}') like '%Quản lý%' and pg_temp.vio(381)='');

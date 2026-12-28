@@ -126,6 +126,7 @@ function StoreSheet({
   const settings = (frozen ? saved.settings : s.live?.settings) ?? saved?.settings;
   // SQL 85 (Owner 2026-12-28): one fund for hiệu suất + chuyên cần; the old attendance fund is 0.
   const merged = Number(settings?.attendance_fund ?? 0) === 0;
+  const levels = settings?.checklist_points;
   const shown = people.filter(
     (p) =>
       (!filters.employee || p.employee_id === filters.employee) &&
@@ -264,6 +265,8 @@ function StoreSheet({
         Tổng điểm (KPI) = Điểm checklist (tạm tính 100 nếu chưa được giao việc) − Điểm trừ vi phạm
         đã duyệt + Điểm chủ động, thấp nhất là 0, có thể vượt 100. Tiền thưởng chỉ tính khi đã nhập
         giờ làm.
+        {levels &&
+          ` Điểm checklist = 100 trừ điểm của các việc bị tính lỗi: việc nhẹ ${levels[0]}, vừa ${levels[1]}, nặng ${levels[2]}.`}
       </p>
       <div className="overflow-x-auto rounded-xl border">
         <Table className="stack-table">
@@ -493,7 +496,9 @@ function PersonDetail({
             Điểm checklist ={" "}
             {p.checklist_score === null
               ? "chưa có việc được giao, chưa đủ dữ liệu (hệ số thưởng tạm tính như 100)"
-              : `${pct(p.checklist_score)} (làm xong ${p.tasks_done}/${p.tasks_assigned} việc${p.checklist_score < 100 ? ", việc quan trọng tính nặng hơn" : ""})`}
+              : p.checklist_lost != null
+                ? `100 − ${p.checklist_lost} = ${p.checklist_score} (${p.tasks_assigned - p.tasks_done} việc bị tính lỗi trong ${p.tasks_assigned} việc)`
+                : `${pct(p.checklist_score)} (làm xong ${p.tasks_done}/${p.tasks_assigned} việc${p.checklist_score < 100 ? ", việc nặng tính nhiều hơn" : ""})`}
           </li>
           <li>Tổng điểm vi phạm (đã duyệt) = {p.violation_points}</li>
           {!own && !!p.initiative_points && (
@@ -579,6 +584,7 @@ function PersonDetail({
                 {t.date} · {t.shift} · {t.label}
                 {t.weight === 2 ? "" : ` (${weightLabel[t.weight]?.toLowerCase()})`} ·{" "}
                 <b>{resultLabel[t.result]}</b>
+                {t.lost ? ` · −${t.lost} điểm` : ""}
                 {t.reason ? ` (${t.reason})` : ""}
                 {t.verified ? " · đã xác nhận" : ""}
               </li>
@@ -850,6 +856,7 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
     part_time_min_hours: String(settings.part_time_min_hours),
     attendance_late_step: String(Math.round(Number(settings.attendance_late_step) * 100)),
     attendance_zero_on_absence: settings.attendance_zero_on_absence,
+    levels: (settings.checklist_points ?? [1, 2, 3]).map(String),
     bands: settings.coef_bands.map((b) => ({ min: String(b.min), coef: String(b.coef) })),
   }));
   const [done, setDone] = useState(false);
@@ -913,6 +920,31 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
         />
         Nghỉ không phép hoặc tự ý bỏ ca thì mất thưởng chuyên cần
       </label>
+      {settings.checklist_points && (
+        <>
+          <h3 className="mt-4 text-sm font-semibold">
+            Checklist: mỗi việc bị tính lỗi trừ mấy điểm
+          </h3>
+          <div className="mt-2 flex flex-wrap items-center gap-4 text-sm">
+            {f.levels.map((v, i) => (
+              <label key={i} className="flex items-center gap-2">
+                Việc {weightLabel[i + 1]?.toLowerCase()}
+                <Input
+                  className="w-16"
+                  inputMode="numeric"
+                  value={v}
+                  onChange={(e) =>
+                    setF({ ...f, levels: f.levels.map((x, j) => (j === i ? e.target.value : x)) })
+                  }
+                />
+              </label>
+            ))}
+            <span className="text-muted-foreground">
+              Tính từ tháng 01/2027. Việc nào nhẹ, vừa hay nặng thì chọn trong Sửa mẫu checklist.
+            </span>
+          </div>
+        </>
+      )}
       <h3 className="mt-4 text-sm font-semibold">
         Thang hệ số KPI (điểm từ … trở lên → hệ số, tối đa 1,5)
       </h3>
@@ -968,6 +1000,9 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
               part_time_min_hours: toDecimal(f.part_time_min_hours),
               attendance_late_step: toDecimal(f.attendance_late_step) / 100,
               attendance_zero_on_absence: f.attendance_zero_on_absence,
+              ...(settings.checklist_points
+                ? { checklist_points: f.levels.map((x) => toDecimal(x)) }
+                : {}),
               coef_bands: f.bands.map((b) => ({ min: toDecimal(b.min), coef: toDecimal(b.coef) })),
             },
           });

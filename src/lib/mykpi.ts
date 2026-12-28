@@ -8,6 +8,8 @@ export type MyKpi = {
   month: string;
   kpi_score: number;
   checklist_score: number | null;
+  /** 98: points taken for tasks not done; null = month before 01/2027 (percentage). */
+  checklist_lost?: number | null;
   tasks_done: number;
   tasks_assigned: number;
   violation_points: number;

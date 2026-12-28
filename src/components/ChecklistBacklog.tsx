@@ -29,7 +29,10 @@ import {
   type Decision,
   type Slot,
   type Task,
+  reportPoints,
+  taskCost,
 } from "@/lib/checklist";
+import { weightLabel } from "@/lib/bonus-sheet";
 import { localDate } from "@/lib/performance";
 import { addDays } from "@/lib/schedule";
 import { isJumping } from "@/lib/jump";
@@ -385,7 +388,8 @@ function ReviewForm({
   const [note, setNote] = useState("");
   const [report, setReport] = useState(false);
   const [who, setWho] = useState("");
-  const points = b.report_rules?.undone;
+  const points = reportPoints(t, "undone", b.report_rules);
+  const cost = taskCost(t, b.report_rules);
   const people = b.people ?? [];
   const there = people.filter((p) => t.crew?.includes(p.id));
   const others = people.filter((p) => !t.crew?.includes(p.id));
@@ -453,6 +457,12 @@ function ReviewForm({
                 </>
               )}
             </div>
+          )}
+          {!!cost && !report && (
+            <p className="text-xs text-muted-foreground">
+              Việc {weightLabel[t.weight ?? 2]?.toLowerCase()}: mỗi bạn phụ trách việc này ở ca đó
+              bị trừ {cost} điểm.
+            </p>
           )}
           <div className="flex gap-2">
             <Button

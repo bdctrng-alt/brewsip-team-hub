@@ -23,7 +23,7 @@ vi.mock("@/components/OperationalUI", () => ({
 }));
 import { TaskCard } from "@/components/ChecklistDay";
 import { ChecklistBacklog } from "@/components/ChecklistBacklog";
-import type { ChecklistDay, Task } from "@/lib/checklist";
+import { reportPoints, taskCost, type ChecklistDay, type Task } from "@/lib/checklist";
 
 const task = {
   id: "t1",
@@ -143,4 +143,38 @@ it("Tính lỗi: the report is optional and needs a person, those of the shift f
       report_employee: "l",
     }),
   );
+});
+
+it("points of the level: from the first month on, and a report never costs less", () => {
+  const r = { ticked: 5, undone: 3, levels: [1, 2, 8], levels_from: "2027-01-01" };
+  const jan = { origin_date: "2027-01-05" };
+  expect(taskCost({ ...jan, weight: 1 }, r)).toBe(1);
+  expect(taskCost({ origin_date: "2026-12-31", weight: 1 }, r)).toBeNull();
+  expect(taskCost({ ...jan, weight: 1 }, { ticked: 5, undone: 3 })).toBeNull();
+  expect(reportPoints({ ...jan, weight: 2 }, "undone", r)).toBe(3);
+  expect(reportPoints({ ...jan, weight: 3 }, "undone", r)).toBe(8);
+  expect(reportPoints({ ...jan, weight: 3 }, "undone", { ...r, undone: null })).toBeNull();
+});
+it("Tính lỗi says what everybody at fault loses, not once a report takes its place", async () => {
+  backlog = {
+    can_manage: true,
+    report_rules: { ticked: 5, undone: 3, levels: [1, 2, 3], levels_from: "2027-01-01" },
+    people: [{ id: "l", name: "Lan" }],
+    tasks: [
+      {
+        ...task,
+        origin_date: "2027-01-05",
+        weight: 1,
+        status: "pending",
+        review_status: "pending",
+        crew: ["l"],
+        reports: [],
+      },
+    ],
+  };
+  show(<ChecklistBacklog store="s" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Tính lỗi" }));
+  expect(screen.getByText(/Việc nhẹ:.*bị trừ 1 điểm/)).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText(/Lập biên bản luôn/));
+  expect(screen.queryByText(/Việc nhẹ:/)).toBeNull();
 });

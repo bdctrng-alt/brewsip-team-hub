@@ -40,6 +40,8 @@ import {
   type Slot,
   type SlotInfo,
   type Task,
+  reportPoints,
+  taskCost,
 } from "@/lib/checklist";
 
 const SELECT = "h-11 w-full rounded-md border bg-background px-3";
@@ -811,7 +813,9 @@ function TaskDialog({
   const [note, setNote] = useState("");
   const [withNote, setWithNote] = useState(false);
   // Points of "Tick xong nhưng chưa làm". Not for one's own tick, nor when a manager confirmed it without a doer.
-  const falseTick = t.done_name && !t.mine ? d.report_rules?.ticked : null;
+  const falseTick = t.done_name && !t.mine ? reportPoints(t, "ticked", d.report_rules) : null;
+  const cost = taskCost(t, d.report_rules);
+  const fault = `bị tính lỗi${cost ? `, mỗi bạn trừ ${cost} điểm` : ""}`;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -935,8 +939,8 @@ function TaskDialog({
                 </Button>
                 <p className="text-xs text-muted-foreground">
                   {falseTick
-                    ? "Không lập biên bản. Nếu do chính ca đó tick thì cả ca bị tính lỗi checklist. Sửa lại được ở tab “Việc tồn đọng”."
-                    : "Dùng khi đã tick nhưng thực tế chưa làm hoặc chưa đạt. Nếu do chính ca đó tick thì bị tính lỗi, sửa lại được ở tab “Việc tồn đọng”."}
+                    ? `Không lập biên bản. Nếu do chính ca đó tick thì cả ca ${fault}. Sửa lại được ở tab “Việc tồn đọng”.`
+                    : `Dùng khi đã tick nhưng thực tế chưa làm hoặc chưa đạt. Nếu do chính ca đó tick thì ${fault}. Sửa lại được ở tab “Việc tồn đọng”.`}
                 </p>
               </>
             ) : (

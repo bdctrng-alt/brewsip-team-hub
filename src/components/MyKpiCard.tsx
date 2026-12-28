@@ -85,7 +85,11 @@ export function MyKpiCard({ compact = false }: { compact?: boolean }) {
                   Checklist:{" "}
                   {k.checklist_score === null
                     ? "tháng này chưa được giao việc nên chưa chấm được điểm"
-                    : `${kpiNum(k.checklist_score)}% (${k.tasks_done}/${k.tasks_assigned} việc)`}
+                    : k.checklist_lost != null
+                      ? k.checklist_lost > 0
+                        ? `trừ ${kpiNum(k.checklist_lost)} điểm vì ${k.tasks_assigned - k.tasks_done} việc bị tính lỗi`
+                        : "không bị trừ điểm"
+                      : `${kpiNum(k.checklist_score)}% (${k.tasks_done}/${k.tasks_assigned} việc)`}
                 </li>
                 <li>
                   Trừ điểm vi phạm:{" "}

@@ -35,6 +35,7 @@ export function TemplateForm({
   const [validation, setValidation] = useState("");
   const day = useChecklistDay(form.store_id);
   const staff = day.data?.staff ?? [];
+  const levels = day.data?.report_rules?.levels;
   const groups = [
     ...new Set(
       ["Vệ sinh", "Nguyên liệu", "Quầy bar", "Thu ngân", "Kiểm tra thiết bị"].concat(
@@ -272,9 +273,9 @@ export function TemplateForm({
               </div>
               <div className="flex flex-wrap gap-4 text-sm">
                 <label className="flex items-center gap-2">
-                  Độ quan trọng
+                  Mức việc
                   <select
-                    aria-label={`Độ quan trọng ${item.label}`}
+                    aria-label={`Mức việc ${item.label}`}
                     className="h-8 rounded-md border bg-background px-2"
                     value={item.weight ?? 2}
                     onChange={(e) => update(item.id, { weight: Number(e.target.value) })}
@@ -282,6 +283,7 @@ export function TemplateForm({
                     {[1, 2, 3].map((w) => (
                       <option key={w} value={w}>
                         {weightLabel[w]}
+                        {levels ? `, trừ ${levels[w - 1]} điểm` : ""}
                       </option>
                     ))}
                   </select>
