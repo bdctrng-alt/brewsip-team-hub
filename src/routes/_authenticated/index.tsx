@@ -17,6 +17,7 @@ import { addDays, dayLabel } from "@/lib/schedule";
 import { BirthdayNotice } from "@/components/BirthdayNotice";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ViolationNotice } from "@/components/ViolationNotice";
+import { PushPrompt } from "@/components/PushNotices";
 import { ApprovalInbox } from "@/components/ApprovalInbox";
 import { StoreComparison } from "@/components/StoreComparison";
 import { MyKpiCard } from "@/components/MyKpiCard";
@@ -154,6 +155,7 @@ function StoreDashboard() {
         desc={storeName ? `Cửa hàng Brewsip ${storeName}` : "Toàn bộ chuỗi Brewsip Coffee"}
       />
       <BirthdayNotice />
+      <PushPrompt />
       <ApprovalInbox />
       <StoreComparison />
       {!!myPay.data?.length && (

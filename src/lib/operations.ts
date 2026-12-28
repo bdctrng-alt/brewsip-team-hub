@@ -110,11 +110,11 @@ export const itemSchema = z.object({
   label: z.string().trim().min(1).max(500),
   required: z.boolean(),
   evidence_required: z.boolean(),
-  /** Target time shown next to the task, e.g. "15h30". */
+  /** Only in old versions, not shown or typed any more (Owner 2026-12-28): a task is due by the end of its shift. */
   time: z.string().trim().max(20).optional(),
   /** Days the task applies (1 = Thứ 2 … 7 = CN); empty = every day. */
   weekdays: z.array(z.number().int().min(1).max(7)).max(7).optional(),
-  /** KPI weight set by the Owner: 1 đơn giản, 2 thông thường (default), 3 quan trọng. */
+  /** Level for the KPI: 1 nhẹ, 2 vừa (default), 3 nặng. Points per level: bonus_settings.checklist_points. */
   weight: z.number().int().min(1).max(3).optional(),
   // SQL 61: checklist theo ca.
   guide: z.string().trim().max(2000).optional(),

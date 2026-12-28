@@ -18,7 +18,6 @@ import {
   dm,
   dmhm,
   EVENT,
-  hm,
   isDone,
   isLate,
   isLive,
@@ -40,6 +39,8 @@ import {
   type Slot,
   type SlotInfo,
   type Task,
+  reportPoints,
+  taskCost,
 } from "@/lib/checklist";
 
 const SELECT = "h-11 w-full rounded-md border bg-background px-3";
@@ -82,6 +83,7 @@ export function useTaskAction(onDone?: (t: Task) => void) {
           "v1-inbox",
           "v1-shift",
           "v1-progress",
+          "v1-violations",
         ].map((k) => client.invalidateQueries({ queryKey: [k] })),
       ),
   });
@@ -460,12 +462,10 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
             {t.priority === "high" && isOpen(t) && (
               <span className={`${CHIP} bg-red-600 text-white`}>{PRIORITY.high}</span>
             )}
-            {open && t.carry_count === 0 && (
-              <span
-                className={`inline-flex items-center gap-1 ${isLate(t) ? "font-semibold text-red-700" : "text-muted-foreground"}`}
-              >
-                <Clock className="size-3.5" aria-hidden />
-                {isLate(t) ? "Quá hạn" : "Xong trước"} {hm(t.due_at)}
+            {/* No hours on tasks, each shift has its own list (Owner 2026-12-28); late = its shift is over. */}
+            {open && isLate(t) && (
+              <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                <Clock className="size-3.5" aria-hidden /> Quá hạn
               </span>
             )}
             {t.evidence_required && isOpen(t) && (
@@ -809,13 +809,17 @@ function TaskDialog({
   const [who, setWho] = useState(t.assigned_to ?? "");
   const [note, setNote] = useState("");
   const [withNote, setWithNote] = useState(false);
+  // Points of "Tick xong nhưng chưa làm". Not for one's own tick, nor when a manager confirmed it without a doer.
+  const falseTick = t.done_name && !t.mine ? reportPoints(t, "ticked", d.report_rules) : null;
+  const cost = taskCost(t, d.report_rules);
+  const fault = `bị tính lỗi${cost ? `, mỗi bạn trừ ${cost} điểm` : ""}`;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogTitle>{t.label}</DialogTitle>
         <DialogDescription>
           {SLOTS[t.origin_slot]} {dm(t.origin_date)} · {PRIORITY[t.priority]}
-          {t.category ? ` · ${t.category}` : ""} · hạn {hm(t.due_at)} ·{" "}
+          {t.category ? ` · ${t.category}` : ""} ·{" "}
           {t.transferable ? "được chuyển ca" : "phải xong trong ca"}
         </DialogDescription>
         <OperationError error={error} />
@@ -906,17 +910,34 @@ function TaskDialog({
             />
             {isDone(t) ? (
               <>
+                {falseTick && (
+                  <>
+                    <Button
+                      variant="destructive"
+                      className="h-auto min-h-11 w-full whitespace-normal py-2"
+                      disabled={pending || !note.trim()}
+                      onClick={() => act({ task: t.id, action: "reject", note, report: true })}
+                    >
+                      Chưa làm: trừ {t.done_name} {falseTick} điểm
+                    </Button>
+                    <p className="text-xs text-muted-foreground">
+                      App lập biên bản “Tick xong nhưng chưa làm” và mở lại việc. Các bạn khác trong
+                      ca không bị trừ.
+                    </p>
+                  </>
+                )}
                 <Button
-                  size="sm"
-                  variant="destructive"
+                  variant={falseTick ? "outline" : "destructive"}
+                  className="h-auto min-h-11 w-full whitespace-normal py-2"
                   disabled={pending || !note.trim()}
                   onClick={() => act({ task: t.id, action: "reject", note })}
                 >
-                  Không đạt, mở lại việc
+                  {falseTick ? "Làm rồi nhưng chưa đạt: mở lại việc" : "Không đạt, mở lại việc"}
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Dùng khi đã tick nhưng thực tế chưa làm hoặc chưa đạt. Nếu do chính ca đó tick thì
-                  bị tính lỗi, sửa lại được ở tab “Việc tồn đọng”.
+                  {falseTick
+                    ? `Không lập biên bản. Nếu do chính ca đó tick thì cả ca ${fault}. Sửa lại được ở tab “Việc tồn đọng”.`
+                    : `Dùng khi đã tick nhưng thực tế chưa làm hoặc chưa đạt. Nếu do chính ca đó tick thì ${fault}. Sửa lại được ở tab “Việc tồn đọng”.`}
                 </p>
               </>
             ) : (

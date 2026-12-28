@@ -146,6 +146,7 @@ select t('grading window sends you to the list '||e, e like '%Việc tồn đọ
 select t('giving a person still works there '||e, e='NO ERROR') from err($$select brewsip_task_result_save((td('D hết hàng')).run_id,u(92003),u(106),null,null)$$) e;
 update checklist_task_results set result='done' where store_id=u(904) and item_id=u(92003);
 insert into shift_run_details(run_id,store_id,staff_ids,shift_revenue,entered_by) values((td('D đúng ca')).run_id,u(904),array[u(109)],1000000,u(12));
+select sync_rev();
 select t('KPI: an old mark does not hide chủ quan', jsonb_path_exists(x,'$.tasks[*] ? (@.label=="D hết hàng" && @.result=="missed")') or (x->>'tasks_assigned')::int-(x->>'tasks_done')::int=1) from jsonb_array_elements(private.v1_kpi_people(u(904),'2026-12')) x where x->>'employee_id'=u(106)::text;
 update checklist_task_results set result=null where store_id=u(904) and item_id=u(92003);
 select t('failed needs a reason '||e, e like '%Ghi lý do%') from err($$select brewsip_task_result_save((td('D chấm tay')).run_id,u(92009),null,'failed',null)$$) e;
@@ -190,6 +191,7 @@ select t('staff, trưởng ca, other store cannot fill', crew(6,array[u(106)]) l
 select t('needs somebody, of this store', crew(12,'{}') like '%ít nhất%' and crew(12,array[u(107)]) like '%của cửa hàng này%' and crew(12,array[u(112)]) like '%của cửa hàng này%');
 select t('future shift refused', (select e like '%chưa kết thúc%' from (select act(12)) a, err($$select brewsip_checklist_crew_save(u(904),'2026-12-30','morning',array[u(106)])$$) e));
 insert into shift_run_details(run_id,store_id,shift_revenue,entered_by) select distinct c.run_id,u(904),1234000,u(12) from checklist_tasks c, ncd where c.store_id=u(904) and c.origin_date=ncd.d and c.origin_slot=ncd.s;
+select sync_rev();
 select t('filled '||e, e='OK') from crew(12,array[u(106),u(109)]) e;
 select act(12); select t('…now on both people, off the list', (report_d()->>'nobody')::int=(select (j->>'nobody')::int from nc)-(select n from ncd) and not exists(select 1 from ncd, jsonb_array_elements(report_d()->'no_crew') x where x->>'date'=d::text and x->>'slot'=s));
 select t('…revenue kept', (select shift_revenue=1234000 and staff_ids=array[u(106),u(109)] from shift_run_details where run_id=(td('D việc chiều')).run_id));

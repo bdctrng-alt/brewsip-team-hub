@@ -49,11 +49,21 @@ select t('Trưởng ca does not grade shared work of their own shift '||e, e<>'N
 -- Shift bonus: a row with only the revenue is enough.
 set session_replication_role=replica;
 insert into shift_run_details(run_id,store_id,shift_revenue,entered_by) values(u(96003),u(906),5000000,u(4)),(u(96001),u(906),5000000,u(4));
+select sync_rev();
 insert into monthly_timesheets(store_id,employee_id,month,hours,ot_hours,entered_by) values(u(906),u(106),'2026-12',100,0,u(4)),(u(906),u(109),'2026-12',100,0,u(4)),(u(906),u(111),'2026-12',100,0,u(4));
 insert into violation_records(store_id,employee_id,violation_rule_id,incident_date,description,status,reported_by,rule_snapshot) values(u(906),u(106),u(601),'2026-12-20','x','approved',u(4),'{"violation_name":"x","point_deduction":5}');
 set session_replication_role=origin;
+-- 85: the shift bonus counts from 01/01/2027 (checked in checklist.test); move that date back so these December shifts still test its rules (test only).
+do $$ begin execute replace(pg_get_functiondef('private.v1_bonus_compute(uuid,text)'::regprocedure), $q$DATE '2027-01-01'$q$, $q$DATE '2026-12-01'$q$); end $$;
 create function pay(e int,k text) returns numeric language sql as $$ select (x->>k)::numeric from jsonb_array_elements(private.v1_bonus_compute(public.u(906),'2026-12')->'people') x where x->>'employee_id'=public.u(100+e)::text $$;
 select t('shift bonus kept, crew by itself', pay(6,'shift_bonus')=50000 and pay(9,'shift_bonus')=50000 and pay(11,'shift_bonus')=0);
+-- 89: a repeat no-show that month = no fund share and no shift bonus; the birthday stays.
+begin;
+set local session_replication_role=replica;
+insert into violation_records(store_id,employee_id,violation_rule_id,incident_date,description,status,reported_by,rule_snapshot) values(u(906),u(109),u(601),'2026-12-05','x','approved',u(4),'{"violation_name":"Tự ý bỏ ca (tái phạm)","point_deduction":30}');
+select t('89: repeat no-show loses the shift bonus, the others keep theirs', pay(9,'shift_bonus')=0 and pay(6,'shift_bonus')=50000 and pay(9,'revenue_bonus')=0 and pay(9,'performance_bonus')=0
+  and (select bool_and(s->>'reason'='Tái phạm tự ý bỏ ca trong tháng') from jsonb_array_elements(private.v1_bonus_compute(u(906),'2026-12')->'people') x, jsonb_array_elements(x->'shift_awards') s where x->>'employee_id'=u(109)::text));
+rollback;
 
 -- 64. KPI = checklist - violations + điểm chủ động
 create function give(p int,n int,e int,pts int) returns text language plpgsql as $$ begin perform public.act(p); perform public.brewsip_initiative_award(public.u(n),public.u(906),public.u(100+e),'2026-12-22','morning','extra_cleaning','Lau kho',pts); return 'OK'; exception when others then return sqlerrm; end $$;
@@ -63,7 +73,7 @@ select act(4); select t('taken back '||e, e='NO ERROR' and kpi(6,'kpi_score')=78
 set session_replication_role=replica; update checklist_tasks set review_status='objective' where store_id=u(906) and review_status='subjective'; set session_replication_role=origin;
 select t('over 100', give(4,96103,9,10)='OK' and kpi(9,'checklist_score')=100 and kpi(9,'kpi_score')=110 and kpi(6,'kpi_score')=103);
 select t('band 105 is in new settings', (select column_default from information_schema.columns where table_name='bonus_settings' and column_name='coef_bands') like '%105%1.1%');
-select t('without the band the coefficient stays 1', kpi(9,'coef')=1);
+select t('without the band the coefficient stays 1', private.v1_kpi_coef(110,'[{"min":95,"coef":1},{"min":60,"coef":0.5}]')=1);
 update bonus_settings set coef_bands='[{"min":105,"coef":1.1},{"min":95,"coef":1},{"min":60,"coef":0.5}]' where store_id is null;
 select t('105 and more = 1.1, 103 = 1', kpi(9,'coef')=1.1 and kpi(6,'coef')=1);
 select t('fund full: shared in proportion 1 : 1.1 : 1, never above the fund', pay(9,'performance_bonus')=354839 and pay(6,'performance_bonus')=322580 and pay(11,'performance_bonus')=322581 and (private.v1_bonus_compute(u(906),'2026-12')->>'performance_paid')::int=1000000);

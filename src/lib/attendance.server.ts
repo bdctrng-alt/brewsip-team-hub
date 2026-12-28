@@ -7,7 +7,7 @@ import { otReasonText } from "./attendance";
 import { PRODUCTION_PUBLISHABLE_KEY, PRODUCTION_URL, STAGING_URL, isStagingTarget } from "./access";
 import type {
   AttendanceDay,
-  lateInput,
+  lateLevelInput,
   earlyInput,
   AttendanceRecord,
   Kiosk,
@@ -19,6 +19,7 @@ import type {
   kioskCreateInput,
   kioskTokenInput,
   leaveInput,
+  noShowInput,
   monthSummaryInput,
   myAttendanceInput,
   OnShift,
@@ -108,7 +109,16 @@ export async function fix(input: z.infer<typeof fixInput>) {
     _reason: input.reason,
   });
   fail(r.error, "Không lưu được chấm công.");
-  return { id: r.data as string };
+  const id = r.data as string;
+  if (input.ot !== null) {
+    try {
+      await approveOt({ record: id, minutes: input.ot, reason: "" });
+    } catch (e) {
+      // The hours are in; only the overtime is left, with its own button on the card.
+      return { id, ot_error: e instanceof Error ? e.message : "Không lưu được tăng ca." };
+    }
+  }
+  return { id, ot_error: "" };
 }
 export async function readMine(input: z.infer<typeof myAttendanceInput>) {
   const { supabase } = await caller();
@@ -216,12 +226,12 @@ export async function saveOtNote(input: z.infer<typeof otNoteInput>) {
   fail(r.error, "Không lưu được lý do.");
   return { ok: true };
 }
-export async function markLate(input: z.infer<typeof lateInput>) {
+export async function markLateLevel(input: z.infer<typeof lateLevelInput>) {
   const { supabase } = await caller();
-  const r = await supabase.rpc("brewsip_attendance_late", {
+  const r = await supabase.rpc("brewsip_attendance_late_level", {
     _record: input.record,
-    _status: input.status,
-    _reason: input.reason,
+    _level: input.level,
+    _note: input.note,
   });
   fail(r.error, "Không lưu được.");
   return { ok: true };
@@ -243,6 +253,16 @@ export async function markLeave(input: z.infer<typeof leaveInput>) {
     _reason: input.reason ?? "",
   });
   fail(r.error, "Không lưu được nghỉ có phép.");
+  return { ok: true };
+}
+export async function markNoShow(input: z.infer<typeof noShowInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_attendance_no_show", {
+    _assignment: input.assignment,
+    _mark: input.mark,
+    _note: input.note,
+  });
+  fail(r.error, "Không lưu được tự ý bỏ ca.");
   return { ok: true };
 }
 export async function monthSummary(input: z.infer<typeof monthSummaryInput>) {

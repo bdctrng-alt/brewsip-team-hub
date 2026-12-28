@@ -4,6 +4,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "./AuthProvider";
 import { getSupabase } from "@/lib/supabase-access";
+import { currentSubscription } from "@/lib/push-phone";
+import { removePush } from "@/lib/push.functions";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,6 +14,16 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+async function forgetPhone() {
+  try {
+    const sub = await currentSubscription();
+    if (!sub) return;
+    await removePush({ data: { endpoint: sub.endpoint } });
+    await sub.unsubscribe();
+  } catch {
+    // Offline or already gone.
+  }
+}
 export function AccountMenu() {
   const { user, profile, profileError } = useAuth();
   const [busy, setBusy] = useState(false);
@@ -25,11 +37,11 @@ export function AccountMenu() {
     try {
       await queryClient.cancelQueries();
       queryClient.clear();
-      const result = await (await getSupabase()).auth.signOut();
-      if (result.error) {
-        setError("Chưa đăng xuất được. Vui lòng thử lại.");
-        return;
-      }
+      // The next person on this phone must not get this one's notices; signing out never waits long for it.
+      await Promise.race([forgetPhone(), new Promise((r) => setTimeout(r, 3000))]);
+      // This device only: the same account stays signed in on the person's other phone or laptop.
+      // The saved session is removed before the server is told, so a network error does not matter.
+      await (await getSupabase()).auth.signOut({ scope: "local" });
       await navigate({ to: "/login", replace: true });
     } catch {
       setError("Chưa đăng xuất được. Vui lòng thử lại.");
@@ -61,6 +73,13 @@ export function AccountMenu() {
         </div>
         <DropdownMenuSeparator />
         <div className="space-y-2 p-2">
+          <Button
+            variant="ghost"
+            className="w-full"
+            onClick={() => void navigate({ to: "/thong-bao" })}
+          >
+            Thông báo
+          </Button>
           <Button
             variant="ghost"
             className="w-full"

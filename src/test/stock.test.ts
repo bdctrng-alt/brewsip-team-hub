@@ -163,6 +163,7 @@ describe("Kho", () => {
     const items = [
       { id: "a", sub_unit: "g" },
       { id: "b", sub_unit: null },
+      { id: "blank", sub_unit: null },
     ] as Item[];
     expect(countLines(items, { a: { qty: "", sub: "12,5" }, b: { qty: "3", sub: "9" } })).toEqual({
       a: { qty: 0, sub: 12.5 },
@@ -263,7 +264,7 @@ describe("recipes of made items", () => {
       "",
       "Chỉ đếm số nguyên hộp",
       "Số chưa đúng",
-      "Chưa nhập, hết thì gõ 0",
+      "Gõ số, hết thì gõ 0",
       "Nhẹ hơn cả vỏ hộp 180 g",
     ]);
   });

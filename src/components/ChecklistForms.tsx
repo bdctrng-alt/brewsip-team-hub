@@ -29,12 +29,18 @@ export function TemplateForm({
 }) {
   const [form, setForm] = useState<TemplateInput>(
     template
-      ? { ...template, expected_version: template.version }
+      ? {
+          ...template,
+          expected_version: template.version,
+          // Tasks have no hour any more: due by the end of their shift.
+          items: template.items.map(({ time: _, ...i }) => i),
+        }
       : { store_id: storeId, name: "", kind: "shift", is_active: true, items: [] },
   );
   const [validation, setValidation] = useState("");
   const day = useChecklistDay(form.store_id);
   const staff = day.data?.staff ?? [];
+  const levels = day.data?.report_rules?.levels;
   const groups = [
     ...new Set(
       ["Vệ sinh", "Nguyên liệu", "Quầy bar", "Thu ngân", "Kiểm tra thiết bị"].concat(
@@ -141,16 +147,6 @@ export function TemplateForm({
                     placeholder="Ví dụ: Vệ sinh"
                     value={item.category ?? ""}
                     onChange={(e) => update(item.id, { category: e.target.value || undefined })}
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span>Phải xong trước mấy giờ</span>
-                  <Input
-                    aria-label={`Hạn xong việc ${index + 1}`}
-                    maxLength={20}
-                    placeholder="Bỏ trống = cuối ca, ví dụ 15h30"
-                    value={item.time ?? ""}
-                    onChange={(e) => update(item.id, { time: e.target.value || undefined })}
                   />
                 </label>
                 <label className="space-y-1">
@@ -272,9 +268,9 @@ export function TemplateForm({
               </div>
               <div className="flex flex-wrap gap-4 text-sm">
                 <label className="flex items-center gap-2">
-                  Độ quan trọng
+                  Mức việc
                   <select
-                    aria-label={`Độ quan trọng ${item.label}`}
+                    aria-label={`Mức việc ${item.label}`}
                     className="h-8 rounded-md border bg-background px-2"
                     value={item.weight ?? 2}
                     onChange={(e) => update(item.id, { weight: Number(e.target.value) })}
@@ -282,6 +278,7 @@ export function TemplateForm({
                     {[1, 2, 3].map((w) => (
                       <option key={w} value={w}>
                         {weightLabel[w]}
+                        {levels ? `, trừ ${levels[w - 1]} điểm` : ""}
                       </option>
                     ))}
                   </select>

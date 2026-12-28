@@ -14,6 +14,13 @@ export type Correction = {
   by: string;
   at: string;
 };
+export type LateAsked = "early" | "short" | "none";
+export type LateChoices = {
+  used: number;
+  limit: number;
+  short: number | null;
+  none: number | null;
+};
 export type AttendanceRecord = {
   id: string;
   store_id?: string;
@@ -37,6 +44,12 @@ export type AttendanceRecord = {
   late_reason?: string | null;
   late_by_name?: string | null;
   late_violation_id?: string | null;
+  /** SQL 86: when the person asked to come late (Zalo group), picked by the manager. Null = marked before that. */
+  late_asked?: LateAsked | null;
+  /** Points taken for this late arrival; null when none. */
+  late_points?: number | null;
+  /** What each level would cost for these minutes; used = point-free ones of the month, without this one. */
+  late_choices?: LateChoices | null;
   /** SQL 51: Ra ca before the shift end. Over 10 minutes needs the staff reason (early_note) and a manager's
    *  "Cho phép" / "Không cho phép" (violation filed). */
   early_minutes?: number;
@@ -115,6 +128,15 @@ export type DayShift = {
   ended: boolean;
   /** "Nghỉ có phép" reason (SQL 18). */
   leave_reason?: string | null;
+  /** SQL 84: marked "Tự ý bỏ ca", or what marking it would cost. Null/absent = the button does not apply. */
+  no_show?: {
+    marked: boolean;
+    /** Another no-show within 3 months. */
+    repeat: boolean;
+    points: number | null;
+    note?: string | null;
+    by_name?: string | null;
+  } | null;
   record: AttendanceRecord | null;
 };
 export type AttendanceDay = {
@@ -147,6 +169,8 @@ const code = z
   .regex(/^[0-9a-f-]{36}\.\d{1,12}\.[0-9a-f]{16}(\.[0-9a-f]{16})?$/, "Mã QR không đúng");
 export const scanInput = z.object({ code });
 export const openScanInput = z.object({ code, staging: z.boolean() });
+/** What Quản lý read when the last one out chose "Vẫn ra ca" with the closing count missing. */
+export const NO_COUNT = "không ghi lý do";
 export const punchInput = z.object({
   code,
   action: z.enum(["in", "out"]),
@@ -182,6 +206,8 @@ export const fixInput = z
     check_in: z.iso.datetime({ offset: true }),
     check_out: z.iso.datetime({ offset: true }).nullable(),
     reason: z.string().trim().min(1, "Cần ghi lý do sửa").max(500),
+    /** Overtime decided in the same save (0 = not paid); null = leave it as it is. */
+    ot: z.number().int().min(0).max(720).nullable().default(null),
   })
   .refine((v) => !v.check_out || v.check_out > v.check_in, {
     message: "Giờ ra phải sau giờ vào",
@@ -302,15 +328,71 @@ export const otNoteInput = z.object({
   record: z.uuid(),
   note: z.string().trim().min(1, "Cần ghi lý do").max(500, "Tối đa 500 ký tự"),
 });
-export const lateInput = z.object({
+export const earlyInput = z.object({
   record: z.uuid(),
   status: z.enum(["excused", "unexcused", "clear"]),
   reason: z.string().trim().max(500),
 });
-export const earlyInput = lateInput;
+export const lateLevelInput = z.object({
+  record: z.uuid(),
+  level: z.enum(["early", "short", "none", "clear"]),
+  note: z.string().trim().max(500),
+});
+/** Owner 2026-12-28: asked this many minutes before the shift = no points. */
+export const LATE_LEAD = 30;
+/** The three levels for a late check-in, each with the message times it covers and what it costs. */
+export function lateLevels(start: string, c: LateChoices) {
+  const edge = clockMinus(start, LATE_LEAD);
+  const full = c.used >= c.limit;
+  return [
+    {
+      level: "early" as const,
+      title: `Xin trước từ ${LATE_LEAD} phút`,
+      when: `nhắn lúc ${edge} hoặc sớm hơn`,
+      points: full ? c.short : 0,
+      note: full
+        ? `đã hết ${c.limit} lần không trừ điểm trong tháng, tính như xin gấp`
+        : `lần thứ ${c.used + 1} trong ${c.limit} lần của tháng`,
+    },
+    {
+      level: "short" as const,
+      title: `Xin gấp, dưới ${LATE_LEAD} phút`,
+      when: `nhắn sau ${edge}, trước ${start}`,
+      points: c.short,
+      note: "",
+    },
+    {
+      level: "none" as const,
+      title: "Đến giờ làm mới xin, hoặc không xin",
+      when: `nhắn từ ${start} trở đi`,
+      points: c.none,
+      note: "",
+    },
+  ];
+}
+/** "07:00" minus 30 minutes → "06:30". */
+function clockMinus(time: string, minutes: number) {
+  const at = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) - minutes;
+  const m = (at + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+export function lateAskedText(r: Pick<AttendanceRecord, "late_status" | "late_asked">) {
+  if (r.late_asked === "early")
+    return r.late_status === "excused"
+      ? `xin trước từ ${LATE_LEAD} phút`
+      : "có xin trước nhưng đã hết số lần trong tháng";
+  if (r.late_asked === "short") return "xin gấp";
+  if (r.late_asked === "none") return "không xin trước giờ vào ca";
+  return r.late_status === "excused" ? "có phép" : "không phép";
+}
 export const leaveInput = z.object({
   assignment: z.uuid(),
   reason: z.string().trim().max(500).nullable(),
+});
+export const noShowInput = z.object({
+  assignment: z.uuid(),
+  mark: z.boolean(),
+  note: z.string().trim().max(500, "Tối đa 500 ký tự"),
 });
 export const monthSummaryInput = z.object({
   store: z.uuid(),
@@ -336,7 +418,13 @@ export function workedMinutes(r: AttendanceRecord) {
   if (!r.check_in || !r.check_out) return 0;
   return Math.floor((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
 }
-export type PendingItem = { date: string; name: string; what: string };
+export type PendingItem = {
+  /** The card on that day: the scheduled shift, or the punch itself when off schedule. */
+  id: string;
+  date: string;
+  name: string;
+  what: string;
+};
 
 /** Minutes worked outside the shift times that a manager has not decided on yet (0 = nothing). */
 /** Owner 2026-12-20: up to 10 minutes outside the shift is approved automatically (SQL 45); "Duyệt tăng ca"
@@ -354,6 +442,30 @@ export function outsideMinutes(r: AttendanceRecord | null | undefined) {
   const raw = Math.round((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
   return Math.max(0, raw - r.paid_minutes);
 }
+/** The same minutes for times still being typed ("HH:MM", one day), before anything is saved. */
+export function outsideOf(
+  shift: { start: string; end: string } | null | undefined,
+  tin: string,
+  tout: string,
+) {
+  if (!shift || !tin || !tout) return 0;
+  const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const [a, b, s, e] = [min(tin), min(tout), min(shift.start), min(shift.end)];
+  if (b <= a) return 0;
+  return b - a - Math.max(0, Math.min(b, e) - Math.max(a, s));
+}
+/**
+ * Owner 2026-12-26: a manager who types the hours has already checked them, so overtime is decided in
+ * that same save instead of being asked again. "ask" = show the tick; otherwise `ot` is sent as it is.
+ */
+export function otOnFix(r: AttendanceRecord | null | undefined, extra: number) {
+  // Same hours outside the shift as before: an earlier decision stays.
+  if (r?.ot_reason && extra === outsideMinutes(r)) return { ask: false, ot: null };
+  if (extra > 10) return { ask: true, ot: null };
+  // Hours corrected down: what was approved before cannot stay above what was worked.
+  const before = r?.ot_reason ? (r.ot_minutes ?? 0) : 0;
+  return { ask: false, ot: before > extra ? extra : null };
+}
 /** Owner 2026-12-20 (SQL 47): the staff member explains extra time over 10 minutes until a manager decides. */
 export function canWriteOtNote(r: AttendanceRecord | null | undefined) {
   return !!r && !r.ot_reason && outsideMinutes(r) > 10;
@@ -366,18 +478,20 @@ function unapprovedExtra(r: AttendanceRecord) {
 }
 
 /** What still needs a manager on one day: unmarked lates, extra time not decided, missing Ra ca,
- *  absences with no "Nghỉ có phép", off-schedule punches with no Ra ca. */
+ *  absences with neither "Nghỉ có phép" nor "Tự ý bỏ ca", off-schedule punches with no Ra ca. */
 export function pendingOf(day: AttendanceDay): PendingItem[] {
   const out: PendingItem[] = [];
   for (const s of day.shifts) {
     const r = s.record;
-    const add = (what: string) => out.push({ date: day.date, name: s.name, what });
+    const add = (what: string) =>
+      out.push({ id: s.assignment_id, date: day.date, name: s.name, what });
     if (!r?.check_in) {
-      if (s.ended && !s.leave_reason) add(`${s.shift_name}: vắng, chưa ghi nghỉ có phép`);
+      if (s.ended && !s.leave_reason && !s.no_show?.marked)
+        add(`${s.shift_name}: vắng, chưa ghi có phép hay tự ý bỏ ca`);
       continue;
     }
     if (r.late && !r.late_status)
-      add(`${s.shift_name}: muộn ${r.late_minutes} phút, chưa chọn có phép / không phép`);
+      add(`${s.shift_name}: muộn ${r.late_minutes} phút, chưa chọn mức đi muộn`);
     if (r.early && !r.early_status)
       add(
         `${s.shift_name}: về sớm ${r.early_minutes} phút, chưa chọn cho phép / không cho phép${r.early_note ? " (nhân viên đã ghi lý do)" : ""}`,
@@ -392,12 +506,14 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
   for (const r of day.unscheduled) {
     if (r.check_in && !r.check_out)
       out.push({
+        id: r.id,
         date: day.date,
         name: r.name ?? "",
         what: "Ngoài lịch: chưa Ra ca, cần sửa giờ ra",
       });
     else if (r.pay_status === "pending")
       out.push({
+        id: r.id,
         date: day.date,
         name: r.name ?? "",
         what: `Ngoài lịch: ${hoursText(workedMinutes(r))}, chờ duyệt giờ`,
@@ -425,6 +541,8 @@ export type MonthCell = {
   early: number;
   earlyUnexcused: number;
   absent: number;
+  /** Of `absent`: marked "Tự ý bỏ ca" (SQL 84). */
+  noShow: number;
   leave: number;
   forgot: number;
   working: number;
@@ -450,6 +568,7 @@ const emptyCell = (date: string): MonthCell => ({
   early: 0,
   earlyUnexcused: 0,
   absent: 0,
+  noShow: 0,
   leave: 0,
   forgot: 0,
   working: 0,
@@ -493,8 +612,10 @@ export function monthTable(days: AttendanceDay[]): MonthRow[] {
       const r = s.record;
       if (r?.check_in) addRecord(c, r);
       else if (s.leave_reason) c.leave++;
-      else if (s.ended) c.absent++;
-      else c.upcoming++;
+      else if (s.ended) {
+        c.absent++;
+        if (s.no_show?.marked) c.noShow++;
+      } else c.upcoming++;
     }
     for (const r of day.unscheduled) {
       if (!r.check_in) continue;
@@ -513,6 +634,7 @@ export function monthTable(days: AttendanceDay[]): MonthRow[] {
     "early",
     "earlyUnexcused",
     "absent",
+    "noShow",
     "leave",
     "forgot",
     "working",

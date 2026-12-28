@@ -37,11 +37,13 @@ use the editor.
 
 - Phase 1 security SQL remains review-only under `.lovable/reviews/`; its helper design uses session identity, explicit store-role mapping and durable restricted snapshots so review never deploys database changes.
 
-- Existing business URLs live under the client-only _authenticated layout; its getUser check precedes rendering because Supabase sessions use browser storage. Public auth pages stay outside this gate.
+- Existing business URLs live under the client-only _authenticated layout; its getUser check precedes rendering because Supabase sessions use browser storage. Later page changes use getKnownUser: the last verified user (10 min, same session, re-checked in the background), so navigation does not wait on the auth server; routing only, the server still verifies every call. Public auth pages stay outside this gate.
 - AuthProvider owns the single auth subscription and verifies identity with getUser; account details read only existing profiles. Never grant roles or derive them from metadata.
 - Load the browser Supabase SDK through supabase-access after hydration; capture recovery fragments before initialization and authorize reset only after PASSWORD_RECOVERY and verified identity. This avoids lost recovery events.
 - Auth email links are classified once by captureAuthLink() before the SDK loads; invite (verified user + type=invite → /accept-invite) and recovery (PASSWORD_RECOVERY + type=recovery → /reset-password) never share a condition. Tokens are never stored or logged.
 - A pending invite is a localStorage flag map keyed by verified user ID (never tokens), shared across tabs via the storage event; the _authenticated guard sends flagged users to /accept-invite, and only a successful password update plus sign-out clears it. UI routing only, never a substitute for RLS.
+
+- No answer is not a sign-out: only a real refusal or no saved session sends someone to /login. When the auth server is slow or unreachable (4 s), getVerifiedUser falls back to the user of the saved session (routing only) and checks again on the next page; v1Caller throws NoAnswerError so loadAccess keeps the rights already loaded, while a locked account is still returned as a refusal.
 
 - After sign-in, navigation happens once, from the login page effect after AuthProvider verified the user and invite state; SIGNED_IN does not invalidate the router and concurrent getVerifiedUser calls share one request. Prevents the stuck pending screen.
 
@@ -60,3 +62,5 @@ use the editor.
 - Invitations are idempotent rows in account_invitations; never delete Auth users when cancelling. Stores are deactivated, never deleted. People are shown via PersonName, never raw UUIDs.
 - Phone logins (SQL 22): placeholder address <phone>@sdt.brewsip.invalid, created/reset only through brewsip_create_phone_login / brewsip_reset_login_password (DB checks rank and logs). app_metadata.must_change_password routes to /doi-mat-khau (UI routing only). Show logins with displayLogin(), never the placeholder address.
 - Password resets (SQL 29): target rank = highest role in any store (v1_user_top_rank); Partner/OP reset only by Owner. Changing a password always asks for the current one.
+
+- Kho hàng of another store without a role there: stock_keepers (SQL 100), granted by the Owner in Cài đặt → Tài khoản. Those stores come as access.stockStores, never in access.stores, and StoreContext offers them on /kho only. Stock functions ask private.v1_stock_manager; the item list and recipes ask v1_sched_admin.

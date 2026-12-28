@@ -1,6 +1,6 @@
-import { Link, useRouterState } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
-import { ChevronDown, Coffee, Ellipsis, Store } from "lucide-react";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
+import { useEffect, useState, type ReactNode } from "react";
+import { ChevronDown, Ellipsis, Store } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -27,8 +27,31 @@ import { NAV_ITEMS, canOpenPage, navFor } from "@/lib/nav";
 import { StoreProvider, useStore } from "./StoreContext";
 import { useAuth } from "./AuthProvider";
 import { AccountMenu } from "./AccountMenu";
+import { PushLanding } from "./PushNotices";
+
+/** Fetch the code of the menu's pages while the phone is idle, so tapping one does not wait for it. */
+function usePagesReady() {
+  const router = useRouter();
+  const { access } = useAuth();
+  useEffect(() => {
+    let alive = true;
+    const { main, more } = navFor(access);
+    const timer = setTimeout(async () => {
+      for (const { url } of [...main, ...more]) {
+        if (!alive) return;
+        // Offline or a new version just went live: the tap itself loads the page as before.
+        await router.loadRouteChunk(router.routesByPath[url])?.catch(() => {});
+      }
+    }, 1500);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [router, access]);
+}
 
 function AppSidebar() {
+  usePagesReady();
   const { state, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed";
   const path = useRouterState({ select: (r) => r.location.pathname });
@@ -54,9 +77,7 @@ function AppSidebar() {
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
         <div className="flex items-center gap-2 px-1 py-1.5">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Coffee className="size-4" />
-          </div>
+          <img src="/icons/icon-192.png" alt="" className="size-8 shrink-0 rounded-lg" />
           {!collapsed && (
             <div className="min-w-0 leading-tight">
               <div className="truncate text-sm font-bold tracking-wide text-primary">BREWSIP</div>
@@ -99,7 +120,7 @@ function AppSidebar() {
 }
 
 function StoreSwitcher() {
-  const { store, setStore } = useStore();
+  const { store, stores, setStore } = useStore();
   const { access } = useAuth();
   return (
     <Select value={store} onValueChange={setStore}>
@@ -109,7 +130,7 @@ function StoreSwitcher() {
       </SelectTrigger>
       <SelectContent>
         {access?.owner && <SelectItem value="all">Tất cả cửa hàng</SelectItem>}
-        {(access?.stores ?? []).map((s) => (
+        {stores.map((s) => (
           <SelectItem key={s.id} value={s.id}>
             {s.store_name}
           </SelectItem>
@@ -142,11 +163,12 @@ function PageGate({ children }: { children: ReactNode }) {
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <StoreProvider>
+      <PushLanding />
       <SidebarProvider>
         <div className="flex min-h-screen w-full">
           <AppSidebar />
           <div className="flex min-w-0 flex-1 flex-col">
-            <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-card/90 px-3 backdrop-blur sm:px-5">
+            <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-5 md:bg-card/90 md:backdrop-blur">
               <SidebarTrigger />
               <div className="ml-auto flex items-center gap-2">
                 <StoreSwitcher />

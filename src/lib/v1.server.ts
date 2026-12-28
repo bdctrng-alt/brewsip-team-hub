@@ -13,6 +13,9 @@ import {
 
 export const STAGING_BLOCKER =
   "Phiên Staging bị chặn: máy chủ chưa cấu hình Staging. Không có thao tác nào được gửi đi.";
+/** Supabase did not answer: says nothing about the account, so the app may keep going and ask again. */
+export class NoAnswerError extends Error {}
+const SLOW = "Mạng đang yếu hoặc máy chủ trả lời chậm. Bạn vẫn đang đăng nhập, bấm Kiểm tra lại.";
 /**
  * Verified caller for V1 business screens. The database is chosen from the session issuer
  * (resolveTarget): a Staging session only reaches Staging, a Production session only reaches
@@ -55,12 +58,19 @@ export async function v1Caller() {
       .eq("user_id", id),
     supabase.from("stores").select("id,store_name,is_active").eq("is_active", true),
   ]);
+  if (
+    user.error &&
+    (user.error.name === "AuthRetryableFetchError" ||
+      user.error.status === 429 ||
+      (user.error.status ?? 0) >= 500)
+  )
+    throw new NoAnswerError(SLOW);
   if (user.error || user.data.user?.id !== id)
     throw new Error("Phiên đăng nhập không hợp lệ hoặc đã hết hạn.");
   if (contract.error || contract.data !== 1)
     throw new Error("Ứng dụng đang được cập nhật. Thử lại sau ít phút hoặc báo Owner.");
   if ([profile, roles, memberships, stores].some((r) => r.error))
-    throw new Error("Không tải được quyền truy cập. Truy cập đã bị chặn.");
+    throw new NoAnswerError("Không tải được quyền truy cập. Bấm Kiểm tra lại.");
   const access: Access = {
     userId: id,
     active: profile.data?.is_active === true,
@@ -71,6 +81,14 @@ export async function v1Caller() {
   if (!hasOperationalAccess(access))
     throw new Error("Tài khoản bị khóa hoặc chưa được cấp quyền vận hành.");
   return { supabase, access, target: target.name };
+}
+/** What the app shell needs: the rights, plus the stores where the person only does the stock. */
+export async function readAccess(): Promise<Access> {
+  const { supabase, access } = await v1Caller();
+  if (access.owner) return access;
+  const r = await supabase.rpc("brewsip_my_stock_stores");
+  // An extra on top of the rights: trouble here never keeps anybody out of the app.
+  return { ...access, stockStores: r.error ? [] : (r.data ?? []) };
 }
 const employeeColumns =
   "id,employee_code,full_name,phone,position,employment_type,store_id,user_id,start_date,date_of_birth,status,created_at,updated_at";

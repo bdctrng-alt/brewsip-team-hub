@@ -12,6 +12,7 @@ import {
   setAccountActive,
   setMaterialStore,
   setOwnerRole,
+  setStockAccess,
   setStoreRole,
 } from "@/lib/admin.functions";
 import {
@@ -422,6 +423,7 @@ export function AccountDetail({
   const status = useServerFn(setAccountActive);
   const owner = useServerFn(setOwnerRole);
   const role = useServerFn(setStoreRole);
+  const stock = useServerFn(setStockAccess);
   const [mode, setMode] = useState<"" | "invite" | "link">("");
   const [notice, setNotice] = useState("");
   const resendW = useAdminWrite(
@@ -439,6 +441,7 @@ export function AccountDetail({
     owner({ data }),
   );
   const roleW = useAdminWrite((data: Parameters<typeof role>[0]["data"]) => role({ data }));
+  const stockW = useAdminWrite((data: Parameters<typeof stock>[0]["data"]) => stock({ data }));
   const [draft, setDraft] = useState({
     store_id: stores.find((s) => s.is_active)?.id ?? "",
     role: "staff" as StoreRoleName,
@@ -448,7 +451,12 @@ export function AccountDetail({
   const state = accountState(account);
   const self = account.user_id === selfId;
   const storeName = (id: string) => stores.find((s) => s.id === id)?.store_name ?? "Cửa hàng";
-  const error = resendW.error || cancelW.error || statusW.error || ownerW.error || roleW.error;
+  const error =
+    resendW.error || cancelW.error || statusW.error || ownerW.error || roleW.error || stockW.error;
+  // Kho hàng of a store where they have no role, for Quản lý and up.
+  const stockStores = account.roles.some((r) => r.role !== "staff" && r.role !== "shift_leader")
+    ? stores.filter((s) => s.is_active && !account.roles.some((r) => r.store_id === s.id))
+    : [];
   return (
     <Modal
       title={account.full_name}
@@ -644,6 +652,34 @@ export function AccountDetail({
                 />
               </div>
             </div>
+            {!account.owner && stockStores.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="font-medium">Chỉ làm Kho hàng</h4>
+                {stockStores.map((s) => (
+                  <label key={s.id} className="flex items-start gap-2 rounded-lg border px-3 py-2">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={!!account.stock_stores?.includes(s.id)}
+                      disabled={stockW.isPending}
+                      onChange={(e) =>
+                        stockW.mutate({
+                          user_id: account.user_id!,
+                          store_id: s.id,
+                          on: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>
+                      Kho hàng ở {s.store_name}
+                      <span className="block text-xs text-muted-foreground">
+                        Xem kho, nhập hàng, kiểm hàng. Không thấy lịch, chấm công, vi phạm ở đó.
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
           </section>
         )}
         {self && (

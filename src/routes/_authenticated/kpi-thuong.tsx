@@ -8,10 +8,12 @@ import { PageHeader } from "@/components/AppShell";
 import { useStore } from "@/components/StoreContext";
 import { RevenueBonus } from "@/components/RevenueBonus";
 import { useAuth } from "@/components/AuthProvider";
+import { can } from "@/lib/access";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Ratio, MetricCards, EmployeeSelect, violationText } from "@/components/PerformanceUI";
 import { BonusTab } from "@/components/BonusSheet";
+import { ShiftRevenueTab } from "@/components/ShiftRevenue";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export const Route = createFileRoute("/_authenticated/kpi-thuong")({
@@ -21,7 +23,7 @@ export const Route = createFileRoute("/_authenticated/kpi-thuong")({
     to: z.string().default("").catch(""),
     employee: z.string().default("").catch(""),
     page: z.number().default(1).catch(1),
-    tab: z.enum(["muc-tieu", "bang-thuong"]).default("muc-tieu").catch("muc-tieu"),
+    tab: z.enum(["muc-tieu", "bang-thuong", "doanh-thu-ca"]).default("muc-tieu").catch("muc-tieu"),
     kind: z.string().default("").catch(""),
     bonusEmployee: z.string().default("").catch(""),
   }),
@@ -73,8 +75,15 @@ function Performance() {
       >
         <TabsList className="mb-4">
           <TabsTrigger value="muc-tieu">Mục tiêu doanh thu</TabsTrigger>
+          {(access?.owner ||
+            access?.storeRoles.some((r) => can(access, "colleagues.read", r.store_id))) && (
+            <TabsTrigger value="doanh-thu-ca">Doanh thu ca</TabsTrigger>
+          )}
           <TabsTrigger value="bang-thuong">Bảng thưởng tháng</TabsTrigger>
         </TabsList>
+        <TabsContent value="doanh-thu-ca">
+          <ShiftRevenueTab />
+        </TabsContent>
         <TabsContent value="bang-thuong">
           <div className="mb-4 max-w-xs">
             <Input

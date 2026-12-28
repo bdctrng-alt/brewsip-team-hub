@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -12,6 +11,7 @@ import { Input } from "./ui/input";
 import { hm } from "@/lib/checklist";
 import {
   countLines,
+  notCounted,
   entryHint,
   entryState,
   countBlocks,
@@ -72,14 +72,17 @@ export function StockCount({
   d: StockDay;
   onLate: () => void;
 }) {
-  if (d.count)
+  if (d.count) {
+    const blank = d.count.mine ? notCounted(d).length : 0;
     return (
       <section className={CARD}>
-        <h2 className="text-lg font-semibold text-green-800">Đã kiểm xong hôm nay</h2>
+        <h2 className="text-lg font-semibold text-green-800">
+          {blank ? `Đã gửi, còn ${blank} món chưa kiểm` : "Đã gửi kiểm hàng hôm nay"}
+        </h2>
         <p className="mt-1 text-sm">
           {d.count.by} gửi lúc {hm(d.count.at)}, {d.count.lines} món.{" "}
           {d.count.mine
-            ? "Cần sửa thì bấm vào món, sửa được đến khi bạn Ra ca."
+            ? "Bấm vào món để điền thêm hoặc sửa, được đến khi bạn Ra ca."
             : "Cần sửa thì nhờ quản lý."}
         </p>
         {d.count.mine && (
@@ -89,6 +92,7 @@ export function StockCount({
         )}
       </section>
     );
+  }
   return <CountForm key={`${store}${d.count_day}`} store={store} d={d} onLate={onLate} />;
 }
 
@@ -122,7 +126,9 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
     },
   });
   const state = (i: Item) => entryState(i, draft[i.id]);
-  const left = items.filter((i) => state(i) !== "ok");
+  const blank = items.filter((i) => state(i) === "empty");
+  // A blank item may stay blank (Owner 2026-12-26); a wrong number may not.
+  const wrong = items.filter((i) => !["ok", "empty"].includes(state(i)));
   if (!items.length)
     return (
       <p className={`${CARD} text-sm text-muted-foreground`}>
@@ -132,11 +138,17 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
   const blocks = countBlocks(items);
   return (
     <div ref={form} className="space-y-5 pb-24" onKeyDown={toNextBox}>
-      {lastNight && <MissedCount d={d} />}
+      {/* Only here, where the numbers go: the morning shift is not reminded elsewhere (Owner 2026-12-25). */}
+      {lastNight && (
+        <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+          <b>Tối qua chưa kiểm hàng.</b> Kiểm bù trước khi bán nhé, số này tính cho tối qua.
+        </p>
+      )}
       <p className="rounded-lg bg-muted p-3 text-sm">
         Món phải cân: chỗ ghi <b>cân cả vỏ</b> thì app tự trừ vỏ. Món còn lại chỉ đếm{" "}
-        <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì bấm <b>−</b> để ra số 0. Gõ
-        xong bấm <b>Tiếp</b> (mũi tên) trên bàn phím để xuống ô dưới.
+        <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì bấm <b>−</b> để ra số 0,{" "}
+        <b>chưa kiểm thì để trống</b>. Gõ xong bấm <b>Tiếp</b> (mũi tên) trên bàn phím để xuống ô
+        dưới.
       </p>
       {blocks.map(({ key, title, list }) => (
         <section key={key} aria-label={title}>
@@ -152,7 +164,7 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
                 warn={
                   check.includes(i.id)
                     ? "Số này lạ, xem lại giúp"
-                    : tried
+                    : tried && state(i) !== "empty"
                       ? entryHint(state(i), i)
                       : ""
                 }
@@ -173,26 +185,31 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
             Có {check.length} món số lạ, đã đánh dấu ở trên. Gõ nhầm thì sửa, đúng rồi thì gửi luôn.
           </p>
         )}
-        {tried && left.length > 0 && (
+        {tried && wrong.length > 0 && (
           <p role="alert" className="text-sm text-red-700">
-            Còn thiếu:{" "}
-            {left
+            Số chưa đúng:{" "}
+            {wrong
               .slice(0, 3)
               .map((i) => i.name)
               .join(", ")}
-            {left.length > 3 && ` và ${left.length - 3} món nữa`}
+            {wrong.length > 3 && ` và ${wrong.length - 3} món nữa`}
+          </p>
+        )}
+        {blank.length > 0 && blank.length < items.length && (
+          <p className="text-sm text-muted-foreground">
+            {blank.length} món để trống sẽ ghi là chưa kiểm, gửi xong vẫn điền thêm được.
           </p>
         )}
         <Button
           className="min-h-12 w-full"
-          disabled={save.isPending || d.must_punch}
+          disabled={save.isPending || d.must_punch || blank.length === items.length}
           onClick={() => {
             setTried(true);
-            if (!left.length) {
+            if (!wrong.length) {
               if (forgotten.length && ask === "no") return setAsk("open");
               return save.mutate(check.length > 0);
             }
-            const first = blocks.flatMap((b) => b.list).find((i) => state(i) !== "ok");
+            const first = blocks.flatMap((b) => b.list).find((i) => wrong.includes(i));
             form.current
               ?.querySelector(`[data-item="${first?.id}"]`)
               ?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -202,7 +219,7 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
             ? "Đang gửi…"
             : check.length
               ? "Số đúng rồi, gửi"
-              : `Gửi (${items.length - left.length}/${items.length} món)`}
+              : `Gửi (${items.length - blank.length}/${items.length} món)`}
         </Button>
         <Dialog open={ask === "open"} onOpenChange={(o) => !o && setAsk("no")}>
           <DialogContent>
@@ -237,7 +254,7 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
   );
 }
 /** "Tiếp" on the phone keyboard (Enter) goes to the next box, its old number selected; after the last one the keyboard closes. */
-function toNextBox(e: KeyboardEvent<HTMLDivElement>) {
+export function toNextBox(e: KeyboardEvent<HTMLDivElement>) {
   if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
   e.preventDefault();
   const boxes = [...e.currentTarget.querySelectorAll<HTMLInputElement>("[data-item] input")];
@@ -247,25 +264,7 @@ function toNextBox(e: KeyboardEvent<HTMLDivElement>) {
   next.select();
   next.scrollIntoView({ block: "center", behavior: "smooth" });
 }
-/** Last night nobody counted: the morning shift does it before selling. Only a reminder, nothing is blocked. */
-export function MissedCount({ d, link = false }: { d: StockDay; link?: boolean }) {
-  if (d.count_day === d.today) return null;
-  return (
-    <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
-      <b>Tối qua chưa kiểm hàng.</b> Kiểm bù trước khi bán nhé, số này tính cho tối qua.
-      {link && (
-        <Link
-          to="/kho"
-          search={{ tab: "kiem-hang" }}
-          className="mt-1 block min-h-11 py-2 font-medium underline"
-        >
-          Kiểm bù ngay
-        </Link>
-      )}
-    </p>
-  );
-}
-function CountRow({
+export function CountRow({
   i,
   e,
   warn,

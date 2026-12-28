@@ -17,6 +17,7 @@ import {
   type RequestsData,
   type ShiftRequest,
 } from "@/lib/requests";
+import { jumpTo } from "@/lib/jump";
 import { dayLabel } from "@/lib/schedule";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,7 +97,13 @@ export function RequestsNotice({ store, onOpen }: { store: string; onOpen: () =>
         {forMe > 0 && <>Có {forMe} người nhờ bạn làm hộ / đổi ca. </>}
         {toDecide > 0 && <>Có {toDecide} yêu cầu xin nghỉ / đổi ca chờ bạn duyệt.</>}
       </span>
-      <Button size="sm" onClick={onOpen}>
+      <Button
+        size="sm"
+        onClick={() => {
+          onOpen();
+          jumpTo(forMe ? "shift_cover" : "shift_request");
+        }}
+      >
         Xem
       </Button>
     </div>
@@ -110,6 +117,7 @@ export function ShiftRequestsTab({ store }: { store: string }) {
   if (q.error) return <p role="alert">{q.error.message}</p>;
   const d = q.data;
   if (!d) return null;
+  const first = d.to_decide.find((r) => r.status === "pending");
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
@@ -118,7 +126,7 @@ export function ShiftRequestsTab({ store }: { store: string }) {
         lịch mới thay đổi.
       </p>
       {d.to_cover.length > 0 && (
-        <section className="space-y-2">
+        <section className="space-y-2" data-jump="shift_cover">
           <h3 className="font-semibold">Người khác nhờ bạn</h3>
           <ul className="space-y-2">
             {d.to_cover.map((r) => (
@@ -143,7 +151,7 @@ export function ShiftRequestsTab({ store }: { store: string }) {
           )}
           <ul className="space-y-2">
             {d.to_decide.map((r) => (
-              <DecideRow key={r.id} r={r} />
+              <DecideRow key={r.id} r={r} first={r === first} />
             ))}
           </ul>
         </section>
@@ -211,12 +219,13 @@ function CoverRow({ r }: { r: ShiftRequest }) {
   );
 }
 
-function DecideRow({ r }: { r: ShiftRequest }) {
+function DecideRow({ r, first }: { r: ShiftRequest; first: boolean }) {
   const [note, setNote] = useState("");
   const action = useServerFn(decideShiftRequest);
   const m = useAct((data: { id: string; approve: boolean; note: string }) => action({ data }));
   return (
     <li
+      data-jump={first ? "shift_request" : undefined}
       className={`rounded-xl border bg-card p-3 text-sm ${r.status === "pending" ? "border-amber-400" : ""}`}
     >
       <RequestText r={r} />

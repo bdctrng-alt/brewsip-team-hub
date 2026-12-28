@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, QrCode } from "lucide-react";
 import { getMyAttendance, punchAttendance, scanAttendance } from "@/lib/attendance.functions";
@@ -9,7 +9,9 @@ import {
   codeToSend,
   hm,
   hoursText,
+  lateAskedText,
   outIsEarly,
+  NO_COUNT,
   outNeedsNote,
   reasonMissing,
   saveTicket,
@@ -24,8 +26,10 @@ import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { LeavingTasks } from "@/components/LeavingTasks";
-import { LeavingStock, MissedCountAfterIn } from "@/components/LeavingStock";
+import { CountOrLeave, LeavingStock } from "@/components/LeavingStock";
 import { OtNoteBox } from "@/components/OtNoteBox";
+import { MorningPrompt } from "@/components/StockMorning";
+import { STOCK } from "@/components/StockQuick";
 import { RegisterReminder } from "@/components/RegisterReminder";
 
 export const Route = createFileRoute("/_authenticated/cham-cong")({
@@ -72,8 +76,14 @@ function RecordLine({ r, noNote }: { r: AttendanceRecord; noNote?: boolean }) {
           <span className="text-amber-700">
             {" "}
             · muộn {r.late_minutes} phút
-            {r.late_status === "excused" ? " (có phép)" : ""}
-            {r.late_status === "unexcused" ? " (không phép, đã trừ điểm)" : ""}
+            {r.late_status &&
+              ` (${lateAskedText(r)}, ${
+                r.late_status === "excused"
+                  ? "không trừ điểm"
+                  : r.late_points
+                    ? `trừ ${r.late_points} điểm`
+                    : "đã trừ điểm"
+              })`}
           </span>
         )}
         {r.early && (
@@ -113,6 +123,7 @@ function CheckIn() {
   const navigate = Route.useNavigate();
   const scanFn = useServerFn(scanAttendance);
   const punchFn = useServerFn(punchAttendance);
+  const client = useQueryClient();
   const mineFn = useServerFn(getMyAttendance);
   const today = localDate();
   const [done, setDone] = useState<{
@@ -139,7 +150,7 @@ function CheckIn() {
   const [error, setError] = useState("");
   const [outNote, setOutNote] = useState("");
   const [why, setWhy] = useState<LeavingReasons>({});
-  const [noCount, setNoCount] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
   const m = useMutation({
     mutationFn: async (action: "in" | "out") => {
       try {
@@ -154,21 +165,43 @@ function CheckIn() {
             : undefined;
         const stock =
           action === "out" && status.data?.stock
-            ? { done: true as const, no_count: noCount?.trim() ?? "" }
+            ? { done: true as const, no_count: status.data.count_first ? NO_COUNT : "" }
             : undefined;
         const r = await punchFn({ data: { code: codeToSend(c), action, note, reasons, stock } });
         setDone({ action, r });
+        // On shift now: Kho takes what this person writes down.
+        void client.invalidateQueries({ queryKey: [STOCK] });
         setError("");
         // The code is single-use from here on: drop it from the address bar.
         void navigate({ search: { c: "" }, replace: true });
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Không chấm công được.");
+        const text = e instanceof Error ? e.message : "Không chấm công được.";
+        // A colleague left meanwhile, so this is the last one now: the reminder comes with the refetch.
+        setError(
+          action === "out" && status.data?.stock && text.includes("Gửi Kiểm hàng")
+            ? "Bây giờ bạn là người ra ca cuối cùng. Chọn Kiểm hàng hoặc Vẫn ra ca."
+            : text,
+        );
         // Work left can change while this page is open (a colleague leaves, a shift ends).
         if (action === "out") void status.refetch();
       }
     },
   });
   const s = status.data;
+  // Ids of the boxes still to be filled in, top to bottom.
+  const noNote = outNeedsNote(s) && !outNote.trim();
+  const missing = [
+    ...leaving.tasks.filter((t) => reasonMissing(why[t.id])).map((t) => `why-${t.id}`),
+    ...(noNote ? ["out-note"] : []),
+  ];
+  // The button stays tappable and leads to the empty box: a greyed one looked broken (Owner 2026-12-26).
+  const leave = () => {
+    setTried(true);
+    if (!missing.length) return m.mutate("out");
+    const box = document.getElementById(missing[0]!);
+    box?.focus({ preventScroll: true });
+    box?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
   return (
     <>
       <PageHeader title="Chấm công" desc="Vào ca / Ra ca bằng mã QR ở quầy" />
@@ -199,9 +232,6 @@ function CheckIn() {
             <p className="mt-2">Đã chuyển {done.r.handed_over} việc chưa xong sang ca sau.</p>
           )}
           {done.action === "out" && <OtNoteBox r={done.r} />}
-          {done.action === "in" && done.r.store_id && (
-            <MissedCountAfterIn store={done.r.store_id} />
-          )}
           {done.action === "in" && (
             <p className="mt-2">
               <Link to="/checklist-ca" className="font-medium underline">
@@ -213,6 +243,7 @@ function CheckIn() {
           )}
         </section>
       )}
+      {done?.action === "in" && done.r.store_id && <MorningPrompt store={done.r.store_id} />}
       {/* Not while a scanned code waits for Vào ca / Ra ca: leaving the page would lose it. */}
       {(!c || done) && <RegisterReminder today={today} />}
       {!c && !done && (
@@ -284,6 +315,8 @@ function CheckIn() {
                       </Label>
                       <Textarea
                         id="out-note"
+                        aria-invalid={tried && noNote}
+                        className={tried && noNote ? "border-2 border-red-600" : ""}
                         maxLength={500}
                         placeholder={
                           outIsEarly(s)
@@ -293,30 +326,33 @@ function CheckIn() {
                         value={outNote}
                         onChange={(e) => setOutNote(e.target.value)}
                       />
+                      {tried && noNote && (
+                        <p role="alert" className="font-semibold text-red-700">
+                          Gõ lý do vào ô này rồi bấm Ra ca.
+                        </p>
+                      )}
                     </div>
                   )}
                   {s.stock && s.open.store_id && s.open.check_in && (
-                    <LeavingStock
-                      store={s.open.store_id}
-                      since={s.open.check_in}
-                      countFirst={!!s.count_first}
-                      noCount={noCount}
-                      onNoCount={setNoCount}
-                    />
+                    <LeavingStock store={s.open.store_id} since={s.open.check_in} />
                   )}
-                  <Button
-                    size="lg"
-                    className="h-auto min-h-12 w-full whitespace-normal"
-                    disabled={
-                      m.isPending ||
-                      (!!s.count_first && !noCount?.trim()) ||
-                      (outNeedsNote(s) && !outNote.trim()) ||
-                      leaving.tasks.some((t) => reasonMissing(why[t.id]))
-                    }
-                    onClick={() => m.mutate("out")}
-                  >
-                    {s.stock ? "Đã ghi đủ, Ra ca" : "Ra ca"}
-                  </Button>
+                  {tried && missing.length > 0 && (
+                    <p role="alert" className="mb-2 text-sm font-semibold text-red-700">
+                      Chưa Ra ca được: còn {missing.length} ô lý do ở trên chưa điền.
+                    </p>
+                  )}
+                  {s.count_first ? (
+                    <CountOrLeave disabled={m.isPending} onLeave={leave} />
+                  ) : (
+                    <Button
+                      size="lg"
+                      className="h-auto min-h-12 w-full whitespace-normal"
+                      disabled={m.isPending}
+                      onClick={leave}
+                    >
+                      {s.stock ? "Đã ghi đủ, Ra ca" : "Ra ca"}
+                    </Button>
+                  )}
                 </>
               ) : (
                 <Button

@@ -156,6 +156,31 @@
   }
 }
 
+/*
+ * tw-animate-css's own keyframes also animate filter: blur(), which makes the browser draw every
+ * step on the page's main thread, so menus and dialogs stutter on a phone. animate-in / animate-out
+ * use these instead: only opacity and transform move.
+ */
+@theme inline {
+  --animate-in: open-in var(--tw-animation-duration, var(--tw-duration, 0.15s)) var(--tw-ease, ease);
+  --animate-out: close-out var(--tw-animation-duration, var(--tw-duration, 0.15s))
+    var(--tw-ease, ease);
+}
+@keyframes open-in {
+  from {
+    opacity: var(--tw-enter-opacity, 1);
+    transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0)
+      scale(var(--tw-enter-scale, 1));
+  }
+}
+@keyframes close-out {
+  to {
+    opacity: var(--tw-exit-opacity, 1);
+    transform: translate3d(var(--tw-exit-translate-x, 0), var(--tw-exit-translate-y, 0), 0)
+      scale(var(--tw-exit-scale, 1));
+  }
+}
+
 /* Wide tables on a phone: each row becomes a card, each cell "label … value" (data-label). */
 @media (max-width: 639px) {
   .stack-table,
@@ -205,5 +230,107 @@
   }
   .stack-table td > .stack-fields {
     width: 11rem;
+  }
+}
+
+/* The thing a notice jumped to (src/lib/jump.ts): clear of the sticky header, outlined for a few seconds. */
+[data-jump] {
+  scroll-margin-top: 5.5rem;
+}
+[data-jumped] {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 3px;
+  border-radius: 0.75rem;
+}
+
+/*
+ * Opening animation (components/Splash.tsx), 1.5 s in all. The two halves of the "b" close like a
+ * coffee bean, the b moves into place, then the rest of the logo appears. Only transform and
+ * opacity move, so it stays smooth while the app starts. The four layers are cut from
+ * public/icons/logo.png and share its frame; ?inline keeps them from arriving late.
+ */
+.splash {
+  display: none;
+}
+html[data-splash] .splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: oklch(0.3922 0.1497 261.92); /* the icon's blue, #123e94 */
+  animation: splash-out 0.22s ease-in 1.28s forwards;
+}
+.splash-logo {
+  position: relative;
+  width: min(68vw, 300px);
+  aspect-ratio: 776 / 278;
+}
+.splash-logo i,
+.splash-b {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+}
+.splash-b {
+  transform-origin: 8.25% 30.5%; /* middle of the b */
+  animation: splash-b 0.42s cubic-bezier(0.3, 0.7, 0.1, 1) 0.42s backwards;
+}
+.splash-stem {
+  background-image: url("./assets/splash/stem.webp?inline");
+  animation: splash-stem 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.splash-bean {
+  background-image: url("./assets/splash/bean.webp?inline");
+  animation: splash-bean 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.splash-word {
+  background-image: url("./assets/splash/word.webp?inline");
+  animation: splash-word 0.32s ease-out 0.6s backwards;
+}
+.splash-coffee {
+  background-image: url("./assets/splash/coffee.webp?inline");
+  animation: splash-coffee 0.28s ease-out 0.76s backwards;
+}
+@keyframes splash-stem {
+  from {
+    opacity: 0;
+    transform: translateX(-7%);
+  }
+}
+@keyframes splash-bean {
+  from {
+    opacity: 0;
+    transform: translateX(7%);
+  }
+}
+@keyframes splash-b {
+  from {
+    transform: translate(41.75%, 19.5%) scale(2.6);
+  }
+}
+@keyframes splash-word {
+  from {
+    opacity: 0;
+    transform: translateX(5%);
+  }
+}
+@keyframes splash-coffee {
+  from {
+    opacity: 0;
+    transform: translateY(8%);
+  }
+}
+@keyframes splash-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-logo,
+  .splash-logo * {
+    animation: none !important;
   }
 }

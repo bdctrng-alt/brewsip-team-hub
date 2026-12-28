@@ -110,6 +110,8 @@ export type StockDay = {
   date: string;
   today: string;
   can_manage: boolean;
+  /** Danh sách món and recipes: Quản lý and up of this very store (SQL 100). */
+  can_edit_items: boolean;
   /** Trưởng ca and up: types the numbers of a bill (SQL 76). */
   can_take_bills: boolean;
   must_punch: boolean;
@@ -130,9 +132,48 @@ export type StockDay = {
   } | null;
   /** The evening a count sent now belongs to: yesterday while last night's is missing, until 12:00. */
   count_day: string;
+  /** Loose cups on the bar shelf, counted again before opening (SQL 99). null = no item with loose pieces. */
+  morning?: Morning | null;
+};
+export type Morning = {
+  /** 05:00 to 12:00. */
+  open: boolean;
+  items: string[];
+  sent: {
+    at: string;
+    by: string;
+    /** The sender for 10 minutes, Quản lý and up until 12:00. */
+    redo: boolean;
+    /** Only for whoever sent it: item id → pieces. */
+    mine: Record<string, number> | null;
+  } | null;
+};
+/** Ca sáng against ca tối of the evening before, loose pieces only. For Quản lý and up. */
+export type MorningReport = {
+  at: string | null;
+  by?: string;
+  evening_at?: string | null;
+  evening_by?: string | null;
+  lines: MorningLine[];
+};
+export type MorningLine = {
+  item_id: string;
+  item: string;
+  sub_unit: string;
+  morning: number;
+  /** null = the closing count is missing or left this item blank. */
+  evening: number | null;
+  /** Thrown away or sent to the other store in between. */
+  gone: number;
+  diff: number | null;
 };
 /** `sub` and `qty` as typed, so with the empty box when it was weighed. */
 export type MyLine = Pick<Line, "item_id" | "item" | "qty" | "sub" | "tare" | "unit" | "sub_unit">;
+/** An item the count left blank, as the form to fill it in needs it. */
+export type MissingLine = Pick<Line, "item_id" | "item" | "unit" | "sub_unit" | "tare"> & {
+  qty?: undefined;
+  sub?: undefined;
+};
 export type Line = {
   item_id: string;
   item: string;
@@ -179,6 +220,17 @@ export type Change = {
   at: string;
   by: string;
 };
+/** For whoever sent the count: what was left blank. */
+export const notCounted = (d: StockDay): MissingLine[] =>
+  d.items
+    .filter((i) => i.due && !d.count?.mine?.some((l) => l.item_id === i.id))
+    .map((i) => ({
+      item_id: i.id,
+      item: i.name,
+      unit: i.unit,
+      sub_unit: i.sub_unit,
+      tare: i.tare ?? 0,
+    }));
 export type StockReport = {
   date: string;
   count_id: string | null;
@@ -186,6 +238,9 @@ export type StockReport = {
   counted_by: string | null;
   last_count: { at: string; date: string; by: string } | null;
   lines: Line[];
+  /** Left blank in this count: nobody knows how much there is (SQL 83). */
+  missing?: MissingLine[];
+  morning?: MorningReport | null;
   need: Need[];
   changes: Change[];
   /** Who left the shift saying that everything is written down; no_count = why the last one skipped the count. */
@@ -245,6 +300,11 @@ export const netAmount = (l: Amount & { tare: number }) =>
       ? { ...l, sub: Math.max(0, l.sub - l.tare) }
       : { ...l, qty: Math.max(0, l.qty - l.tare) },
   );
+/** Cups are counted as "3 dây + 20 cái" but read as 170 cái, once one dây has its number (Owner 2026-12-25). null = not such an item. */
+export const pieces = (l: Pick<Line, "sub_unit" | "per">, units: number | null) =>
+  units !== null && l.sub_unit && l.per && !isMeasured(l.sub_unit)
+    ? Math.round(units * l.per)
+    : null;
 /** The number typed is the box plus what is in it. */
 export const isWeighed = (i: Pick<Item, "tare">) => (i.tare ?? 0) > 0;
 
@@ -329,7 +389,7 @@ export const entryHint = (
   i: Pick<Item, "unit" | "sub_unit" | "tare">,
 ) =>
   s === "empty"
-    ? "Chưa nhập, hết thì gõ 0"
+    ? "Gõ số, hết thì gõ 0"
     : s === "bad"
       ? "Số chưa đúng"
       : s === "part"
@@ -337,9 +397,11 @@ export const entryHint = (
         : s === "light"
           ? `Nhẹ hơn cả vỏ hộp ${num(i.tare ?? 0)} g`
           : "";
+/** Only what was filled in is sent: a blank item is "chưa kiểm", never 0 (SQL 83). */
 export function countLines(items: Item[], draft: CountDraft) {
+  const filled = items.filter((i) => entryState(i, draft[i.id]) !== "empty");
   return Object.fromEntries(
-    items.map((i) => [
+    filled.map((i) => [
       i.id,
       {
         qty: parseQty(draft[i.id]?.qty ?? "") ?? 0,
@@ -363,6 +425,21 @@ export function countBlocks(items: Item[]) {
     ...areas.map(([a, list]) => ({ key: `area:${a}`, title: a || "Khác", list })),
   ];
 }
+/** The cups still have to be counted this morning. */
+export const morningDue = (d: Pick<StockDay, "morning"> | undefined) =>
+  !!d?.morning?.open && !d.morning.sent;
+/** Only the loose pieces, so each cup has one box: "cái". */
+export const looseItems = (d: Pick<StockDay, "items" | "morning">): Item[] =>
+  (d.morning?.items ?? []).flatMap((id) => {
+    const i = d.items.find((x) => x.id === id);
+    return i?.sub_unit ? [{ ...i, unit: i.sub_unit, sub_unit: null, tare: null }] : [];
+  });
+export const morningText = (l: Pick<MorningLine, "diff" | "sub_unit">) =>
+  l.diff === null
+    ? "Không có số để so"
+    : l.diff === 0
+      ? "Khớp"
+      : `${l.diff < 0 ? "Thiếu" : "Dư"} ${num(Math.abs(l.diff))} ${l.sub_unit}`;
 /** Made items nobody wrote down today: asked about before the closing count is sent. */
 export const notMade = (d: Pick<StockDay, "items" | "moves">) =>
   d.items.filter(
@@ -403,7 +480,7 @@ export function moved<T>(list: T[], from: number, to: number) {
   return next;
 }
 /** Opens in Excel with Vietnamese letters; text starting with = + - @ must not become a formula. */
-export function countCsv(r: Pick<StockReport, "lines">) {
+export function countCsv(r: Pick<StockReport, "lines" | "missing">) {
   const cell = (v: string) => `"${(/^[=+\-@]/.test(v) ? `'${v}` : v).replaceAll('"', '""')}"`;
   const rows = r.lines.map((l) => [
     cell(l.item),
@@ -411,6 +488,7 @@ export function countCsv(r: Pick<StockReport, "lines">) {
     cell(l.total === null ? "" : String(Math.round(l.total * 100) / 100).replace(".", ",")),
     cell(netAmount(l)),
   ]);
+  for (const l of r.missing ?? []) rows.push([l.item, l.unit, "", "chưa kiểm"].map(cell));
   return (
     "\uFEFF" +
     [["Tên món", "Đơn vị", "Số lượng còn", "Chi tiết"].map(cell), ...rows]
@@ -457,6 +535,12 @@ export const countInput = z.object({
   sure: z.boolean(),
 });
 export type CountInput = z.infer<typeof countInput>;
+export const morningInput = z.object({
+  id: z.uuid(),
+  store: z.uuid(),
+  lines: z.record(z.uuid(), qty.int()),
+});
+export type MorningInput = z.infer<typeof morningInput>;
 export const countFixInput = z.object({
   count: z.uuid(),
   item: z.uuid(),

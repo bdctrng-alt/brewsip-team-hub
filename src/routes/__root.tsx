@@ -12,7 +12,9 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { SessionUnknownError } from "@/lib/supabase-access";
 import { AuthProvider } from "@/components/AuthProvider";
+import { Splash } from "@/components/Splash";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -40,6 +42,7 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const weakNetwork = error instanceof SessionUnknownError;
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
@@ -51,11 +54,15 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           Trang chưa tải được
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Có lỗi khi mở trang. Bấm Thử lại, nếu vẫn lỗi thì về trang chủ rồi mở lại.
+          {weakNetwork
+            ? error.message
+            : "Có lỗi khi mở trang. Bấm Thử lại, nếu vẫn lỗi thì về trang chủ rồi mở lại."}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
+              // A file that failed to load is only fetched again by a full reload.
+              if (weakNetwork) return window.location.reload();
               router.invalidate();
               reset();
             }}
@@ -83,6 +90,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "theme-color", content: "#123e94" },
+      { name: "apple-mobile-web-app-title", content: "Brewsip Staff" },
       { title: "Brewsip Staff Management System" },
       { name: "description", content: "Hệ thống quản lý nhân sự đa cửa hàng của Brewsip Coffee" },
       { name: "author", content: "Lovable" },
@@ -107,6 +116,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: "https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap",
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
     ],
   }),
   shellComponent: RootShell,
@@ -117,11 +128,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="vi">
+    // Splash marks <html> before React starts, hence suppressHydrationWarning.
+    <html lang="vi" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
+        <Splash />
         {children}
         <Scripts />
       </body>

@@ -124,6 +124,9 @@ function StoreSheet({
   const frozen = saved && (saved.status === "submitted" || saved.status === "approved");
   const people = (frozen ? saved.lines : s.live?.people) ?? saved?.lines ?? [];
   const settings = (frozen ? saved.settings : s.live?.settings) ?? saved?.settings;
+  // SQL 85 (Owner 2026-12-28): one fund for hiệu suất + chuyên cần; the old attendance fund is 0.
+  const merged = Number(settings?.attendance_fund ?? 0) === 0;
+  const levels = settings?.checklist_points;
   const shown = people.filter(
     (p) =>
       (!filters.employee || p.employee_id === filters.employee) &&
@@ -173,7 +176,10 @@ function StoreSheet({
   const revenueReached = frozen ? saved.revenue_reached : s.live?.revenue_reached;
   const revenueActual = frozen ? saved.revenue_actual : s.live?.revenue_actual;
   return (
-    <section aria-label={`Bảng thưởng ${s.store_name}`}>
+    <section
+      aria-label={`Bảng thưởng ${s.store_name}`}
+      data-jump={saved?.status === "submitted" ? "bonus_sheet" : undefined}
+    >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{s.store_name}</h2>
@@ -239,7 +245,7 @@ function StoreSheet({
         <div className="mb-3 grid gap-2 text-sm sm:grid-cols-4">
           <Fact label="Tổng giờ cả cửa hàng" value={`${hrs(totals.hours)} giờ`} />
           <Fact
-            label="Quỹ thưởng hiệu suất"
+            label={merged ? "Quỹ hiệu suất và chuyên cần" : "Quỹ thưởng hiệu suất"}
             value={`${vnd(totals.perf)} / ${vnd(settings.performance_fund)}`}
           />
           <Fact
@@ -247,16 +253,20 @@ function StoreSheet({
             value={`${vnd(totals.rev)} / ${vnd(revenueReached ? settings.revenue_fund : 0)}`}
             hint={`Doanh thu thực tế: ${vnd(revenueActual ?? null)}`}
           />
-          <Fact
-            label="Quỹ thưởng chuyên cần"
-            value={`${vnd(totals.att)} / ${vnd(settings.attendance_fund)}`}
-          />
+          {!merged && (
+            <Fact
+              label="Quỹ thưởng chuyên cần"
+              value={`${vnd(totals.att)} / ${vnd(settings.attendance_fund)}`}
+            />
+          )}
         </div>
       )}
       <p className="text-sm text-muted-foreground">
         Tổng điểm (KPI) = Điểm checklist (tạm tính 100 nếu chưa được giao việc) − Điểm trừ vi phạm
         đã duyệt + Điểm chủ động, thấp nhất là 0, có thể vượt 100. Tiền thưởng chỉ tính khi đã nhập
         giờ làm.
+        {levels &&
+          ` Điểm checklist = 100 trừ điểm của các việc bị tính lỗi: việc nhẹ ${levels[0]}, vừa ${levels[1]}, nặng ${levels[2]}.`}
       </p>
       <div className="overflow-x-auto rounded-xl border">
         <Table className="stack-table">
@@ -273,10 +283,14 @@ function StoreSheet({
               <TableHead className="text-right">Tổng điểm (KPI)</TableHead>
               <TableHead className="text-right">Hệ số</TableHead>
               <TableHead>Chuyên cần</TableHead>
-              <TableHead className="text-right">Thưởng hiệu suất</TableHead>
+              <TableHead className="text-right">
+                {merged ? "Hiệu suất và chuyên cần" : "Thưởng hiệu suất"}
+              </TableHead>
               <TableHead className="text-right">Thưởng doanh thu tháng</TableHead>
               <TableHead className="text-right">Thưởng doanh thu ca</TableHead>
-              <TableHead className="text-right">Chuyên cần + sinh nhật</TableHead>
+              <TableHead className="text-right">
+                {merged ? "Sinh nhật" : "Chuyên cần + sinh nhật"}
+              </TableHead>
               <TableHead className="text-right">Tổng thưởng</TableHead>
             </TableRow>
           </TableHeader>
@@ -339,9 +353,15 @@ function StoreSheet({
                   {coefText(p.coef)}
                 </TableCell>
                 <TableCell data-label="Chuyên cần">
-                  {p.attendance_ok
-                    ? "Đủ"
-                    : `Không đủ${p.attendance_reason ? ` · ${p.attendance_reason}` : ""}`}
+                  {merged
+                    ? p.no_show_repeat
+                      ? "Tái phạm bỏ ca (không thưởng tháng này)"
+                      : p.no_show
+                        ? "Tự ý bỏ ca (mất thưởng hiệu suất)"
+                        : "Đủ"
+                    : p.attendance_ok
+                      ? "Đủ"
+                      : `Không đủ${p.attendance_reason ? ` · ${p.attendance_reason}` : ""}`}
                 </TableCell>
                 <TableCell data-label="Thưởng hiệu suất" className="text-right">
                   {vnd(p.performance_bonus)}
@@ -452,6 +472,7 @@ function PersonDetail({
   own?: boolean;
   onClose: () => void;
 }) {
+  const merged = Number(settings.attendance_fund ?? 0) === 0;
   const share = (fund: number, coef: number, amount: number, ok: boolean, why: string | null) =>
     ok
       ? own
@@ -475,7 +496,9 @@ function PersonDetail({
             Điểm checklist ={" "}
             {p.checklist_score === null
               ? "chưa có việc được giao, chưa đủ dữ liệu (hệ số thưởng tạm tính như 100)"
-              : `${pct(p.checklist_score)} (làm xong ${p.tasks_done}/${p.tasks_assigned} việc${p.checklist_score < 100 ? ", việc quan trọng tính nặng hơn" : ""})`}
+              : p.checklist_lost != null
+                ? `100 − ${p.checklist_lost} = ${p.checklist_score} (${p.tasks_assigned - p.tasks_done} việc bị tính lỗi trong ${p.tasks_assigned} việc)`
+                : `${pct(p.checklist_score)} (làm xong ${p.tasks_done}/${p.tasks_assigned} việc${p.checklist_score < 100 ? ", việc nặng tính nhiều hơn" : ""})`}
           </li>
           <li>Tổng điểm vi phạm (đã duyệt) = {p.violation_points}</li>
           {!own && !!p.initiative_points && (
@@ -498,31 +521,39 @@ function PersonDetail({
         <h3 className="mt-2 font-semibold">2. Các khoản thưởng</h3>
         <ul className="list-disc pl-5 text-sm">
           <li>
-            Hiệu suất:{" "}
+            {merged ? "Hiệu suất và chuyên cần" : "Hiệu suất"}:{" "}
             {share(
               settings.performance_fund,
               p.coef,
               p.performance_bonus,
-              p.eligible,
-              p.ineligible_reason,
+              p.eligible && !p.no_show,
+              p.no_show_repeat
+                ? "tái phạm tự ý bỏ ca trong tháng"
+                : p.no_show
+                  ? "tự ý bỏ ca trong tháng"
+                  : p.ineligible_reason,
             )}
           </li>
           <li>
             Doanh thu tháng:{" "}
             {p.revenue_bonus > 0
               ? share(settings.revenue_fund, p.coef, p.revenue_bonus, true, null)
-              : "0 đ (cửa hàng chưa đạt mục tiêu doanh thu hoặc người này chưa đủ điều kiện)"}
+              : p.no_show_repeat
+                ? "0 đ (tái phạm tự ý bỏ ca trong tháng)"
+                : "0 đ (cửa hàng chưa đạt mục tiêu doanh thu hoặc người này chưa đủ điều kiện)"}
           </li>
-          <li>
-            Chuyên cần:{" "}
-            {share(
-              settings.attendance_fund,
-              p.attendance_coef,
-              p.attendance_bonus,
-              p.attendance_ok,
-              p.attendance_reason,
-            )}
-          </li>
+          {!merged && (
+            <li>
+              Chuyên cần:{" "}
+              {share(
+                settings.attendance_fund,
+                p.attendance_coef,
+                p.attendance_bonus,
+                p.attendance_ok,
+                p.attendance_reason,
+              )}
+            </li>
+          )}
           <li>
             Doanh thu ca: {vnd(p.shift_bonus)} ({p.shift_awards.filter((a) => a.amount > 0).length}{" "}
             ca đạt)
@@ -553,6 +584,7 @@ function PersonDetail({
                 {t.date} · {t.shift} · {t.label}
                 {t.weight === 2 ? "" : ` (${weightLabel[t.weight]?.toLowerCase()})`} ·{" "}
                 <b>{resultLabel[t.result]}</b>
+                {t.lost ? ` · −${t.lost} điểm` : ""}
                 {t.reason ? ` (${t.reason})` : ""}
                 {t.verified ? " · đã xác nhận" : ""}
               </li>
@@ -824,15 +856,16 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
     part_time_min_hours: String(settings.part_time_min_hours),
     attendance_late_step: String(Math.round(Number(settings.attendance_late_step) * 100)),
     attendance_zero_on_absence: settings.attendance_zero_on_absence,
+    levels: (settings.checklist_points ?? [1, 2, 3]).map(String),
     bands: settings.coef_bands.map((b) => ({ min: String(b.min), coef: String(b.coef) })),
   }));
   const [done, setDone] = useState(false);
   const w = useWrite(useServerFn(saveBonusSettings), () => setDone(true));
   const money: [keyof typeof f, string][] = [
-    ["performance_fund", "Quỹ thưởng hiệu suất / cửa hàng / tháng"],
+    ["performance_fund", "Quỹ hiệu suất / cửa hàng / tháng"],
     ["revenue_fund", "Quỹ thưởng doanh thu tháng (khi đạt mục tiêu)"],
     ["revenue_target", "Doanh thu mục tiêu tháng (mặc định)"],
-    ["attendance_fund", "Quỹ thưởng chuyên cần / cửa hàng / tháng"],
+    ["attendance_fund", "Quỹ chuyên cần / cửa hàng / tháng (chia như hiệu suất, cần đủ giờ)"],
     ["shift_bonus", "Thưởng mỗi người khi ca đạt doanh thu"],
     ["shift_target", "Mốc doanh thu ca (ca sáng, chiều…)"],
     ["shift_target_evening", "Mốc doanh thu ca tối"],
@@ -853,7 +886,7 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
           </div>
         ))}
         <div>
-          <Label htmlFor="cfg-ft">Chuẩn giờ Full-time / tháng</Label>
+          <Label htmlFor="cfg-ft">Full-time tối thiểu (giờ) để xét chuyên cần</Label>
           <Input
             id="cfg-ft"
             value={f.full_time_hours}
@@ -869,7 +902,9 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
           />
         </div>
         <div>
-          <Label htmlFor="cfg-late">Mỗi lần đi muộn trừ (% chuyên cần)</Label>
+          <Label htmlFor="cfg-late">
+            Mỗi lần đi muộn trừ (% chuyên cần, chỉ tháng trước 01/2027)
+          </Label>
           <Input
             id="cfg-late"
             value={f.attendance_late_step}
@@ -885,6 +920,31 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
         />
         Nghỉ không phép hoặc tự ý bỏ ca thì mất thưởng chuyên cần
       </label>
+      {settings.checklist_points && (
+        <>
+          <h3 className="mt-4 text-sm font-semibold">
+            Checklist: mỗi việc bị tính lỗi trừ mấy điểm
+          </h3>
+          <div className="mt-2 flex flex-wrap items-center gap-4 text-sm">
+            {f.levels.map((v, i) => (
+              <label key={i} className="flex items-center gap-2">
+                Việc {weightLabel[i + 1]?.toLowerCase()}
+                <Input
+                  className="w-16"
+                  inputMode="numeric"
+                  value={v}
+                  onChange={(e) =>
+                    setF({ ...f, levels: f.levels.map((x, j) => (j === i ? e.target.value : x)) })
+                  }
+                />
+              </label>
+            ))}
+            <span className="text-muted-foreground">
+              Tính từ tháng 01/2027. Việc nào nhẹ, vừa hay nặng thì chọn trong Sửa mẫu checklist.
+            </span>
+          </div>
+        </>
+      )}
       <h3 className="mt-4 text-sm font-semibold">
         Thang hệ số KPI (điểm từ … trở lên → hệ số, tối đa 1,5)
       </h3>
@@ -917,7 +977,7 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
           </div>
         ))}
         <span className="self-center text-sm text-muted-foreground">
-          Dưới mốc thấp nhất: hệ số 0
+          Dưới mốc thấp nhất: hệ số 0. Tính từ tháng 01/2027, các tháng trước giữ thang cũ.
         </span>
       </div>
       <Err text={w.error} />
@@ -940,6 +1000,9 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
               part_time_min_hours: toDecimal(f.part_time_min_hours),
               attendance_late_step: toDecimal(f.attendance_late_step) / 100,
               attendance_zero_on_absence: f.attendance_zero_on_absence,
+              ...(settings.checklist_points
+                ? { checklist_points: f.levels.map((x) => toDecimal(x)) }
+                : {}),
               coef_bands: f.bands.map((b) => ({ min: toDecimal(b.min), coef: toDecimal(b.coef) })),
             },
           });

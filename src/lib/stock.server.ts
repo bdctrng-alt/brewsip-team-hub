@@ -9,6 +9,7 @@ import type {
   ItemInput,
   SortInput,
   LogInput,
+  MorningInput,
   OrderInput,
   StockDay,
   StockReport,
@@ -38,6 +39,8 @@ export const readReport = (d: { store: string; date?: string | undefined }) =>
     { _store: d.store, _date: d.date ?? null },
     "Không tải được kho.",
   );
+export const morning = (d: MorningInput) =>
+  saved("brewsip_stock_morning", { _id: d.id, _store: d.store, _lines: d.lines });
 export const log = ({ id, store, ...data }: LogInput) =>
   saved("brewsip_stock_log", { _id: id, _store: store, _data: data });
 export const batchDone = (move: string) => saved("brewsip_stock_batch_done", { _move: move });

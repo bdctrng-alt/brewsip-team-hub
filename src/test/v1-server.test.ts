@@ -9,7 +9,7 @@ vi.mock("@tanstack/react-start/server", () => ({
       headers: header.value ? { Authorization: header.value } : {},
     }),
 }));
-import { v1Caller, STAGING_BLOCKER } from "@/lib/v1.server";
+import { NoAnswerError, v1Caller, STAGING_BLOCKER } from "@/lib/v1.server";
 const STAGING = "https://tosgmbcoylnkkktkqtwp.supabase.co";
 const PRODUCTION = "https://aisvhznkfeyvwtzeekzp.supabase.co";
 const token = (iss: string) => `a.${btoa(JSON.stringify({ iss }))}.b`;
@@ -70,5 +70,23 @@ describe("sessions go only to the project that issued them", () => {
     await expect(v1Caller()).rejects.toThrow("không hợp lệ");
     expect(createClient.mock.calls[0]?.[0]).toBe(STAGING);
     expect(createClient.mock.calls[0]?.[1]).toBe("sb_publishable_test");
+  });
+  it("tells a busy auth server from a refused session", async () => {
+    const answer = (error: object) =>
+      createClient.mockReturnValue({
+        auth: { getUser: async () => ({ data: { user: null }, error }) },
+        rpc: async () => ({ data: 1, error: null }),
+        from: () => {
+          const q = { select: () => q, eq: () => q, maybeSingle: () => q, data: null, error: null };
+          return q;
+        },
+      });
+    header.value = `Bearer a.${btoa(JSON.stringify({ iss: `${PRODUCTION}/auth/v1`, sub: "0fae87ce-6433-41eb-8e7a-cf18c2bc5bcc" }))}.b`;
+    answer({ name: "AuthRetryableFetchError", status: 0 });
+    await expect(v1Caller()).rejects.toBeInstanceOf(NoAnswerError);
+    answer({ name: "AuthApiError", status: 403 });
+    const refused = await v1Caller().catch((e: unknown) => e);
+    expect(refused).not.toBeInstanceOf(NoAnswerError);
+    expect(String(refused)).toContain("không hợp lệ");
   });
 });

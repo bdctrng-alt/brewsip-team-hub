@@ -466,6 +466,7 @@ function Raises() {
   const sorted = [...(candidates.data ?? [])].sort(
     (a, b) => rank(a.employee_id) - rank(b.employee_id),
   );
+  const first = proposals.data?.proposals.find((p) => p.status === "pending" && p.can_decide);
   const cancel = useRaiseWrite((id: string) => cancelFn({ data: { id } }));
   if (!allowed)
     return (
@@ -522,7 +523,11 @@ function Raises() {
         {proposals.data?.proposals.map((p) => {
           const pct = raisePercent(p.current_hourly_rate, p.proposed_hourly_rate);
           return (
-            <article key={p.id} className="rounded-xl border bg-card p-5">
+            <article
+              key={p.id}
+              className="rounded-xl border bg-card p-5"
+              data-jump={p === first ? "raise" : undefined}
+            >
               <h3 className="font-semibold">
                 {p.employee_name} · {storeName(p.store_id)} · {RAISE_STATUS[p.status]}
               </h3>

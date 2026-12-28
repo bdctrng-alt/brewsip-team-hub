@@ -25,12 +25,17 @@ import {
   needsReview,
   SLOTS,
   STATUS,
+  type Backlog,
   type Decision,
   type Slot,
   type Task,
+  reportPoints,
+  taskCost,
 } from "@/lib/checklist";
+import { weightLabel } from "@/lib/bonus-sheet";
 import { localDate } from "@/lib/performance";
 import { addDays } from "@/lib/schedule";
+import { isJumping } from "@/lib/jump";
 
 const SELECT = "h-11 w-full rounded-md border bg-background px-3";
 const VIEWS: { key: string; label: string; has: (t: Task) => boolean }[] = [
@@ -47,7 +52,8 @@ export function ChecklistBacklog({ store }: { store: string }) {
   const today = localDate();
   const [from, setFrom] = useState(addDays(today, -7));
   const [to, setTo] = useState(today);
-  const [view, setView] = useState("");
+  // "tồn quá 1 ngày" on Tổng quan opens that group; "chờ kết luận" is the default one.
+  const [view, setView] = useState(() => (isJumping("checklist_stuck") ? "old" : ""));
   const [slot, setSlot] = useState<Slot | "">("");
   const fetch = useServerFn(getChecklistBacklog);
   const q = useQuery({
@@ -122,8 +128,8 @@ export function ChecklistBacklog({ store }: { store: string }) {
         Việc còn tồn hoặc cần kết luận luôn hiện ở đây, kể cả khi đã quá khoảng ngày bạn chọn.
       </p>
       <div className="space-y-3">
-        {shown.list.map((t) => (
-          <BacklogCard key={t.id} t={t} canManage={q.data.can_manage} />
+        {shown.list.map((t, i) => (
+          <BacklogCard key={t.id} t={t} b={q.data} first={i === 0} />
         ))}
         {!shown.list.length && (
           <p className="rounded-xl border p-6 text-center text-muted-foreground">
@@ -146,19 +152,20 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
+function BacklogCard({ t, b, first }: { t: Task; b: Backlog; first: boolean }) {
   const [again, setAgain] = useState(false);
   const { act, pending, error } = useTaskAction(() => setAgain(false));
   const waiting = t.review_status === "pending";
   const missed = t.moves[0];
   const earlier = waiting ? t.decisions : t.decisions.slice(0, -1);
   // Before the first hand-over: later names belong to the shifts that took it over.
-  const first =
+  const firstName =
     (missed ? (missed.assigned_to ?? missed.started_by) : t.assigned_name) ??
     `Cả ${SLOTS[t.origin_slot].toLowerCase()}`;
   const slotDay = (s: Slot, d: string) => `${SLOTS[s]} ${dm(d)}`;
   return (
     <article
+      data-jump={first ? "checklist_review checklist_stuck" : undefined}
       className={`space-y-3 rounded-xl border border-l-4 p-4 text-sm ${cardTone(t)}`}
       aria-label={t.label}
     >
@@ -184,7 +191,7 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
       )}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
         <Field label="Ca gốc">{slotDay(t.origin_slot, t.origin_date)}</Field>
-        <Field label="Người phụ trách ban đầu">{first}</Field>
+        <Field label="Người phụ trách ban đầu">{firstName}</Field>
         {isDone(t) ? (
           <Field label="Người làm xong">
             {t.done_name ?? "Quản lý xác nhận"}
@@ -267,11 +274,18 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
                 : "Nhân viên bổ sung lý do sau kết luận này. Hãy xem lại."}
             </p>
           )}
-          {canManage &&
+          {(t.reports ?? []).map((r, i) => (
+            <p key={i} className="mt-2">
+              Biên bản: <b>{r.name}</b>,{" "}
+              {r.status === "rejected" ? "đã hủy, không trừ điểm" : `trừ ${r.points} điểm`}
+            </p>
+          ))}
+          {b.can_manage &&
             t.review_status !== "none" &&
             (waiting || t.review_again || again ? (
               <ReviewForm
                 t={t}
+                b={b}
                 pending={pending}
                 error={error}
                 act={act}
@@ -287,13 +301,19 @@ function BacklogCard({ t, canManage }: { t: Task; canManage: boolean }) {
                 Sửa kết luận
               </Button>
             ))}
-          {t.review_status === "subjective" && (
+          {t.review_status === "subjective" && !t.reports?.some((r) => r.status !== "rejected") && (
             <p className="mt-2 text-xs">
-              Muốn trừ điểm thì{" "}
-              <Link to="/vi-pham" className="text-primary underline">
-                lập biên bản vi phạm
-              </Link>
-              . Hệ thống không tự lập.
+              {b.report_rules?.undone ? (
+                "Muốn trừ điểm một bạn thì bấm Sửa kết luận, Tính lỗi, rồi chọn Lập biên bản luôn."
+              ) : (
+                <>
+                  Muốn trừ điểm thì{" "}
+                  <Link to="/vi-pham" className="text-primary underline">
+                    lập biên bản vi phạm
+                  </Link>
+                  . Hệ thống không tự lập.
+                </>
+              )}
             </p>
           )}
           {earlier.length > 0 && <Earlier list={earlier} />}
@@ -351,12 +371,14 @@ function Earlier({ list }: { list: Decision[] }) {
 /** Owner 2026-12-24: the reason sounds right = one tap. It does not = write why, and it counts as a fault. */
 function ReviewForm({
   t,
+  b,
   pending,
   error,
   act,
   onCancel,
 }: {
   t: Task;
+  b: Backlog;
   pending: boolean;
   error: string;
   act: ReturnType<typeof useTaskAction>["act"];
@@ -364,12 +386,20 @@ function ReviewForm({
 }) {
   const [fault, setFault] = useState(false);
   const [note, setNote] = useState("");
+  const [report, setReport] = useState(false);
+  const [who, setWho] = useState("");
+  const points = reportPoints(t, "undone", b.report_rules);
+  const cost = taskCost(t, b.report_rules);
+  const people = b.people ?? [];
+  const there = people.filter((p) => t.crew?.includes(p.id));
+  const others = people.filter((p) => !t.crew?.includes(p.id));
+  const standing = t.reports?.some((r) => r.status !== "rejected");
   const review = (decision: "objective" | "subjective" | "done") =>
     act({
       task: t.id,
       action: "review",
       decision,
-      ...(decision === "subjective" ? { note } : {}),
+      ...(decision === "subjective" ? { note, ...(report ? { report_employee: who } : {}) } : {}),
     });
   return (
     <div className="mt-2 space-y-2">
@@ -384,14 +414,64 @@ function ReviewForm({
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
+          {!!points && people.length > 0 && (
+            <div className="space-y-2 rounded-lg border p-3">
+              <label className="flex min-h-11 items-center gap-3">
+                <input
+                  type="checkbox"
+                  className="size-6 shrink-0 accent-primary"
+                  checked={report}
+                  onChange={(e) => setReport(e.target.checked)}
+                />
+                Lập biên bản luôn, trừ {points} điểm
+              </label>
+              {report && (
+                <>
+                  <select
+                    aria-label="Trừ điểm bạn nào"
+                    className="h-11 w-full rounded-md border bg-background px-3"
+                    value={who}
+                    onChange={(e) => setWho(e.target.value)}
+                  >
+                    <option value="">Chọn bạn bị trừ điểm</option>
+                    {there.length > 0 && (
+                      <optgroup label="Làm ca đó">
+                        {there.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <optgroup label={there.length ? "Người khác" : "Nhân viên"}>
+                      {others.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                  <p className="text-xs text-muted-foreground">
+                    Chỉ bạn này bị trừ điểm. Các bạn khác trong ca không bị trừ vì việc này.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+          {!!cost && !report && (
+            <p className="text-xs text-muted-foreground">
+              Việc {weightLabel[t.weight ?? 2]?.toLowerCase()}: mỗi bạn phụ trách việc này ở ca đó
+              bị trừ {cost} điểm.
+            </p>
+          )}
           <div className="flex gap-2">
             <Button
               className="min-h-11 flex-1"
               variant="destructive"
-              disabled={pending || !note.trim()}
+              disabled={pending || !note.trim() || (report && !who)}
               onClick={() => review("subjective")}
             >
-              {pending ? "Đang lưu…" : "Lưu, tính lỗi"}
+              {pending ? "Đang lưu…" : report ? "Lưu và lập biên bản" : "Lưu, tính lỗi"}
             </Button>
             <Button className="min-h-11" variant="outline" onClick={() => setFault(false)}>
               Quay lại
@@ -415,6 +495,11 @@ function ReviewForm({
               Tính lỗi
             </Button>
           </div>
+          {standing && (
+            <p className="text-xs">
+              Chọn “Không tính lỗi” thì biên bản được hủy, điểm được trả lại.
+            </p>
+          )}
           <div className="flex flex-wrap gap-x-4">
             {isOpen(t) && (
               <Button

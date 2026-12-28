@@ -14,6 +14,8 @@ export type TaskLine = {
   shift: string;
   label: string;
   weight: number;
+  /** 98, from 01/2027: points this task took; null in months counted by percentage. */
+  lost?: number | null;
   result: "done" | "failed" | "missed" | "exempt" | "pending";
   reason: string | null;
   verified: boolean;
@@ -53,6 +55,8 @@ export type BonusPerson = {
   weight_assigned: number;
   weight_done: number;
   checklist_score: number | null;
+  /** 98: points taken for tasks not done; null = month before 01/2027, the score is a percentage. */
+  checklist_lost?: number | null;
   violation_count: number;
   violation_points: number;
   /** Điểm chủ động; not in sheets saved before SQL 64 and never sent to the person themselves. */
@@ -62,6 +66,10 @@ export type BonusPerson = {
   eligible: boolean;
   ineligible_reason: string | null;
   attendance_ok: boolean;
+  /** SQL 85: approved "Tự ý bỏ ca" this month → no share of the hiệu suất + chuyên cần fund. */
+  no_show?: boolean;
+  /** 89: repeat no-show that month = no fund share and no shift bonus. */
+  no_show_repeat?: boolean;
   attendance_reason: string | null;
   attendance_coef: number;
   birthday: boolean;
@@ -84,6 +92,8 @@ export type BonusSettings = {
   shift_target: number;
   shift_target_evening: number;
   coef_bands: { min: number; coef: number }[];
+  /** 98: points of a Nhẹ / Vừa / Nặng task found not done; null before 01/2027. */
+  checklist_points?: number[] | null;
   full_time_hours: number;
   part_time_min_hours: number;
   attendance_fund: number;
@@ -189,6 +199,7 @@ export const settingsInput = z.object({
     .array(z.object({ min: z.number().min(0).max(200), coef: z.number().min(0).max(1.5) }))
     .min(1)
     .max(10),
+  checklist_points: z.array(z.number().int().min(0).max(20)).length(3).optional(),
   full_time_hours: num(744),
   part_time_min_hours: num(744),
   attendance_fund: num(1_000_000_000),
@@ -196,7 +207,7 @@ export const settingsInput = z.object({
   attendance_zero_on_absence: z.boolean(),
 });
 export const weightLabel: Record<number, string> = {
-  1: "Đơn giản",
-  2: "Thông thường",
-  3: "Quan trọng",
+  1: "Nhẹ",
+  2: "Vừa",
+  3: "Nặng",
 };

@@ -5,7 +5,10 @@ import { employeeInput } from "./access";
 // Session is transported only in a same-origin header; the server verifies getUser.
 export const attachSession = createMiddleware({ type: "function" }).client(async ({ next }) => {
   const { getSupabase } = await import("./supabase-access");
-  const { data } = await (await getSupabase()).auth.getSession();
+  const { data, error } = await (await getSupabase()).auth.getSession();
+  // A saved session whose token could not be renewed yet: the network failed, not the login.
+  if (!data.session && error?.name === "AuthRetryableFetchError")
+    throw new Error("Mạng đang yếu. Bạn vẫn đang đăng nhập, thử lại sau ít giây.");
   return next({
     headers: data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {},
   });
@@ -13,10 +16,12 @@ export const attachSession = createMiddleware({ type: "function" }).client(async
 export const loadAccess = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .handler(async () => {
-    const { v1Caller } = await import("./v1.server");
+    const { readAccess, NoAnswerError } = await import("./v1.server");
     try {
-      return { access: (await v1Caller()).access, error: "" };
+      return { access: await readAccess(), error: "" };
     } catch (error) {
+      // Thrown, not returned: the app then keeps the rights it already has and asks again.
+      if (error instanceof NoAnswerError) throw error;
       return {
         access: null,
         error: error instanceof Error ? error.message : "Không tải được quyền V1.",

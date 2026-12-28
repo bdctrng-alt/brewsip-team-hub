@@ -90,9 +90,13 @@ select t('reviewer needs a note for chủ quan', go(4,'Cân bột','review','{"d
 select t('chủ quan', go(4,'Cân bột','review','{"decision":"subjective","note":"Có thời gian"}')='OK' and private.v1_cl_result(task('Cân bột'))='missed');
 select t('khách quan', go(4,'Rửa máy','review','{"decision":"objective"}')='OK' and private.v1_cl_result(task('Rửa máy'))='exempt');
 insert into shift_run_details(run_id,store_id,staff_ids,shift_revenue,entered_by) select run_id,u(903),array[u(106),u(109)],5000000,u(4) from task('Rửa máy') r;
+select sync_rev();
 create temp table kp as select x->>'employee_id' who, x from jsonb_array_elements(private.v1_kpi_people(u(903),'2026-12')) x;
 select t('KPI N9: done 1 (cả ca), missed 1 (được giao)', (x->>'tasks_assigned')::int=2 and (x->>'tasks_done')::int=1) from kp where who=u(109)::text;
 select t('KPI N6: khách quan and waiting are left out', (x->>'tasks_assigned')::int=1 and (x->>'tasks_done')::int=1) from kp where who=u(106)::text;
+-- 85: the shift bonus counts from 01/01/2027. These December cases check its rules with that date moved back (test only).
+select t('85: no shift bonus before 01/01/2027', (select bool_and(s->>'reason'='Thưởng ca tính từ 01/01/2027') and count(*)>0 from jsonb_array_elements(private.v1_bonus_compute(u(903),'2026-12')->'people') p, jsonb_array_elements(p->'shift_awards') s));
+do $$ begin execute replace(pg_get_functiondef('private.v1_bonus_compute(uuid,text)'::regprocedure), $q$DATE '2027-01-01'$q$, $q$DATE '2026-12-01'$q$); end $$;
 select t('bonus: chủ quan loses the shift bonus, waiting does not', (select count(*) filter (where s->>'reason' like 'Chưa hoàn thành%')=1 from jsonb_array_elements(private.v1_bonus_compute(u(903),'2026-12')->'people') p, jsonb_array_elements(p->'shift_awards') s));
 select t('reject own-shift tick = chủ quan: allowed', go(4,'Đếm két','reject','{"note":"Két chưa đếm"}')='OK');
 select t('reject own-shift tick = chủ quan', k.review_status='subjective' and k.status='pending' and k.done_at is null) from task('Đếm két') k;

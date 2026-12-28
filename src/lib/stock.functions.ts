@@ -11,6 +11,7 @@ import {
   itemInput,
   sortInput,
   logInput,
+  morningInput,
   orderInput,
   reopenInput,
 } from "./stock";
@@ -41,6 +42,10 @@ export const sendCount = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(countInput)
   .handler(async ({ data }) => (await load()).count(data));
+export const sendMorning = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(morningInput)
+  .handler(async ({ data }) => (await load()).morning(data));
 export const fixCount = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(countFixInput)
