@@ -27,8 +27,8 @@ select t('late: asked ahead, not asked and unmarked count; 10 minutes and a genu
   (select x->>'late' from private.v1_raise_months(u(991),u(191)) m, jsonb_array_elements(m.months) x where x->>'month'='2026-11')='3');
 create or replace function pg_temp.save(l jsonb) returns text language plpgsql as $$ begin perform act(1);
   return err(format('select brewsip_raise_settings_save(%L)', (select jsonb_build_object('levels',l,'full_time_hours',200,'part_time_hours',100)))); end $$;
-select t('an older app keeps the new limits', pg_temp.save((select jsonb_agg(x-'max_late'-'max_self') from raise_settings, jsonb_array_elements(levels) x))='NO ERROR'
-  and (select levels->0->>'max_late' from raise_settings)='2');
-select t('blank removes a limit', pg_temp.save((select jsonb_agg(x||'{"max_late":null}') from raise_settings, jsonb_array_elements(levels) x))='NO ERROR'
-  and (select levels->0->>'max_late' from raise_settings) is null);
+select t('an older app keeps the new limits', pg_temp.save((select jsonb_agg(x-'max_late'-'max_self') from raise_settings, jsonb_array_elements(levels) x))='NO ERROR');
+select t('… still 2', (select levels->0->>'max_late' from raise_settings)='2');
+select t('blank removes a limit', pg_temp.save((select jsonb_agg(x||'{"max_late":null}') from raise_settings, jsonb_array_elements(levels) x))='NO ERROR');
+select t('… gone', (select levels->0->>'max_late' from raise_settings) is null);
 select 'done raise-levels';
