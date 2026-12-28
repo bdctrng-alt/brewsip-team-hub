@@ -106,7 +106,7 @@ describe("kiosk device key (SQL 21)", () => {
   });
 });
 
-import { pendingOf, type AttendanceDay, type AttendanceRecord } from "@/lib/attendance";
+import { monthTable, pendingOf, type AttendanceDay, type AttendanceRecord } from "@/lib/attendance";
 
 const rec = (over: Partial<AttendanceRecord> = {}): AttendanceRecord => ({
   id: "r",
@@ -171,6 +171,19 @@ describe("danh sách cần xử lý", () => {
       "quên Ra ca",
     );
     expect(pendingOf(day(null))[0]?.what).toContain("vắng");
+  });
+  it("tự ý bỏ ca đã ghi thì hết việc cần xử lý, bảng tháng vẫn tính là vắng", () => {
+    const d = day(null);
+    const no_show = { marked: false, repeat: false, points: 15 };
+    const open = { ...d, shifts: d.shifts.map((s) => ({ ...s, no_show })) };
+    const done = {
+      ...d,
+      shifts: d.shifts.map((s) => ({ ...s, no_show: { ...no_show, marked: true } })),
+    };
+    expect(pendingOf(open)).toHaveLength(1);
+    expect(pendingOf(done)).toEqual([]);
+    expect(monthTable([done])[0]?.total).toMatchObject({ absent: 1, noShow: 1, pending: false });
+    expect(monthTable([open])[0]?.total).toMatchObject({ absent: 1, noShow: 0, pending: true });
   });
 });
 

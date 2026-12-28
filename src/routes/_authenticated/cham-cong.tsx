@@ -9,6 +9,7 @@ import {
   codeToSend,
   hm,
   hoursText,
+  lateAskedText,
   outIsEarly,
   NO_COUNT,
   outNeedsNote,
@@ -73,8 +74,14 @@ function RecordLine({ r, noNote }: { r: AttendanceRecord; noNote?: boolean }) {
           <span className="text-amber-700">
             {" "}
             · muộn {r.late_minutes} phút
-            {r.late_status === "excused" ? " (có phép)" : ""}
-            {r.late_status === "unexcused" ? " (không phép, đã trừ điểm)" : ""}
+            {r.late_status &&
+              ` (${lateAskedText(r)}, ${
+                r.late_status === "excused"
+                  ? "không trừ điểm"
+                  : r.late_points
+                    ? `trừ ${r.late_points} điểm`
+                    : "đã trừ điểm"
+              })`}
           </span>
         )}
         {r.early && (

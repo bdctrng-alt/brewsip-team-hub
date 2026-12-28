@@ -62,6 +62,10 @@ export type BonusPerson = {
   eligible: boolean;
   ineligible_reason: string | null;
   attendance_ok: boolean;
+  /** SQL 85: approved "Tự ý bỏ ca" this month → no share of the hiệu suất + chuyên cần fund. */
+  no_show?: boolean;
+  /** 89: repeat no-show that month = no fund share and no shift bonus. */
+  no_show_repeat?: boolean;
   attendance_reason: string | null;
   attendance_coef: number;
   birthday: boolean;

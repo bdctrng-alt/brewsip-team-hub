@@ -365,3 +365,63 @@ The old app keeps working with 56. The script checks that 18 functions have the 
 
 ## Chưa kiểm hàng on Tổng quan (82) — on Staging and Production 2026-12-25 (migration v1_82_no_count_in_inbox)
 `82-no-count-in-inbox.draft.sql` (inverse `82-no-count-in-inbox.rollback.draft.sql`), Owner 2026-12-25. `brewsip_approval_inbox` gets the kind `no_count` for Quản lý and up: the last one out chose "Vẫn ra ca" and the closing count of that evening is still missing (tonight or the evening before). Order with the app does not matter: each side works without the other.
+
+## Tự ý bỏ ca (84) — on Staging 2026-12-28 (migration v1_84_no_show); on Production 2026-12-28 (migration v1_84_94_release)
+`84-no-show.draft.sql` (inverse `84-no-show.rollback.draft.sql`), Owner 2026-12-28. On Chấm công, Quản lý and up mark a finished shift without Vào ca as "Tự ý bỏ ca": an approved violation, 15 points the first time and 30 for another day within 3 months (two rules per store, points in Vi phạm → Quy định; shifts of one day are one violation). Nghỉ có phép, typed hours, the shift going to somebody else, or Hủy trừ điểm takes it back. Two within 3 months stop the raise suggestion for `raise_settings.no_show_months` (3) after the last one. Never automatic. No existing data is changed; run it before publishing the app, the app before it still works. Tests: `db-tests/no-show.test.sql`.
+## Thưởng tháng: one fund + Doanh thu ca (85) — on Staging 2026-12-28 (migration v1_85_redo_final; a first v1_85 was redone the same hour); on Production 2026-12-28 (migration v1_84_94_release)
+Owner 2026-12-28. The separate attendance fund is 0: one 1.000.000đ fund for hiệu suất + chuyên cần, split by hours × KPI
+coefficient; an approved "Tự ý bỏ ca" violation in the month (any store) loses that share, the money stays in the fund.
+Revenue fund 2.000.000đ unchanged. Quản lý trở lên type each shift's revenue on KPI & Thưởng → Doanh thu ca
+(brewsip_shift_revenue_day/_save; writes shift_run_details.shift_revenue only). The month's sum is the monthly revenue
+when "Doanh thu thực tế" is empty. Shift bonus 50.000đ counts from 01/01/2027 (both stores, paid with the month's pay);
+staff see it the same day (brewsip_my_shift_bonus). Runs after 84 (expects v1_bonus_compute hash e1f8bcfa…).
+Rollback: 85-bonus-one-fund-shift-revenue.rollback.draft.sql. Production: 2026-12-28, v1_84_94_release.
+
+## Mức đi muộn (86) — on Staging 2026-12-28 (migration v1_86_late_levels); on Production 2026-12-28 (migration v1_84_94_release)
+`86-late-levels.draft.sql` (inverse `86-late-levels.rollback.draft.sql`), Owner 2026-12-28. Staff ask to come late in the Zalo group; on Chấm công, Quản lý and up pick `attendance_records.late_asked` for a check-in more than 10 minutes late: `early` (asked 30 minutes or more ahead, no points, 5 per person per month, then as `short`), `short` (the rules "Đi muộn …, xin gấp": 2, 3, 4, 8) or `none` (the rules of 38). `brewsip_attendance_late_level` saves it; `brewsip_attendance_late` stays for the app before. Points in Vi phạm → Quy định, the 5 in `private.v1_late_early_limit`. Older marks are not changed and not counted. Run it before publishing the app. Does not need 84 or 85. Tests: `db-tests/late-levels.test.sql`.
+
+## Mức gợi ý tăng lương (88) — on Staging 2026-12-28 (migration v1_88_raise_levels); run after 84, 86 and 87; on Production 2026-12-28 (migration v1_84_94_release)
+`88-raise-levels.draft.sql` (inverse `88-raise-levels.rollback.draft.sql`), Owner 2026-12-28. Xuất sắc needs 2 months from 100 points without violations, at most 2 late arrivals and 1 own-reported mistake with a customer a month; Rất tốt takes 4 months (+2.000đ) and Tốt 6 (+1.000đ). New optional limits `max_late` and `max_self` per level in `raise_settings.levels`; an older app leaves them as they are. Stops when the Owner has already changed the levels. Tests: `db-tests/raise-levels.test.sql`.
+
+## Lỗi với khách (87) — on Staging 2026-12-28 (migrations v1_87_customer_mistakes + v1_87b_self_report_two_free, the file has both), on Production 2026-12-28 (migration v1_84_94_release); run after 85
+`87-customer-mistakes.draft.sql` (inverse `87-customer-mistakes.rollback.draft.sql`, run it before 85's), Owner 2026-12-28. Tab "Lỗi với khách" on Vi phạm: a mistake the person reports themselves keeps the shift bonus and costs nothing twice a month, then 3 points each; one found by the manager (5) or by a customer (10) is a violation and costs that person, and nobody else, the shift bonus of that shift. `private.v1_mistakes_month` counts them. Points are the three rules marked `violation_rules.customer_fault`. Run it before publishing the app. Tests: `db-tests/customer-mistakes.test.sql`, `src/test/customer-mistake.test.ts`.
+
+## Tái phạm tự ý bỏ ca = no bonus that month (89) — on Staging 2026-12-28 (migration v1_89_repeat_no_show_no_bonus); on Production 2026-12-28 (migration v1_84_94_release)
+Owner 2026-12-28 ("Cách sửa cũng ok đấy"). An approved "Tự ý bỏ ca (tái phạm)" in the month (any store): no share of the
+revenue fund nor of the hiệu suất + chuyên cần fund, no 50.000đ shift bonus ("Tái phạm tự ý bỏ ca trong tháng").
+Birthday unchanged; a first no-show stays as in 85. Runs after 85 and 87 (text patches, each must match once;
+Staging hash before 89 ff90000d…, after 890c53ed…). Rollback: 89-repeat-no-show-no-bonus.rollback.draft.sql
+(checked on Staging: gives back ff90000d…). Production: 2026-12-28, v1_84_94_release.
+
+## Hệ số thưởng dưới 90 điểm (91) — on Staging 2026-12-28 (migration v1_91_lower_coefficients); on Production 2026-12-28 (migration v1_84_94_release)
+`91-lower-coefficients.draft.sql` (inverse `91-lower-coefficients.rollback.draft.sql`), Owner 2026-12-28. From 01/2027: 80–89 points 0,75 (was 0,85), 70–79 0,55 (0,7), 60–69 0,35 (0,5). `private.v1_bonus_settings(store, month)` keeps the old scale and the separate attendance fund (1.000.000đ, merged by 85) for every month before 2027-01, so an open December sheet does not change.
+
+## Quỹ 1 triệu = 500k hiệu suất + 500k chuyên cần (92) — on Staging 2026-12-28 (migration v1_92_split_fund_hours_minimum); on Production 2026-12-28 (migration v1_84_94_release)
+Owner 2026-12-28 (card "Chỉ mất phần chuyên cần"). From 01/2027: performance_fund 500.000 (hours × KPI coefficient, no
+minimum) + attendance_fund 500.000 (same split, only from 100 h part-time / 200 h full-time, hours of all stores
+together; no −10% per late). A no-show loses both halves, a repeat loses everything (89). 2026 months keep 1.000.000 +
+the old attendance fund through v1_bonus_settings(store, month). Runs after 91 (v1_bonus_compute md5 e948c41a… raw
+before, 360e946b… stripped after). Rollback: 92-split-fund-hours-minimum.rollback.draft.sql (checked on Staging: gives
+back e948c41a…). Production: 2026-12-28, v1_84_94_release.
+
+## Lỗi hay gặp (90) — on Staging 2026-12-28 (migrations v1_90_common_faults + v1_90b_uniform_and_apron_one_fault, the file has both), on Production 2026-12-28 (migration v1_84_94_release)
+`90-common-faults.draft.sql` (inverse `90-common-faults.rollback.draft.sql`), Owner 2026-12-28. Nine ready-made rules per active store (Đồng phục, Chuẩn bị ca, Vệ sinh, Thái độ) for Lập biên bản; the points are suggestions, changed in Vi phạm → Danh sách lỗi. Only inserts, skips a name the store already has, needs none of 84–89. The form groups rules by `category`; "Chuyên cần" is folded away because Chấm công files those. Order with the app does not matter.
+
+## Hai lần tăng lương cách nhau ít nhất 4 tháng (94) — on Staging 2026-12-28 (migration v1_94_raise_gap); on Production 2026-12-28 (migration v1_84_94_release)
+`94-raise-gap.draft.sql` (inverse `94-raise-gap.rollback.draft.sql`, run it before 88's), Owner 2026-12-28. No suggestion until `raise_settings.gap_months` (4) months after the last raise took effect; the first raise is not touched, and a person may still propose one. Changed in Cài đặt xét tăng lương; an older app leaves it as it is.
+
+## Thưởng ca theo giờ (93) — on Staging 2026-12-28 (migrations v1_93_shift_bonus_by_hours + v1_93b); on Production 2026-12-28 (migration v1_84_94_release)
+Owner 2026-12-28 "Ok": 10.000đ per hour worked inside the part of the day (Sáng/Chiều/Tối = the store's "Ca …" hours)
+that reached its target, at most 50.000đ (shift_bonus) per part. Minutes = paid time as payroll counts it (SQL 54):
+Vào→Ra clipped to the scheduled shift, no Ra ca = 0 until a manager enters it, off-schedule = approved minutes only;
+clipped to the part; no check-in that day = published schedule; neither = whole part. Staging: v1_93 then
+v1_93b_shift_hours_as_payroll (helper only); the draft file holds the final version. Amount rounded to the
+nearest 1.000đ (6 minutes). Runs after 92 (compute stripped md5 360e946b… before, 4036fd78… after); rollback checked on
+Staging (gives back 360e946b…). Production: 2026-12-28, v1_84_94_release.
+
+## Thông báo trên điện thoại (95) — on Staging 2026-12-28 (migrations v1_95_push_notices + v1_95b_push_keys_where, the file has both) and on Production 2026-12-28 (migration v1_95_push_notices, backup schema backup_pre_95_20261228)
+`95-push-notices.draft.sql` (inverse `95-push-notices.rollback.draft.sql`), Owner 2026-12-28. New tables and functions plus `trg_push_note` triggers that only write one line to `private.push_events`; no existing function is changed. Order on a project:
+1. `create extension if not exists pg_net;` (pg_cron is there since 77), then the SQL file.
+2. Deploy `edge/push-send` as the edge function `push-send` with JWT verification off (it checks `x-push-secret` itself).
+3. `update private.push_config set url = 'https://<project ref>.supabase.co/functions/v1/push-send' where one;` then `select private.v1_push_poke();`. The function makes the key pair on that first call; `public_key` must be filled a few seconds later. Never replace the keys afterwards: every phone would have to be switched on again.
+4. The app. It hides everything about notices while the SQL or the key is missing, so the order with the app does not matter.

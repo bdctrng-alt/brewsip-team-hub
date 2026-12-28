@@ -49,31 +49,14 @@ function useWaitingMonth() {
   };
 }
 
-/**
- * Owner 2026-12-20: everything waiting for a Quản lý-or-higher decision, on Tổng quan.
- * Counts come from the database (SQL 44) with the same rules as each "Duyệt" button, so a
- * person only sees what they may decide. A row switches to that store and jumps to the first thing waiting.
- */
-export function ApprovalInbox() {
-  const { access } = useAuth();
+const keyOf = (r: InboxItem) => `${r.kind}-${r.store_id ?? "all"}`;
+
+/** Goes to the first thing of this kind waiting at that store; also for notices on the phone (SQL 95). */
+export function useOpenInbox() {
   const { store, setStore } = useStore();
   const navigate = useNavigate();
-  const fetch = useServerFn(getInbox);
   const waitingMonth = useWaitingMonth();
   const [opening, setOpening] = useState("");
-  const q = useQuery({
-    queryKey: ["v1-inbox", access?.userId],
-    queryFn: () => fetch(),
-    enabled: !!access,
-    retry: false,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-  });
-  const rows = inboxRows(q.data ?? []);
-  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
-  if (!rows.length) return null;
-  const total = rows.reduce((n, r) => n + r.count, 0);
-  const keyOf = (r: InboxItem) => `${r.kind}-${r.store_id ?? "all"}`;
   const open = async (r: InboxItem) => {
     let { href } = INBOX[r.kind];
     if (isMonthly(r.kind) && r.store_id) {
@@ -90,6 +73,30 @@ export function ApprovalInbox() {
     void navigate({ href });
     jumpTo(r.kind);
   };
+  return { opening, open };
+}
+
+/**
+ * Owner 2026-12-20: everything waiting for a Quản lý-or-higher decision, on Tổng quan.
+ * Counts come from the database (SQL 44) with the same rules as each "Duyệt" button, so a
+ * person only sees what they may decide. A row switches to that store and jumps to the first thing waiting.
+ */
+export function ApprovalInbox() {
+  const { access } = useAuth();
+  const { opening, open } = useOpenInbox();
+  const fetch = useServerFn(getInbox);
+  const q = useQuery({
+    queryKey: ["v1-inbox", access?.userId],
+    queryFn: () => fetch(),
+    enabled: !!access,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  const rows = inboxRows(q.data ?? []);
+  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
+  if (!rows.length) return null;
+  const total = rows.reduce((n, r) => n + r.count, 0);
   return (
     <section
       aria-label="Cần duyệt"

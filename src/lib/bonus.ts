@@ -28,7 +28,8 @@ export type BonusConfig = {
 };
 
 export const DEFAULT_CONFIG: BonusConfig = {
-  performance_fund: 1_000_000,
+  // Owner 2026-12-28 (SQL 92): from 01/2027 the 1.000.000đ fund is 500.000 hiệu suất + 500.000 chuyên cần.
+  performance_fund: 500_000,
   revenue_fund: 2_000_000,
   revenue_target: 300_000_000,
   shift_bonus: 50_000,
@@ -38,13 +39,15 @@ export const DEFAULT_CONFIG: BonusConfig = {
     { min: 105, coef: 1.1 },
     { min: 95, coef: 1 },
     { min: 90, coef: 0.95 },
-    { min: 80, coef: 0.85 },
-    { min: 70, coef: 0.7 },
-    { min: 60, coef: 0.5 },
+    // Owner 2026-12-28 (SQL 91), from 01/2027; the server keeps 0,85 / 0,7 / 0,5 for 2026.
+    { min: 80, coef: 0.75 },
+    { min: 70, coef: 0.55 },
+    { min: 60, coef: 0.35 },
   ],
   full_time_hours: 200,
   part_time_min_hours: 100,
-  attendance_fund: 1_000_000,
+  // Chuyên cần: same split as hiệu suất, only from 100 h (part-time) / 200 h (full-time).
+  attendance_fund: 500_000,
   attendance_late_step: 0.1,
   attendance_zero_on_absence: true,
 };

@@ -10,8 +10,8 @@ import {
   getAttendanceDay,
   listKiosks,
   approveOvertime,
-  markLate,
   markEarly,
+  markNoShow,
   markShiftLeave,
   revokeKiosk,
   unbindKiosk,
@@ -41,6 +41,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AttendanceMonth } from "@/components/AttendanceMonth";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { LateLevel } from "@/components/LateLevel";
 import { useAttendanceDays } from "@/components/useAttendanceDays";
 import { BulkApprove } from "@/components/BulkApprove";
 import { useSave } from "@/components/useSave";
@@ -48,6 +49,8 @@ import { useSave } from "@/components/useSave";
 function statusOf(s: DayShift) {
   const r = s.record;
   if (!r?.check_in && s.leave_reason) return `Nghỉ có phép · “${s.leave_reason}”`;
+  if (!r?.check_in && s.no_show?.marked)
+    return `Tự ý bỏ ca${s.no_show.repeat ? " (tái phạm)" : ""} · trừ ${s.no_show.points} điểm`;
   if (!r?.check_in)
     return s.ended ? "Vắng (không vào ca)" : s.started ? "Chưa vào ca" : "Chưa tới giờ";
   if (r.check_out) return `Đã ra ca · ${hoursText(r.paid_minutes)}`;
@@ -124,8 +127,8 @@ export function AttendanceTab({
             </Button>
           </div>
           <p className="text-sm text-muted-foreground">
-            {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); bấm
-            Có phép / Không phép, Không phép sẽ tự tạo vi phạm và trừ điểm. Giờ công chỉ tính trong
+            {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); chọn
+            mức theo lúc bạn đó nhắn xin trên Zalo, app tự trừ đúng số điểm. Giờ công chỉ tính trong
             giờ ca; quên Ra ca hoặc chấm công ngoài lịch thì chưa tính giờ cho tới khi quản lý duyệt
             (không ai tự duyệt cho mình, trừ Owner); làm ngoài giờ ca không quá 10 phút được tự
             duyệt tăng ca, quá 10 phút thì quản lý duyệt. Làm liền nhiều ca thì chỉ cần Vào ca đầu
@@ -338,7 +341,7 @@ function History({ r }: { r: AttendanceRecord }) {
 
 function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string }) {
   const [edit, setEdit] = useState(false);
-  const [extra, setExtra] = useState<"ot" | "leave" | null>(null);
+  const [extra, setExtra] = useState<"ot" | "leave" | "noshow" | null>(null);
   const r = s.record;
   const warn = (!r?.check_in && s.ended && !s.leave_reason) || r?.forgot_out || r?.late || r?.early;
   return (
@@ -389,13 +392,25 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
               </>
             )
           ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setExtra((v) => (v === "leave" ? null : "leave"))}
-            >
-              {s.leave_reason ? "Bỏ nghỉ có phép" : "Nghỉ có phép"}
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setExtra((v) => (v === "leave" ? null : "leave"))}
+              >
+                {s.leave_reason ? "Bỏ nghỉ có phép" : "Nghỉ có phép"}
+              </Button>
+              {s.no_show && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className={s.no_show.marked ? "" : "border-red-300 text-red-700"}
+                  onClick={() => setExtra((v) => (v === "noshow" ? null : "noshow"))}
+                >
+                  {s.no_show.marked ? "Bỏ đánh dấu bỏ ca" : "Tự ý bỏ ca"}
+                </Button>
+              )}
+            </>
           )}
           <Button size="sm" variant="outline" onClick={() => setEdit((v) => !v)}>
             {r ? "Sửa" : "Chấm hộ"}
@@ -408,11 +423,20 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
         </div>
       )}
       {r?.forgot_out && !r.self && <ConfirmOut r={r} store={store} />}
-      {r?.late && <LateMark r={r} />}
-      {r?.early && <LateMark r={r} kind="early" />}
+      {r?.late && <LateLevel key={`${r.late_status}-${r.late_asked}`} r={r} />}
+      {r?.early && <EarlyMark r={r} />}
       {r && <History r={r} />}
       {extra === "ot" && r && <OtForm r={r} onDone={() => setExtra(null)} />}
       {extra === "leave" && <LeaveForm s={s} onDone={() => setExtra(null)} />}
+      {s.no_show?.marked && (
+        <p className="mt-2 text-muted-foreground">
+          {s.no_show.by_name && `${s.no_show.by_name} ghi`}
+          {s.no_show.note && ` · “${s.no_show.note}”`}
+        </p>
+      )}
+      {extra === "noshow" && s.no_show && (
+        <NoShowForm s={s} info={s.no_show} onDone={() => setExtra(null)} />
+      )}
       {edit && (
         <FixForm
           store={store}
@@ -467,14 +491,11 @@ function ConfirmOut({ r, store }: { r: AttendanceRecord; store: string }) {
   );
 }
 
-// A check-in more than 10 minutes late: the manager marks it có phép or không phép (SQL 37/38).
-// "Không phép" files an approved violation with the store's "Đi muộn …" rule for those minutes;
-// changing the mark cancels it.
-// SQL 51: the same for Ra ca more than 10 minutes before the shift end ("Cho phép" / "Không cho phép").
-function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "early" }) {
+// SQL 51: Ra ca more than 10 minutes before the shift end. "Không cho phép" files an approved violation with
+// the store's "Về sớm …" rule for those minutes; changing the mark cancels it.
+function EarlyMark({ r }: { r: AttendanceRecord }) {
   const [reason, setReason] = useState("");
-  const early = kind === "early";
-  const action = useServerFn(early ? markEarly : markLate);
+  const action = useServerFn(markEarly);
   const m = useSave(
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
     ["v1-attendance-day", "v1-my-attendance"],
@@ -482,11 +503,11 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
   );
   const set = (status: "excused" | "unexcused" | "clear") =>
     m.mutate({ record: r.id, status, reason });
-  const st = (early ? r.early_status : r.late_status) ?? null;
-  const by = early ? r.early_by_name : r.late_by_name;
-  const why = early ? r.early_reason : r.late_reason;
-  const yes = early ? "Cho phép" : "Có phép";
-  const no = early ? "Không cho phép" : "Không phép";
+  const st = r.early_status ?? null;
+  const by = r.early_by_name;
+  const why = r.early_reason;
+  const yes = "Cho phép";
+  const no = "Không cho phép";
   return (
     <div
       className={`mt-2 rounded-lg border p-2 ${
@@ -498,23 +519,21 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
       }`}
     >
       <p>
-        <b>{early ? `Về sớm ${r.early_minutes} phút` : `Muộn ${r.late_minutes} phút`}</b> ·{" "}
+        <b>Về sớm {r.early_minutes} phút</b> ·{" "}
         {st === "excused"
           ? `${yes} (không trừ điểm)`
           : st === "unexcused"
             ? `${no} · đã tạo vi phạm và trừ điểm`
-            : early
-              ? "Chưa chọn cho phép hay không"
-              : "Chưa xác nhận có phép hay không"}
+            : "Chưa chọn cho phép hay không"}
         {st && by ? ` · ${by}` : ""}
         {st && why ? ` · “${why}”` : ""}
       </p>
-      {early && r.early_note && (
+      {r.early_note && (
         <p className="mt-1">
           <b>Lý do nhân viên ghi:</b> {r.early_note}
         </p>
       )}
-      {(early ? r.early_status : r.late_status) === undefined ? (
+      {r.early_status === undefined ? (
         <p className="text-xs text-muted-foreground">
           Chưa dùng được. Tải lại trang, nếu vẫn vậy thì báo Owner.
         </p>
@@ -546,10 +565,7 @@ function LateMark({ r, kind = "late" }: { r: AttendanceRecord; kind?: "late" | "
               disabled={m.isPending}
               onConfirm={() => set("unexcused")}
             >
-              <p>
-                App tạo ngay một vi phạm đã duyệt cho lần{" "}
-                {early ? `về sớm ${r.early_minutes} phút` : `đi muộn ${r.late_minutes} phút`} này.
-              </p>
+              <p>App tạo ngay một vi phạm đã duyệt cho lần về sớm {r.early_minutes} phút này.</p>
               <p>Bấm nhầm thì chọn “{yes}” hoặc “Bỏ chọn” để hủy vi phạm.</p>
             </ConfirmButton>
           )}
@@ -993,6 +1009,81 @@ function LeaveForm({ s, onDone }: { s: DayShift; onDone: () => void }) {
         <Button size="sm" type="button" variant="ghost" onClick={onDone}>
           Hủy
         </Button>
+        {m.error && (
+          <span role="alert" className="text-red-700">
+            {m.error}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** SQL 84: files the violation at once; 15 points the first time, 30 again within 3 months (points from Quy định). */
+function NoShowForm({
+  s,
+  info,
+  onDone,
+}: {
+  s: DayShift;
+  info: NonNullable<DayShift["no_show"]>;
+  onDone: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const action = useServerFn(markNoShow);
+  const m = useSave(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    ["v1-attendance-day", "v1-inbox", "v1-violations", "v1-performance", "v1-raises"],
+    onDone,
+  );
+  return (
+    <form
+      className={`mt-3 grid gap-2 rounded-lg border p-3 ${info.marked ? "" : "border-red-300 bg-red-50"}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        m.mutate({ assignment: s.assignment_id, mark: !info.marked, note });
+      }}
+    >
+      {info.marked ? (
+        <p>Bỏ đánh dấu thì điểm đã trừ được trả lại. Ca này lại tính là vắng, chờ bạn xử lý.</p>
+      ) : (
+        <>
+          <p>
+            <b>{info.repeat ? "Tái phạm trong 3 tháng" : "Lần đầu"}</b>
+            {info.points === null ? "" : `: trừ ${info.points} điểm`}
+            {info.repeat && ", và app ngừng gợi ý tăng lương một thời gian"}. Biên bản được duyệt
+            luôn, {s.name} vẫn gửi giải trình được trong 3 ngày.
+          </p>
+          <p className="text-muted-foreground">
+            Có lý do chính đáng (ốm, tai nạn, việc gia đình gấp) thì bấm Nghỉ có phép, không trừ
+            điểm. Có đi làm mà quên quét mã thì bấm Chấm hộ.
+          </p>
+          <Label htmlFor={`ns-${s.assignment_id}`}>Ghi chú (không bắt buộc)</Label>
+          <Input
+            id={`ns-${s.assignment_id}`}
+            maxLength={500}
+            placeholder="Ví dụ: gọi 3 lần không nghe máy"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant={info.marked ? "default" : "destructive"}
+          disabled={m.isPending || (!info.marked && info.points === null)}
+        >
+          {info.marked ? "Bỏ đánh dấu" : "Ghi tự ý bỏ ca"}
+        </Button>
+        <Button size="sm" type="button" variant="ghost" onClick={onDone}>
+          Hủy
+        </Button>
+        {!info.marked && info.points === null && (
+          <span className="text-red-700">
+            Chưa có lỗi “Tự ý bỏ ca” cho cửa hàng này. Vào Vi phạm, mục Quy định để thêm.
+          </span>
+        )}
         {m.error && (
           <span role="alert" className="text-red-700">
             {m.error}
