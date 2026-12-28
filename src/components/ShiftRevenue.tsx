@@ -1,9 +1,26 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, CircleDashed } from "lucide-react";
-import { getShiftRevenueDay, saveShiftRevenue } from "@/lib/shift-revenue.functions";
-import { parseMoney, reached, type ShiftRevenueRow } from "@/lib/shift-revenue";
+import { CheckCircle2, ChevronLeft, ChevronRight, CircleDashed } from "lucide-react";
+import {
+  getShiftRevenueDay,
+  getShiftRevenueRange,
+  saveShiftRevenue,
+} from "@/lib/shift-revenue.functions";
+import {
+  addDays,
+  parseMoney,
+  PERIOD_LABEL,
+  periodRange,
+  reached,
+  SLOT_LABEL,
+  SLOTS,
+  summarize,
+  type Period,
+  type ShiftRevenueRangeRow,
+  type ShiftRevenueRow,
+  type Slot,
+} from "@/lib/shift-revenue";
 import { dots, vnd } from "@/lib/revenue";
 import { localDate } from "@/lib/performance";
 import { can } from "@/lib/access";
@@ -13,60 +30,87 @@ import { LoadError } from "@/components/LoadError";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
-/** "Checklist ca tối" → "Ca tối"; sáng, chiều, tối in that order. */
-const shiftName = (s: string) => {
-  const t = s.replace(/^checklist\s+/i, "");
-  return t.charAt(0).toUpperCase() + t.slice(1);
-};
-const slot = (s: string) => (/tối/i.test(s) ? 3 : /chiều/i.test(s) ? 2 : /sáng/i.test(s) ? 1 : 4);
-
 const dayText = (d: string) => {
   const [y, m, dd] = d.split("-");
   return `${dd}/${m}/${y}`;
 };
+const WEEKDAY = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+const weekday = (d: string) => {
+  const [y = 0, m = 1, dd = 1] = d.split("-").map(Number);
+  return WEEKDAY[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()];
+};
+const hours = (min: number) => {
+  const h = Math.floor(min / 60);
+  const m = Math.round(min % 60);
+  return m ? `${h}g${String(m).padStart(2, "0")}` : `${h}g`;
+};
 
 /**
- * Owner 2026-12-28: no link to FABi, so Quản lý trở lên type each shift's revenue at the end of the day.
- * The app decides if the shift reached its target (shift bonus for the crew, paid with the month's
- * pay from 01/01/2027) and adds the shifts up to the month's revenue.
+ * Owner 2026-12-28: no link to FABi, so Trưởng ca trở lên type the revenue of each part of the day
+ * (Sáng / Chiều / Tối) at the end of the day, whatever checklists exist. The shifts add up to the
+ * month's revenue (from 01/2027 that sum decides the revenue bonus), and a part that reached its
+ * target gives its crew the shift bonus.
  */
 export function ShiftRevenueTab() {
   const { access } = useAuth();
   const { store } = useStore();
-  const [date, setDate] = useState(localDate());
-  const allowed = store !== "all" && can(access, "employees.read", store);
+  const today = localDate();
+  const [date, setDate] = useState(today);
+  const allowed = store !== "all" && can(access, "colleagues.read", store);
   const fetch = useServerFn(getShiftRevenueDay);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date);
   const q = useQuery({
     queryKey: ["v1-shift-revenue", access?.userId, store, date],
     queryFn: () => fetch({ data: { store, date } }),
-    enabled: !!access && allowed && /^\d{4}-\d{2}-\d{2}$/.test(date),
+    enabled: !!access && allowed && valid,
     retry: false,
   });
   if (store === "all")
     return <p className="text-muted-foreground">Chọn một cửa hàng để nhập doanh thu ca.</p>;
   if (!allowed)
-    return <p className="text-muted-foreground">Chỉ Quản lý trở lên được nhập doanh thu ca.</p>;
+    return <p className="text-muted-foreground">Chỉ Trưởng ca trở lên được nhập doanh thu ca.</p>;
   const d = q.data;
   const [y, m] = date.split("-");
-  const monthRevenue = d?.month_typed ?? d?.month_total ?? null;
   return (
     <section aria-label="Doanh thu ca" className="space-y-4">
       <p className="text-sm text-muted-foreground">
         Cuối ngày, xem doanh thu từng ca trên FABi rồi nhập vào đây. Ca đạt mục tiêu thì mỗi bạn làm
         ca được cộng 10.000 đ cho mỗi giờ làm trong ca đó, tối đa {vnd(d?.shift_bonus ?? 50000)},
-        vào lương cuối tháng (nếu làm xong việc được giao và không có vi phạm hôm đó). Thưởng ca
+        vào lương cuối tháng (nếu làm xong việc được giao và không có vi phạm trong ca). Thưởng ca
         tính từ 01/01/2027.
       </p>
-      <div className="max-w-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          aria-label="Ngày hôm trước"
+          onClick={() => valid && setDate(addDays(date, -1))}
+        >
+          <ChevronLeft className="size-4" /> Hôm trước
+        </Button>
         <Input
           aria-label="Ngày"
           type="date"
+          className="w-44"
           value={date}
-          max={localDate()}
+          max={today}
           onChange={(e) => setDate(e.target.value)}
         />
+        <Button
+          variant="outline"
+          aria-label="Ngày hôm sau"
+          disabled={!valid || date >= today}
+          onClick={() => setDate(addDays(date, 1))}
+        >
+          Hôm sau <ChevronRight className="size-4" />
+        </Button>
+        {date !== today && (
+          <Button variant="ghost" onClick={() => setDate(today)}>
+            Hôm nay
+          </Button>
+        )}
+        {valid && <span className="text-sm text-muted-foreground">{weekday(date)}</span>}
       </div>
-      {q.isPending && <p role="status">Đang tải…</p>}
+      {q.isPending && valid && <p role="status">Đang tải…</p>}
       {q.error && <LoadError text={q.error.message} onRetry={() => void q.refetch()} />}
       {d && (
         <>
@@ -76,44 +120,45 @@ export function ShiftRevenueTab() {
               được.
             </p>
           )}
-          {d.shifts.length === 0 ? (
-            <p className="rounded-xl border p-6 text-center text-muted-foreground">
-              Ngày {dayText(date)} chưa có ca nào. Ca chỉ hiện khi cửa hàng có checklist cho ca đó.
-            </p>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-3">
-              {[...d.shifts]
-                .sort((a, b) => slot(a.shift) - slot(b.shift))
-                .map((r) => (
-                  <ShiftCard key={r.run_id} r={r} locked={d.locked} />
-                ))}
-            </div>
-          )}
+          <div className="grid gap-3 md:grid-cols-3">
+            {d.shifts.map((r) => (
+              <ShiftCard
+                key={`${store}-${date}-${r.slot}-${r.revenue ?? ""}`}
+                r={r}
+                store={store}
+                date={date}
+                locked={d.locked || d.future}
+              />
+            ))}
+          </div>
           <div className="rounded-xl border bg-card p-4 text-sm">
             <h3 className="mb-1 font-semibold">
               Doanh thu tháng {Number(m)}/{y}
+              {date.slice(0, 7) === today.slice(0, 7) ? " (đến hôm nay)" : ""}
             </h3>
             <p>
               Cộng các ca đã nhập: <b>{vnd(d.month_total)}</b>
             </p>
-            {d.month_typed !== null && (
-              <p>
-                Doanh thu thực tế đã nhập ở tab Mục tiêu doanh thu: <b>{vnd(d.month_typed)}</b>. Số
-                này được dùng để xét thưởng doanh thu tháng.
-              </p>
-            )}
-            {d.month_typed === null && (
+            {d.month_uses_shifts ? (
               <p className="text-muted-foreground">
-                Thưởng doanh thu tháng đang xét theo tổng các ca ({vnd(monthRevenue)}). Muốn sửa cho
-                khớp FABi thì nhập "Doanh thu thực tế" ở tab Mục tiêu doanh thu.
+                Số này chính là doanh thu tháng, dùng để xét thưởng doanh thu tháng.
+              </p>
+            ) : d.month_typed !== null ? (
+              <p>
+                Doanh thu thực tế đã nhập ở tab Mục tiêu doanh thu: <b>{vnd(d.month_typed)}</b>.
+                Tháng này xét thưởng doanh thu theo số đó.
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                Thưởng doanh thu tháng đang xét theo tổng các ca.
               </p>
             )}
-            {d.month_missing.length > 0 && (
+            {d.month_uses_shifts && d.month_missing.length > 0 && (
               <p className="mt-2 text-amber-700">
                 Còn {d.month_missing.length} ca chưa nhập doanh thu:{" "}
                 {d.month_missing
                   .slice(0, 12)
-                  .map((x) => `${shiftName(x.shift)} ${dayText(x.date).slice(0, 5)}`)
+                  .map((x) => `${SLOT_LABEL[x.slot]} ${dayText(x.date).slice(0, 5)}`)
                   .join(", ")}
                 {d.month_missing.length > 12 ? "…" : ""}
               </p>
@@ -121,18 +166,35 @@ export function ShiftRevenueTab() {
           </div>
         </>
       )}
+      <RevenueSummary store={store} today={today} onPick={setDate} />
     </section>
   );
 }
 
-function ShiftCard({ r, locked }: { r: ShiftRevenueRow; locked: boolean }) {
+function ShiftCard({
+  r,
+  store,
+  date,
+  locked,
+}: {
+  r: ShiftRevenueRow;
+  store: string;
+  date: string;
+  locked: boolean;
+}) {
   const qc = useQueryClient();
   const [text, setText] = useState(r.revenue === null ? "" : dots(String(r.revenue)));
   const save = useServerFn(saveShiftRevenue);
   const value = parseMoney(text);
   const m = useMutation({
-    mutationFn: () => save({ data: { run: r.run_id, revenue: value === "bad" ? null : value } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["v1-shift-revenue"] }),
+    mutationFn: () =>
+      save({
+        data: { store, date, slot: r.slot, revenue: value === "bad" ? null : value },
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["v1-shift-revenue"] });
+      void qc.invalidateQueries({ queryKey: ["v1-shift-revenue-range"] });
+    },
   });
   const changed = value !== "bad" && value !== r.revenue;
   const ok = reached(r);
@@ -146,12 +208,17 @@ function ShiftCard({ r, locked }: { r: ShiftRevenueRow; locked: boolean }) {
         ) : (
           <CircleDashed className="size-5 text-amber-600" />
         )}
-        {shiftName(r.shift)}
+        {SLOT_LABEL[r.slot]}
+        {r.from && r.to && (
+          <span className="text-sm font-normal text-muted-foreground">
+            {r.from}–{r.to}
+          </span>
+        )}
       </h3>
       <p className="text-sm text-muted-foreground">Mục tiêu: {vnd(r.target)}</p>
       <div className="mt-2 flex gap-2">
         <Input
-          aria-label={`Doanh thu ${shiftName(r.shift)}`}
+          aria-label={`Doanh thu ${SLOT_LABEL[r.slot]}`}
           inputMode="numeric"
           placeholder="Doanh thu ca"
           value={text}
@@ -173,11 +240,139 @@ function ShiftCard({ r, locked }: { r: ShiftRevenueRow; locked: boolean }) {
         </p>
       )}
       <p className="mt-1 text-sm">
-        Người làm ca: {r.crew.length ? r.crew.join(", ") : <i>chưa biết ai làm</i>}
+        Người làm ca:{" "}
+        {r.crew.length ? (
+          r.crew.map((c) => `${c.name} (${hours(c.minutes)})`).join(", ")
+        ) : (
+          <i>chưa có ai chấm công</i>
+        )}
       </p>
       {r.entered_by_name && (
         <p className="mt-1 text-xs text-muted-foreground">Nhập bởi {r.entered_by_name}</p>
       )}
     </article>
   );
+}
+
+/** Week / month view, all parts or one of them (Owner 2026-12-28). */
+function RevenueSummary({
+  store,
+  today,
+  onPick,
+}: {
+  store: string;
+  today: string;
+  onPick: (d: string) => void;
+}) {
+  const { access } = useAuth();
+  const [period, setPeriod] = useState<Period>("this-month");
+  const [slot, setSlot] = useState<Slot | "all">("all");
+  const range = periodRange(period, today);
+  const fetch = useServerFn(getShiftRevenueRange);
+  const q = useQuery({
+    queryKey: ["v1-shift-revenue-range", access?.userId, store, range.from, range.to],
+    queryFn: () => fetch({ data: { store, ...range } }),
+    enabled: !!access,
+    retry: false,
+  });
+  const rows = q.data?.rows ?? [];
+  const sum = summarize(rows, slot);
+  const days = [...new Set(rows.map((r) => r.date))].reverse();
+  const cell = (d: string, s: Slot) => rows.find((r) => r.date === d && r.slot === s);
+  const shown: Slot[] = slot === "all" ? [...SLOTS] : [slot];
+  return (
+    <section aria-label="Doanh thu theo tuần, tháng" className="rounded-xl border bg-card p-4">
+      <h3 className="mb-2 font-semibold">Xem doanh thu theo tuần / tháng</h3>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {(Object.keys(PERIOD_LABEL) as Period[]).map((p) => (
+          <Button
+            key={p}
+            size="sm"
+            variant={p === period ? "default" : "outline"}
+            onClick={() => setPeriod(p)}
+          >
+            {PERIOD_LABEL[p]}
+          </Button>
+        ))}
+      </div>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {(["all", ...SLOTS] as const).map((s) => (
+          <Button
+            key={s}
+            size="sm"
+            variant={s === slot ? "default" : "outline"}
+            onClick={() => setSlot(s)}
+          >
+            {s === "all" ? "Cả ngày" : SLOT_LABEL[s]}
+          </Button>
+        ))}
+      </div>
+      {q.isPending && <p role="status">Đang tải…</p>}
+      {q.error && <LoadError text={q.error.message} onRetry={() => void q.refetch()} />}
+      {q.data && (
+        <>
+          <p className="text-sm">
+            {slot === "all" ? "Tổng doanh thu" : `Doanh thu ${SLOT_LABEL[slot].toLowerCase()}`}{" "}
+            {dayText(range.from).slice(0, 5)} – {dayText(range.to).slice(0, 5)}:{" "}
+            <b className="text-base">{vnd(sum.total)}</b>
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {sum.typed} ca đã nhập · {sum.reached} ca đạt mục tiêu
+            {sum.average !== null ? ` · trung bình ${vnd(sum.average)} / ca` : ""}
+            {sum.missing ? ` · ${sum.missing} ca chưa nhập` : ""}
+          </p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th className="py-1 pr-2 font-medium">Ngày</th>
+                  {shown.map((s) => (
+                    <th key={s} className="py-1 pr-2 text-right font-medium">
+                      {SLOT_LABEL[s]}
+                    </th>
+                  ))}
+                  {slot === "all" && <th className="py-1 text-right font-medium">Cả ngày</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {days.map((d) => {
+                  const cells = shown.map((s) => cell(d, s));
+                  const dayTotal = cells.reduce((t, c) => t + (c?.revenue ?? 0), 0);
+                  return (
+                    <tr key={d} className="border-b last:border-0">
+                      <td className="py-1 pr-2">
+                        <button
+                          type="button"
+                          className="underline-offset-2 hover:underline"
+                          onClick={() => onPick(d)}
+                        >
+                          {weekday(d)} {dayText(d).slice(0, 5)}
+                        </button>
+                      </td>
+                      {cells.map((c, i) => (
+                        <td key={shown[i]} className="py-1 pr-2 text-right">
+                          <Amount c={c} />
+                        </td>
+                      ))}
+                      {slot === "all" && (
+                        <td className="py-1 text-right font-medium">
+                          {cells.some((c) => c?.revenue != null) ? vnd(dayTotal) : "–"}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Amount({ c }: { c: ShiftRevenueRangeRow | undefined }) {
+  if (!c || c.revenue === null) return <span className="text-muted-foreground">–</span>;
+  const ok = c.revenue >= c.target;
+  return <span className={ok ? "text-green-700" : undefined}>{vnd(c.revenue)}</span>;
 }

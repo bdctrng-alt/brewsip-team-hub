@@ -12,6 +12,7 @@ insert into shift_types(id,store_id,name,start_time,end_time) values(u(871),u(97
 insert into checklist_shift_runs(id,store_id,kind,status,run_date,shift,template_snapshot,template_id,template_version_id,created_by)
   select u(570+g),u(971),'shift','completed','2027-01-05',case g when 1 then 'Ca Sáng' else 'Ca Chiều' end,'{"name":"T","items":[]}',gen_random_uuid(),gen_random_uuid(),u(73) from generate_series(1,2) g;
 insert into shift_run_details(run_id,store_id,staff_ids,shift_revenue,entered_by) select u(570+g),u(971),array[u(171),u(172)],5000000,u(73) from generate_series(1,2) g;
+select sync_rev();
 set session_replication_role=origin;
 create function pg_temp.f(who int, emp int, by_ text, d date default '2026-12-23', s text default 'morning', k text default 'missing', n text default '') returns text language plpgsql as $$ begin perform act(who);
   return err(format('select brewsip_customer_mistake_save(%L,%L,%L,%L,%L,%L,%L)', u(971), u(emp), d, s, k, by_, n)); end $$;

@@ -25,3 +25,10 @@ set session_replication_role=origin;
 create function t(n text,ok boolean) returns text language sql as $$select case when ok then 'ok   ' else 'FAIL ' end||n$$;
 create function err(q text) returns text language plpgsql as $$begin execute q; return 'NO ERROR'; exception when others then return sqlerrm; end$$;
 grant execute on function u(int), act(int), t(text,boolean), err(text) to anon, authenticated;
+-- 96: shift revenue lives per store, day and part; tests that type it per checklist run copy it over with this.
+create function public.sync_rev() returns void language sql as $$
+  insert into public.store_shift_revenue(store_id,work_date,slot,revenue)
+  select distinct on (r.store_id, r.run_date, private.v1_cl_slot_of(null,r.kind,r.shift)) r.store_id, r.run_date, private.v1_cl_slot_of(null,r.kind,r.shift), sd.shift_revenue
+  from public.shift_run_details sd join public.checklist_shift_runs r on r.id=sd.run_id where sd.shift_revenue is not null
+  order by r.store_id, r.run_date, private.v1_cl_slot_of(null,r.kind,r.shift), sd.shift_revenue desc
+  on conflict (store_id,work_date,slot) do update set revenue=excluded.revenue $$;
