@@ -99,6 +99,7 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
     full: String(settings.full_time_hours),
     part: String(settings.part_time_hours),
     noShow: settings.no_show_months === undefined ? null : String(settings.no_show_months),
+    gap: settings.gap_months === undefined ? null : String(settings.gap_months),
     levels: settings.levels.map((l) => ({
       key: l.key,
       months: String(l.months),
@@ -119,6 +120,7 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
           full_time_hours: dec(f.full),
           part_time_hours: dec(f.part),
           ...(f.noShow === null ? {} : { no_show_months: dec(f.noShow) }),
+          ...(f.gap === null ? {} : { gap_months: dec(f.gap) }),
           levels: f.levels.map((l) => ({
             key: l.key,
             months: dec(l.months),
@@ -214,6 +216,19 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
             </div>
           </div>
         </fieldset>
+        {f.gap !== null && (
+          <fieldset>
+            <legend className="mb-2 font-medium">Khoảng cách giữa hai lần tăng</legend>
+            <Label htmlFor="rs-gap">Ít nhất mấy tháng (0 = không giới hạn)</Label>
+            <Input
+              id="rs-gap"
+              className="max-w-32"
+              inputMode="numeric"
+              value={f.gap}
+              onChange={(e) => setF({ ...f, gap: e.target.value })}
+            />
+          </fieldset>
+        )}
         {f.noShow !== null && (
           <fieldset>
             <legend className="mb-2 font-medium">Tự ý bỏ ca 2 lần trong 3 tháng</legend>

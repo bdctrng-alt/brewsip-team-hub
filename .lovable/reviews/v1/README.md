@@ -406,3 +406,6 @@ back e948c41a…). Production: not yet.
 
 ## Lỗi hay gặp (90) — on Staging 2026-12-28 (migrations v1_90_common_faults + v1_90b_uniform_and_apron_one_fault, the file has both), Production not yet
 `90-common-faults.draft.sql` (inverse `90-common-faults.rollback.draft.sql`), Owner 2026-12-28. Nine ready-made rules per active store (Đồng phục, Chuẩn bị ca, Vệ sinh, Thái độ) for Lập biên bản; the points are suggestions, changed in Vi phạm → Danh sách lỗi. Only inserts, skips a name the store already has, needs none of 84–89. The form groups rules by `category`; "Chuyên cần" is folded away because Chấm công files those. Order with the app does not matter.
+
+## Hai lần tăng lương cách nhau ít nhất 4 tháng (94) — on Staging 2026-12-28 (migration v1_94_raise_gap); Production not yet
+`94-raise-gap.draft.sql` (inverse `94-raise-gap.rollback.draft.sql`, run it before 88's), Owner 2026-12-28. No suggestion until `raise_settings.gap_months` (4) months after the last raise took effect; the first raise is not touched, and a person may still propose one. Changed in Cài đặt xét tăng lương; an older app leaves it as it is.

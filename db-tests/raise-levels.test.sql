@@ -31,4 +31,18 @@ select t('an older app keeps the new limits', pg_temp.save((select jsonb_agg(x-'
 select t('… still 2', (select levels->0->>'max_late' from raise_settings)='2');
 select t('blank removes a limit', pg_temp.save((select jsonb_agg(x||'{"max_late":null}') from raise_settings, jsonb_array_elements(levels) x))='NO ERROR');
 select t('… gone', (select levels->0->>'max_late' from raise_settings) is null);
+-- At least 4 months between two raises (SQL 94). Clock: 23/12/2026.
+create function pg_temp.sg(d date) returns jsonb language plpgsql set session_replication_role=replica as $$ begin
+  update raise_proposals set effective_date=d where employee_id=u(191);
+  return private.v1_raise_suggest(u(191),(select jsonb_agg(jsonb_build_object('month', to_char(date '2026-12-01' - make_interval(months => o), 'YYYY-MM'),
+    'done', true, 'kpi', 101, 'hours', 210, 'violations', 0, 'late', 0, 'self_mistakes', 0) order by o) from generate_series(1,6) o)); end $$;
+select t('no raise yet: 2 months are enough', pg_temp.sg(null)->>'level'='excellent');
+set session_replication_role=replica;
+insert into raise_proposals(employee_id,store_id,employee_name,proposed_by,proposed_hourly_rate,reason,facts,status,effective_date,decided_at) values(u(191),u(991),'N191',u(1),28000,'x','{}','approved','2026-09-01','2026-09-01');
+set session_replication_role=origin;
+select t('raised 24/08: not on 23/12', s->>'level'='none' and s->'missing'->>0 like '%24/08/2026%4 tháng%24/12/2026%') from pg_temp.sg('2026-08-24') s;
+select t('raised 23/08: again from 23/12', pg_temp.sg('2026-08-23')->>'level'='excellent');
+select t('gap saved as 0 = no waiting '||e, e='NO ERROR') from err($$select brewsip_raise_settings_save((select to_jsonb(s)||'{"gap_months":0}' from raise_settings s))$$) e;
+select t('… excellent again after 2 full months', pg_temp.sg('2026-10-01')->>'level'='excellent');
+select t('an older app keeps the gap', pg_temp.save((select levels from raise_settings))='NO ERROR' and (select gap_months from raise_settings)=0);
 select 'done raise-levels';

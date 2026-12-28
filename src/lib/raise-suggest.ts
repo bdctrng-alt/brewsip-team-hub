@@ -54,6 +54,8 @@ export const raiseSettingsInput = z.object(
     part_time_hours: z.number().min(0).max(400),
     /** SQL 84: months without a suggestion after a second no-show; absent before it. */
     no_show_months: z.number().int().min(0).max(12).optional(),
+    /** SQL 94: least number of months between two raises; absent before it. */
+    gap_months: z.number().int().min(0).max(12).optional(),
   },
   "Cài đặt không hợp lệ",
 );
