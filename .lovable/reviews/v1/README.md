@@ -392,3 +392,6 @@ revenue fund nor of the hiệu suất + chuyên cần fund, no 50.000đ shift bo
 Birthday unchanged; a first no-show stays as in 85. Runs after 85 and 87 (text patches, each must match once;
 Staging hash before 89 ff90000d…, after 890c53ed…). Rollback: 89-repeat-no-show-no-bonus.rollback.draft.sql
 (checked on Staging: gives back ff90000d…). Production: not yet.
+
+## Lỗi hay gặp (90) — on Staging 2026-12-28 (migration v1_90_common_faults), Production not yet
+`90-common-faults.draft.sql` (inverse `90-common-faults.rollback.draft.sql`), Owner 2026-12-28. Ten ready-made rules per active store (Đồng phục, Chuẩn bị ca, Vệ sinh, Thái độ) for Lập biên bản; the points are suggestions, changed in Vi phạm → Danh sách lỗi. Only inserts, skips a name the store already has, needs none of 84–89. The form groups rules by `category`; "Chuyên cần" is folded away because Chấm công files those. Order with the app does not matter.
