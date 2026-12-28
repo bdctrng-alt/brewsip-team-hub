@@ -1,4 +1,4 @@
--- Rollback for 87. The list of mistakes is lost; violations already filed stay, and the two rules stay switched off.
+-- Rollback for 87. The list of mistakes is lost; violations already filed stay, and the three rules stay switched off.
 -- After it, those violations cost the shift bonus of the whole day again, like any other.
 BEGIN;
 DO $do$ DECLARE d text; b text := ' AND private.v1_violation_hits_run(v.id, run.id)'; BEGIN
@@ -11,6 +11,8 @@ DROP FUNCTION public.brewsip_customer_mistake_remove(uuid);
 DROP FUNCTION public.brewsip_customer_mistake_save(uuid,uuid,date,text,text,text,text);
 DROP FUNCTION private.v1_violation_hits_run(uuid,uuid);
 DROP FUNCTION private.v1_mistake_rule(uuid,text);
+DROP FUNCTION private.v1_mistakes_month(uuid,text);
+DROP FUNCTION private.v1_mistake_free();
 DROP TABLE public.customer_mistakes;
 DO $off$ DECLARE own uuid; BEGIN
   SELECT u.user_id INTO own FROM public.user_roles u JOIN public.profiles p ON p.id=u.user_id AND p.is_active WHERE u.role='owner' ORDER BY p.created_at LIMIT 1;

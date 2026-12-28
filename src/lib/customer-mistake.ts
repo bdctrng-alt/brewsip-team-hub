@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { slotSchema, type Slot } from "./checklist";
 
-/** SQL 87, Owner 2026-12-28: a mistake with a customer costs points only when it was found, never when the person owned up. */
+/** SQL 87, Owner 2026-12-28: a mistake with a customer costs points when it was found; owning up is free twice a month, then cheap. */
 export const MISTAKES = {
   missing: "Thiếu topping hoặc thiếu món",
   wrong: "Làm sai món",
@@ -56,7 +56,10 @@ export type MistakesData = {
   now_slot: Slot;
   /** The caller's own profile at this store. */
   me: string | null;
-  points: { manager: number | null; customer: number | null };
+  /** Own reports of the caller in the month shown, and how many a month cost nothing. */
+  my_self: number;
+  self_free: number;
+  points: { self: number | null; manager: number | null; customer: number | null };
   shift_bonus: number;
   people: { id: string; name: string }[];
   items: Mistake[];
@@ -67,9 +70,20 @@ const money = (n: number) => `${n.toLocaleString("vi-VN")}đ`;
 /** What a choice in the form leads to, said before it is saved. */
 export function mistakeEffect(
   found_by: FoundBy,
-  d: Pick<MistakesData, "points" | "shift_bonus" | "can_manage">,
+  d: Pick<MistakesData, "points" | "shift_bonus" | "can_manage" | "self_free">,
+  /** Own reports already made that month; undefined = not known here. */
+  made?: number,
 ) {
-  if (found_by === "self") return "Không trừ điểm, vẫn được thưởng ca.";
+  if (found_by === "self") {
+    const cost = d.points.self;
+    if (!cost || (made !== undefined && made < d.self_free))
+      return `Không trừ điểm, vẫn được thưởng ca.${
+        cost && made !== undefined ? ` Đây là lần tự báo thứ ${made + 1} trong tháng.` : ""
+      }`;
+    return made === undefined
+      ? `${d.self_free} lần đầu trong tháng không trừ điểm, từ lần ${d.self_free + 1} trừ ${cost} điểm. Vẫn được thưởng ca.`
+      : `Đây là lần tự báo thứ ${made + 1} trong tháng nên trừ ${cost} điểm. Vẫn được thưởng ca.`;
+  }
   const p = d.points[found_by];
   if (p === null) return "Cửa hàng chưa bật lỗi này trong Danh sách lỗi và điểm trừ.";
   return `Trừ ${p} điểm và mất thưởng ca ${money(d.shift_bonus)} của ca đó${
@@ -79,7 +93,10 @@ export function mistakeEffect(
 
 /** What a saved line means now. */
 export function mistakeResult(m: Pick<Mistake, "found_by" | "status" | "points">) {
-  if (m.found_by === "self") return "Không trừ điểm";
+  if (m.found_by === "self")
+    return m.status === "approved"
+      ? `Đã trừ ${m.points ?? "?"} điểm vì tự báo nhiều lần trong tháng, vẫn được thưởng ca`
+      : "Không trừ điểm";
   if (m.status === "approved") return `Đã trừ ${m.points ?? "?"} điểm, mất thưởng ca này`;
   return m.status === "pending" ? "Chờ quản lý duyệt, chưa trừ điểm" : "Không trừ điểm";
 }

@@ -2,7 +2,8 @@
 -- phát hiện hoặc bị feedback thì tao muốn là sẽ trừ điểm", and "Bạn nào làm sai thì bạn ý sẽ mất … thưởng 50.000").
 -- * One list of mistakes per store: who, day, Sáng / Chiều / Tối, what, and how it came out: 'self' (own report), 'manager' (found), 'customer' (complaint
 --   or low rating).
--- * 'self': kept for the record only. No points, the shift bonus stays.
+-- * 'self': the shift bonus always stays. The first 2 of a person in a month (all stores) cost nothing; from the 3rd each is a violation of 3 points
+--   (Owner agreed 2026-12-28 after the simulation), filed in the name of the Owner like "Không đăng ký ca đúng hạn" (77). Rule off or month closed = free.
 -- * 'manager' / 'customer': a violation with the points of the store's rule marked violation_rules.customer_fault (5 and 10, changed in Vi phạm →
 --   Danh sách lỗi). Quản lý / Operating Partner / Owner: already approved, through the same door as "Đi muộn không phép" (37) and "Tự ý bỏ ca" (84).
 --   Trưởng ca: waits for approval like any report.
@@ -11,7 +12,7 @@
 -- Run after 85 (needs its v1_bonus_compute). No existing data is changed; the app before this keeps working.
 -- Rollback: 87-customer-mistakes.rollback.draft.sql
 BEGIN;
-ALTER TABLE public.violation_rules ADD COLUMN customer_fault text CHECK (customer_fault IN ('manager','customer'));
+ALTER TABLE public.violation_rules ADD COLUMN customer_fault text CHECK (customer_fault IN ('self','manager','customer'));
 
 CREATE TABLE public.customer_mistakes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -27,7 +28,7 @@ CREATE TABLE public.customer_mistakes (
   created_at timestamptz NOT NULL DEFAULT now(),
   removed_by uuid,
   removed_at timestamptz,
-  CHECK ((found_by = 'self') = (violation_id IS NULL))
+  CHECK (found_by = 'self' OR violation_id IS NOT NULL)
 );
 CREATE INDEX customer_mistakes_day ON public.customer_mistakes(store_id, work_date);
 CREATE INDEX customer_mistakes_person ON public.customer_mistakes(employee_id, work_date);
@@ -39,16 +40,25 @@ CREATE FUNCTION private.v1_mistake_rule(_store uuid, _found_by text) RETURNS pub
   SELECT v FROM public.violation_rules v WHERE v.active AND v.customer_fault = _found_by AND (v.store_id = _store OR v.store_id IS NULL)
   ORDER BY (v.store_id IS NULL), v.violation_code LIMIT 1 $$;
 
--- Does this violation cost its person the bonus of this shift? A mistake with a customer: only its own shift. Everything else: every shift of that day.
+-- How many own reports a month cost nothing.
+CREATE FUNCTION private.v1_mistake_free() RETURNS int LANGUAGE sql IMMUTABLE SET search_path TO '' AS $$ SELECT 2 $$;
+-- Mistakes of one person in a month, all stores: own reports, and those found by a manager or a customer.
+CREATE FUNCTION private.v1_mistakes_month(_employee uuid, _month text) RETURNS TABLE(self int, found int) LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
+  SELECT (count(*) FILTER (WHERE m.found_by = 'self'))::int, (count(*) FILTER (WHERE m.found_by <> 'self' AND v.status = 'approved'))::int
+  FROM public.customer_mistakes m LEFT JOIN public.violation_records v ON v.id = m.violation_id
+  WHERE m.employee_id = _employee AND m.removed_at IS NULL AND to_char(m.work_date, 'YYYY-MM') = _month $$;
+
+-- Does this violation cost its person the bonus of this shift? An own report: never. Another mistake with a customer: only its own shift. Everything else: every shift of that day.
 CREATE FUNCTION private.v1_violation_hits_run(_violation uuid, _run uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
   SELECT NOT EXISTS (SELECT 1 FROM public.customer_mistakes m JOIN public.checklist_shift_runs r ON r.id = _run
-    WHERE m.violation_id = _violation AND (m.store_id <> r.store_id OR m.slot <> coalesce(
+    WHERE m.violation_id = _violation AND (m.found_by = 'self' OR m.store_id <> r.store_id OR m.slot <> coalesce(
       (SELECT c.origin_slot FROM public.checklist_tasks c WHERE c.run_id = r.id LIMIT 1), private.v1_cl_slot_of(NULL, r.kind, r.shift), m.slot))) $$;
 
 CREATE FUNCTION public.brewsip_customer_mistake_save(_store uuid, _employee uuid, _date date, _slot text, _kind text, _found_by text, _note text DEFAULT '')
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE today date := private.v1_now_vn()::date; mine boolean := private.v1_is_self(_employee); chief boolean; lead boolean; rule public.violation_rules;
   e public.employees; vid uuid; mid uuid; why text := btrim(coalesce(_note,''));
+  me uuid := auth.uid(); claims text := current_setting('request.jwt.claims', true); own uuid; what text;
 BEGIN
   chief := private.v1_kpi_can(_store, ARRAY['manager']::public.app_role[]);
   lead := private.v1_kpi_can(_store, ARRAY['manager','shift_leader']::public.app_role[]);
@@ -65,11 +75,31 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.customer_mistakes m WHERE m.employee_id = _employee AND m.store_id = _store AND m.work_date = _date AND m.slot = _slot
       AND m.kind = _kind AND m.found_by = _found_by AND m.note = why AND m.removed_at IS NULL AND m.created_at > now() - interval '5 minutes') THEN
     RAISE EXCEPTION 'Lỗi này vừa được ghi rồi'; END IF;
+  what := format('%s, ca %s.', CASE _kind WHEN 'missing' THEN 'Thiếu topping hoặc thiếu món' WHEN 'wrong' THEN 'Làm sai món' WHEN 'quality' THEN 'Pha chưa đạt'
+      WHEN 'service' THEN 'Phục vụ chậm hoặc thái độ' ELSE 'Lỗi khác với khách' END,
+    CASE _slot WHEN 'morning' THEN 'sáng' WHEN 'afternoon' THEN 'chiều' ELSE 'tối' END) || CASE WHEN why <> '' THEN ' ' || why ELSE '' END;
   IF _found_by = 'self' THEN
     IF mine AND _date < today - 1 THEN RAISE EXCEPTION 'Chỉ tự báo được lỗi của hôm nay và hôm qua'; END IF;
     IF EXISTS (SELECT 1 FROM public.customer_mistakes m JOIN public.violation_records v ON v.id = m.violation_id AND v.status IN ('pending','approved')
-        WHERE m.employee_id = _employee AND m.store_id = _store AND m.work_date = _date AND m.slot = _slot AND m.kind = _kind) THEN
+        WHERE m.employee_id = _employee AND m.store_id = _store AND m.work_date = _date AND m.slot = _slot AND m.kind = _kind AND m.found_by <> 'self') THEN
       RAISE EXCEPTION 'Lỗi này đã bị phát hiện và ghi biên bản trước rồi. Nếu có lý do, hãy gửi giải trình ở trang Vi phạm.'; END IF;
+    rule := private.v1_mistake_rule(_store, 'self');
+    IF rule.id IS NOT NULL AND NOT private.v1_month_locked(_store, _date)
+       AND (SELECT x.self FROM private.v1_mistakes_month(_employee, to_char(_date, 'YYYY-MM')) x) >= private.v1_mistake_free() THEN
+      SELECT u.user_id INTO own FROM public.user_roles u JOIN public.profiles p ON p.id=u.user_id AND p.is_active WHERE u.role='owner' ORDER BY p.created_at LIMIT 1;
+      IF own IS NOT NULL THEN
+        vid := gen_random_uuid();
+        PERFORM set_config('request.jwt.claims', jsonb_build_object('sub',own,'role','authenticated')::text, true);
+        PERFORM set_config('request.jwt.claim.sub', own::text, true);
+        PERFORM set_config('brewsip.late_violation', vid::text, true);
+        INSERT INTO public.violation_records(id, employee_id, store_id, violation_rule_id, incident_date, description, evidence_urls, decision_reason)
+        VALUES (vid, _employee, _store, rule.id, _date, what || ' Tự báo, nhưng đã quá ' || private.v1_mistake_free() || ' lần trong tháng.',
+          ARRAY[]::text[], 'App tự ghi: tự báo quá số lần miễn trừ trong tháng');
+        PERFORM set_config('brewsip.late_violation', '', true);
+        PERFORM set_config('request.jwt.claims', coalesce(claims, ''), true);
+        PERFORM set_config('request.jwt.claim.sub', me::text, true);
+      END IF;
+    END IF;
   ELSE
     PERFORM private.v1_not_self(_employee);
     PERFORM private.v1_require_open(_store, _date);
@@ -80,15 +110,12 @@ BEGIN
     vid := gen_random_uuid();
     IF chief THEN PERFORM set_config('brewsip.late_violation', vid::text, true); END IF;
     INSERT INTO public.violation_records(id, employee_id, store_id, violation_rule_id, incident_date, description, evidence_urls, decision_reason)
-    VALUES (vid, _employee, _store, rule.id, _date,
-      format('%s, ca %s.', CASE _kind WHEN 'missing' THEN 'Thiếu topping hoặc thiếu món' WHEN 'wrong' THEN 'Làm sai món' WHEN 'quality' THEN 'Pha chưa đạt'
-          WHEN 'service' THEN 'Phục vụ chậm hoặc thái độ' ELSE 'Lỗi khác với khách' END,
-        CASE _slot WHEN 'morning' THEN 'sáng' WHEN 'afternoon' THEN 'chiều' ELSE 'tối' END) || CASE WHEN why <> '' THEN ' ' || why ELSE '' END,
+    VALUES (vid, _employee, _store, rule.id, _date, what,
       ARRAY[]::text[], CASE WHEN chief THEN 'Tự duyệt khi quản lý ghi lỗi với khách' END);
     PERFORM set_config('brewsip.late_violation', '', true);
   END IF;
   INSERT INTO public.customer_mistakes(store_id, employee_id, work_date, slot, kind, found_by, note, violation_id, created_by)
-  VALUES (_store, _employee, _date, _slot, _kind, _found_by, why, vid, auth.uid()) RETURNING id INTO mid;
+  VALUES (_store, _employee, _date, _slot, _kind, _found_by, why, vid, me) RETURNING id INTO mid;
   RETURN mid;
 END $$;
 
@@ -116,7 +143,7 @@ END $$;
 
 -- One month of one store. Trưởng ca and up (and Partner) see everybody, Nhân viên only themselves.
 CREATE FUNCTION public.brewsip_customer_mistakes(_store uuid, _month text) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $$
-DECLARE d0 date; sees boolean; lead boolean; chief boolean;
+DECLARE d0 date; mine uuid; sees boolean; lead boolean; chief boolean;
 BEGIN
   IF _month IS NULL OR _month !~ '^\d{4}-(0[1-9]|1[0-2])$' THEN RAISE EXCEPTION 'Tháng không hợp lệ'; END IF;
   IF NOT private.v1_kpi_can(_store, ARRAY['partner','manager','shift_leader','staff']::public.app_role[]) THEN
@@ -125,9 +152,10 @@ BEGIN
   sees := private.v1_kpi_can(_store, ARRAY['partner','manager','shift_leader']::public.app_role[]);
   lead := private.v1_kpi_can(_store, ARRAY['manager','shift_leader']::public.app_role[]);
   chief := private.v1_kpi_can(_store, ARRAY['manager']::public.app_role[]);
+  SELECT e.id INTO mine FROM public.employees e WHERE e.user_id = auth.uid() AND private.v1_works_at(e.id, _store) LIMIT 1;
   RETURN jsonb_build_object('can_report', lead, 'can_manage', chief, 'now_slot', private.v1_cl_now_slot(private.v1_cl_hours(_store)),
-    'me', (SELECT e.id FROM public.employees e WHERE e.user_id = auth.uid() AND private.v1_works_at(e.id, _store) LIMIT 1),
-    'points', jsonb_build_object('manager', (private.v1_mistake_rule(_store, 'manager')).point_deduction, 'customer', (private.v1_mistake_rule(_store, 'customer')).point_deduction),
+    'me', mine, 'my_self', (SELECT x.self FROM private.v1_mistakes_month(mine, _month) x), 'self_free', private.v1_mistake_free(),
+    'points', jsonb_build_object('self', (private.v1_mistake_rule(_store, 'self')).point_deduction, 'manager', (private.v1_mistake_rule(_store, 'manager')).point_deduction, 'customer', (private.v1_mistake_rule(_store, 'customer')).point_deduction),
     'shift_bonus', (private.v1_bonus_settings(_store)->>'shift_bonus')::numeric,
     'people', CASE WHEN lead THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id', e.id, 'name', e.full_name) ORDER BY e.full_name, e.id)
         FROM public.employees e WHERE e.id IN (SELECT public.brewsip_reportable_employees(_store))), '[]'::jsonb) ELSE '[]'::jsonb END,
@@ -140,7 +168,7 @@ BEGIN
         AND (sees OR private.v1_is_self(m.employee_id))), '[]'::jsonb));
 END $$;
 
-REVOKE ALL ON FUNCTION private.v1_mistake_rule(uuid,text), private.v1_violation_hits_run(uuid,uuid), public.brewsip_customer_mistake_save(uuid,uuid,date,text,text,text,text),
+REVOKE ALL ON FUNCTION private.v1_mistake_free(), private.v1_mistakes_month(uuid,text), private.v1_mistake_rule(uuid,text), private.v1_violation_hits_run(uuid,uuid), public.brewsip_customer_mistake_save(uuid,uuid,date,text,text,text,text),
   public.brewsip_customer_mistake_remove(uuid), public.brewsip_customer_mistakes(uuid,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.brewsip_customer_mistake_save(uuid,uuid,date,text,text,text,text), public.brewsip_customer_mistake_remove(uuid),
   public.brewsip_customer_mistakes(uuid,text) TO authenticated;
@@ -152,15 +180,16 @@ DO $do$ DECLARE d text; a text := 'v.incident_date=run.run_date) AS violated'; B
   EXECUTE replace(d, a, 'v.incident_date=run.run_date AND private.v1_violation_hits_run(v.id, run.id)) AS violated');
 END $do$;
 
--- Two rules per active store. Rules keep who made them: the Owner.
+-- Three rules per active store. Rules keep who made them: the Owner.
 DO $seed$ DECLARE s record; own uuid; BEGIN
   SELECT u.user_id INTO own FROM public.user_roles u JOIN public.profiles p ON p.id=u.user_id AND p.is_active WHERE u.role='owner' ORDER BY p.created_at LIMIT 1;
   IF own IS NULL THEN RETURN; END IF;
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub',own,'role','authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', own::text, true);
   FOR s IN SELECT st.id, r.* FROM public.stores st CROSS JOIN (VALUES
-        ('manager', 'Lỗi với khách (quản lý phát hiện)', 5, 'V2', 'Thiếu topping, sai món… do quản lý phát hiện. Ghi ở Vi phạm → Lỗi với khách. Bạn nào tự báo trước thì không bị trừ.'),
-        ('customer', 'Lỗi với khách (khách phản ánh)', 10, 'V3', 'Khách phản ánh hoặc đánh giá thấp. Ghi ở Vi phạm → Lỗi với khách. Bạn nào tự báo trước thì không bị trừ.')
+        ('self', 'Lỗi với khách (tự báo từ lần 3 trong tháng)', 3, 'V1', 'Mỗi tháng 2 lần tự báo đầu không trừ điểm. Từ lần 3 app tự trừ, vẫn được thưởng ca. Muốn luôn miễn thì tắt lỗi này.'),
+        ('manager', 'Lỗi với khách (quản lý phát hiện)', 5, 'V2', 'Thiếu topping, sai món… do quản lý phát hiện. Ghi ở Vi phạm → Lỗi với khách. Tự báo trước thì nhẹ hơn nhiều.'),
+        ('customer', 'Lỗi với khách (khách phản ánh)', 10, 'V3', 'Khách phản ánh hoặc đánh giá thấp. Ghi ở Vi phạm → Lỗi với khách. Tự báo trước thì nhẹ hơn nhiều.')
       ) AS r(found_by, name, pts, sev, des)
       WHERE private.v1_store_active(st.id) LOOP
     INSERT INTO public.violation_rules(violation_name, description, category, severity, point_deduction, store_id, active, customer_fault)
