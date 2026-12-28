@@ -16,6 +16,7 @@ import { getMyShifts } from "@/lib/schedule.functions";
 import { addDays, dayLabel } from "@/lib/schedule";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ViolationNotice } from "@/components/ViolationNotice";
+import { PushPrompt } from "@/components/PushNotices";
 import { ApprovalInbox } from "@/components/ApprovalInbox";
 import { StoreComparison } from "@/components/StoreComparison";
 import { MyKpiCard } from "@/components/MyKpiCard";
@@ -152,6 +153,7 @@ function StoreDashboard() {
         title="Tổng quan"
         desc={storeName ? `Cửa hàng Brewsip ${storeName}` : "Toàn bộ chuỗi Brewsip Coffee"}
       />
+      <PushPrompt />
       <ApprovalInbox />
       <StoreComparison />
       {!!myPay.data?.length && (

@@ -418,3 +418,10 @@ clipped to the part; no check-in that day = published schedule; neither = whole 
 v1_93b_shift_hours_as_payroll (helper only); the draft file holds the final version. Amount rounded to the
 nearest 1.000đ (6 minutes). Runs after 92 (compute stripped md5 360e946b… before, 4036fd78… after); rollback checked on
 Staging (gives back 360e946b…). Production: 2026-12-28, v1_84_94_release.
+
+## Thông báo trên điện thoại (95) — on Staging 2026-12-28 (migrations v1_95_push_notices + v1_95b_push_keys_where, the file has both); not on Production yet
+`95-push-notices.draft.sql` (inverse `95-push-notices.rollback.draft.sql`), Owner 2026-12-28. New tables and functions plus `trg_push_note` triggers that only write one line to `private.push_events`; no existing function is changed. Order on a project:
+1. `create extension if not exists pg_net;` (pg_cron is there since 77), then the SQL file.
+2. Deploy `edge/push-send` as the edge function `push-send` with JWT verification off (it checks `x-push-secret` itself).
+3. `update private.push_config set url = 'https://<project ref>.supabase.co/functions/v1/push-send' where one;` then `select private.v1_push_poke();`. The function makes the key pair on that first call; `public_key` must be filled a few seconds later. Never replace the keys afterwards: every phone would have to be switched on again.
+4. The app. It hides everything about notices while the SQL or the key is missing, so the order with the app does not matter.

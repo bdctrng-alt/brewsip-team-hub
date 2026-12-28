@@ -27,6 +27,7 @@ import { Route as AuthenticatedKpiThuongRouteImport } from './routes/_authentica
 import { Route as AuthenticatedLichLamRouteImport } from './routes/_authenticated/lich-lam'
 import { Route as AuthenticatedLichSuDanhGiaRouteImport } from './routes/_authenticated/lich-su-danh-gia'
 import { Route as AuthenticatedNhanSuRouteImport } from './routes/_authenticated/nhan-su'
+import { Route as AuthenticatedThongBaoRouteImport } from './routes/_authenticated/thong-bao'
 import { Route as AuthenticatedViPhamRouteImport } from './routes/_authenticated/vi-pham'
 import { Route as AuthenticatedXetTangLuongRouteImport } from './routes/_authenticated/xet-tang-luong'
 import { Route as KioskTokenRouteImport } from './routes/kiosk.$token'
@@ -122,6 +123,11 @@ const AuthenticatedNhanSuRoute = AuthenticatedNhanSuRouteImport.update({
   path: '/nhan-su',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedThongBaoRoute = AuthenticatedThongBaoRouteImport.update({
+  id: '/thong-bao',
+  path: '/thong-bao',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedViPhamRoute = AuthenticatedViPhamRouteImport.update({
   id: '/vi-pham',
   path: '/vi-pham',
@@ -157,6 +163,7 @@ export interface FileRoutesByFullPath {
   '/lich-lam': typeof AuthenticatedLichLamRoute
   '/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
   '/nhan-su': typeof AuthenticatedNhanSuRoute
+  '/thong-bao': typeof AuthenticatedThongBaoRoute
   '/vi-pham': typeof AuthenticatedViPhamRoute
   '/xet-tang-luong': typeof AuthenticatedXetTangLuongRoute
   '/kiosk/$token': typeof KioskTokenRoute
@@ -178,6 +185,7 @@ export interface FileRoutesByTo {
   '/lich-lam': typeof AuthenticatedLichLamRoute
   '/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
   '/nhan-su': typeof AuthenticatedNhanSuRoute
+  '/thong-bao': typeof AuthenticatedThongBaoRoute
   '/vi-pham': typeof AuthenticatedViPhamRoute
   '/xet-tang-luong': typeof AuthenticatedXetTangLuongRoute
   '/kiosk/$token': typeof KioskTokenRoute
@@ -202,6 +210,7 @@ export interface FileRoutesById {
   '/_authenticated/lich-lam': typeof AuthenticatedLichLamRoute
   '/_authenticated/lich-su-danh-gia': typeof AuthenticatedLichSuDanhGiaRoute
   '/_authenticated/nhan-su': typeof AuthenticatedNhanSuRoute
+  '/_authenticated/thong-bao': typeof AuthenticatedThongBaoRoute
   '/_authenticated/vi-pham': typeof AuthenticatedViPhamRoute
   '/_authenticated/xet-tang-luong': typeof AuthenticatedXetTangLuongRoute
   '/kiosk/$token': typeof KioskTokenRoute
@@ -227,6 +236,7 @@ export interface FileRouteTypes {
     | '/lich-lam'
     | '/lich-su-danh-gia'
     | '/nhan-su'
+    | '/thong-bao'
     | '/vi-pham'
     | '/xet-tang-luong'
     | '/kiosk/$token'
@@ -248,6 +258,7 @@ export interface FileRouteTypes {
     | '/lich-lam'
     | '/lich-su-danh-gia'
     | '/nhan-su'
+    | '/thong-bao'
     | '/vi-pham'
     | '/xet-tang-luong'
     | '/kiosk/$token'
@@ -271,6 +282,7 @@ export interface FileRouteTypes {
     | '/_authenticated/lich-lam'
     | '/_authenticated/lich-su-danh-gia'
     | '/_authenticated/nhan-su'
+    | '/_authenticated/thong-bao'
     | '/_authenticated/vi-pham'
     | '/_authenticated/xet-tang-luong'
     | '/kiosk/$token'
@@ -415,6 +427,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedNhanSuRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/thong-bao': {
+      id: '/_authenticated/thong-bao'
+      path: '/thong-bao'
+      fullPath: '/thong-bao'
+      preLoaderRoute: typeof AuthenticatedThongBaoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/vi-pham': {
       id: '/_authenticated/vi-pham'
       path: '/vi-pham'
@@ -451,6 +470,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedLichLamRoute: typeof AuthenticatedLichLamRoute
   AuthenticatedLichSuDanhGiaRoute: typeof AuthenticatedLichSuDanhGiaRoute
   AuthenticatedNhanSuRoute: typeof AuthenticatedNhanSuRoute
+  AuthenticatedThongBaoRoute: typeof AuthenticatedThongBaoRoute
   AuthenticatedViPhamRoute: typeof AuthenticatedViPhamRoute
   AuthenticatedXetTangLuongRoute: typeof AuthenticatedXetTangLuongRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
@@ -468,6 +488,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedLichLamRoute: AuthenticatedLichLamRoute,
   AuthenticatedLichSuDanhGiaRoute: AuthenticatedLichSuDanhGiaRoute,
   AuthenticatedNhanSuRoute: AuthenticatedNhanSuRoute,
+  AuthenticatedThongBaoRoute: AuthenticatedThongBaoRoute,
   AuthenticatedViPhamRoute: AuthenticatedViPhamRoute,
   AuthenticatedXetTangLuongRoute: AuthenticatedXetTangLuongRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,

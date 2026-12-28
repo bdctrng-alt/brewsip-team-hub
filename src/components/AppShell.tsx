@@ -1,6 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Coffee, Ellipsis, Store } from "lucide-react";
+import { ChevronDown, Ellipsis, Store } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -27,6 +27,7 @@ import { NAV_ITEMS, canOpenPage, navFor } from "@/lib/nav";
 import { StoreProvider, useStore } from "./StoreContext";
 import { useAuth } from "./AuthProvider";
 import { AccountMenu } from "./AccountMenu";
+import { PushLanding } from "./PushNotices";
 
 function AppSidebar() {
   const { state, setOpenMobile } = useSidebar();
@@ -54,9 +55,7 @@ function AppSidebar() {
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
         <div className="flex items-center gap-2 px-1 py-1.5">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Coffee className="size-4" />
-          </div>
+          <img src="/icons/icon-192.png" alt="" className="size-8 shrink-0 rounded-lg" />
           {!collapsed && (
             <div className="min-w-0 leading-tight">
               <div className="truncate text-sm font-bold tracking-wide text-primary">BREWSIP</div>
@@ -142,6 +141,7 @@ function PageGate({ children }: { children: ReactNode }) {
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <StoreProvider>
+      <PushLanding />
       <SidebarProvider>
         <div className="flex min-h-screen w-full">
           <AppSidebar />
