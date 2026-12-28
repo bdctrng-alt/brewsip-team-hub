@@ -15,7 +15,7 @@ create function pg_temp.came(rid int, emp int, d date, late int) returns void la
   select u(rid+500), w.id, u(1971), u(emp), d, u(1871), 'S','07:00','12:00',u(1) from schedule_weeks w where w.store_id=u(1971) and w.week_start=date_trunc('week',d)::date;
   insert into attendance_records(id,store_id,employee_id,work_date,assignment_id,shift_name,sched_start,sched_end,check_in_at,check_out_at)
   values(u(rid),u(1971),u(emp),d,u(rid+500),'S','07:00','12:00',(d+time '07:00'+make_interval(mins=>late)) at time zone 'Asia/Ho_Chi_Minh',(d+time '12:00') at time zone 'Asia/Ho_Chi_Minh') $$;
-select pg_temp.came(271000+g,1171,date '2026-12-01'+g,20) from generate_series(1,7) g;
+select pg_temp.came(71000+g,1171,date '2026-12-01'+g,20) from generate_series(1,7) g;
 select pg_temp.came(71020,1171,'2026-11-30',20), pg_temp.came(71021,1172,'2026-12-02',12), pg_temp.came(71022,1172,'2026-12-03',45), pg_temp.came(71023,1172,'2026-12-04',90), pg_temp.came(71024,1172,'2026-12-05',10), pg_temp.came(71025,1173,'2026-12-05',20);
 set session_replication_role=origin;
 create function pg_temp.lv(who int, id int, l text) returns text language plpgsql as $$ begin perform act(who); return err(format('select brewsip_attendance_late_level(%L,%L,%L)', u(id), l, '')); end $$;
@@ -31,7 +31,7 @@ select t('10 minutes is not late', pg_temp.lv(1073,71024,'none') like '%không �
 select t('short notice costs the reduced points', pg_temp.lv(1073,71021,'short')='NO ERROR' and pg_temp.lv(1073,71022,'short')='NO ERROR' and pg_temp.lv(1073,71023,'short')='NO ERROR' and pg_temp.pts(1172)='02/12 2, 03/12 4, 04/12 8');
 select t('no notice costs the full points', pg_temp.lv(1073,71021,'none')='NO ERROR' and pg_temp.lv(1073,71022,'none')='NO ERROR' and pg_temp.lv(1073,71023,'none')='NO ERROR' and pg_temp.pts(1172)='02/12 3, 03/12 8, 04/12 15');
 select t('the record carries level and points', pg_temp.rec(71023) @> '{"late_asked":"none","late_status":"unexcused","late_points":15}');
-select t('5 early ones are free', (select bool_and(pg_temp.lv(1073,271000+g,'early')='NO ERROR') from generate_series(1,5) g) and pg_temp.pts(1171) is null and pg_temp.rec(71005)->>'late_status'='excused');
+select t('5 early ones are free', (select bool_and(pg_temp.lv(1073,71000+g,'early')='NO ERROR') from generate_series(1,5) g) and pg_temp.pts(1171) is null and pg_temp.rec(71005)->>'late_status'='excused');
 select t('the 6th is counted', pg_temp.rec(71006)->'late_choices'->>'used'='5');
 select t('… and costs the reduced points', pg_temp.lv(1073,71006,'early')='NO ERROR' and pg_temp.pts(1171)='07/12 3');
 select t('… and says why', (select description like '%đã hết 5 lần%' from violation_records where employee_id=u(1171) and status='approved'));
