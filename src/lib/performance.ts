@@ -118,7 +118,7 @@ export type Rule = z.infer<typeof ruleInput> & {
   id: string;
   updated_at: string;
   /** SQL 87: used by the "Lỗi với khách" tab, which also knows the shift. */
-  customer_fault?: "manager" | "customer" | null;
+  customer_fault?: "self" | "manager" | "customer" | null;
 };
 export type Violation = {
   id: string;

@@ -63,12 +63,20 @@ export function CustomerMistakes({
   return (
     <div className="space-y-4">
       <p className="rounded-xl border border-green-300 bg-green-50 p-4 text-sm text-green-900 dark:border-green-800 dark:bg-green-950/40 dark:text-green-200">
-        <b>Lỡ làm sai thì tự báo ngay:</b> không trừ điểm, vẫn được thưởng ca. Để quản lý phát hiện
-        hoặc khách phản ánh thì bị trừ điểm và mất thưởng của ca đó.
+        <b>Lỡ làm sai thì tự báo ngay:</b> vẫn được thưởng ca, và 2 lần đầu trong tháng không trừ
+        điểm. Để quản lý phát hiện hoặc khách phản ánh thì bị trừ nhiều điểm hơn và mất thưởng của
+        ca đó.
       </p>
       {q.error && <LoadError text={q.error.message} onRetry={() => void q.refetch()} />}
       {adding && q.data && (
-        <MistakeForm key={store} store={store} data={q.data} onClose={onClose} onMonth={setMonth} />
+        <MistakeForm
+          key={store}
+          store={store}
+          data={q.data}
+          month={month}
+          onClose={onClose}
+          onMonth={setMonth}
+        />
       )}
       <label className="block max-w-52 text-xs text-muted-foreground">
         Tháng
@@ -128,8 +136,7 @@ function MistakeCard({
           "font-medium",
           m.status === "approved" && "text-red-700 dark:text-red-300",
           m.status === "pending" && "text-amber-700 dark:text-amber-300",
-          (m.found_by === "self" || m.status === "rejected") &&
-            "text-green-700 dark:text-green-300",
+          (!m.status || m.status === "rejected") && "text-green-700 dark:text-green-300",
         )}
       >
         {mistakeResult(m)}
@@ -159,7 +166,10 @@ function MistakeCard({
               {formatDay(m.date)}.
             </p>
             {m.status === "approved" && (
-              <p>Bạn ấy được trả lại {m.points} điểm và thưởng của ca đó.</p>
+              <p>
+                Bạn ấy được trả lại {m.points} điểm
+                {m.found_by === "self" ? "" : " và thưởng của ca đó"}.
+              </p>
             )}
           </ConfirmButton>
         )}
@@ -171,11 +181,13 @@ function MistakeCard({
 function MistakeForm({
   store,
   data,
+  month,
   onClose,
   onMonth,
 }: {
   store: string;
   data: MistakesData;
+  month: string;
   onClose: () => void;
   onMonth: (m: string) => void;
 }) {
@@ -317,7 +329,9 @@ function MistakeForm({
         </fieldset>
       )}
       {own && (
-        <p className="text-sm text-green-700 dark:text-green-300">{mistakeEffect("self", data)}</p>
+        <p className="rounded-lg bg-muted p-3 text-sm font-medium">
+          {mistakeEffect("self", data, date.slice(0, 7) === month ? data.my_self : undefined)}
+        </p>
       )}
       {before && (
         <p
@@ -325,7 +339,7 @@ function MistakeForm({
           className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
         >
           {before.name} đã tự báo lỗi này lúc {vnDateTime(before.at)}. Nếu là cùng một lỗi thì đừng
-          ghi thêm, vì tự báo không bị trừ điểm.
+          ghi thêm.
         </p>
       )}
       <div className="space-y-1">

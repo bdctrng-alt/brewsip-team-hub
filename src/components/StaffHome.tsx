@@ -174,7 +174,7 @@ export function StaffHome() {
         <span>
           <span className="block font-semibold">Lỡ làm sai món, thiếu topping?</span>
           <span className="block text-sm text-muted-foreground">
-            Tự báo ngay thì không bị trừ điểm
+            Tự báo ngay, 2 lần đầu trong tháng không trừ điểm
           </span>
         </span>
         <ChevronRight className="ml-auto size-5 shrink-0" />
