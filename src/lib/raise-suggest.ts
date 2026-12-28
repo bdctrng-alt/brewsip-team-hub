@@ -16,6 +16,9 @@ export type SuggestMonth = {
   kpi: number | null;
   hours: number;
   violations: number;
+  /** SQL 88: arrivals more than 10 minutes late (asked ahead or not) and mistakes with customers the person reported. */
+  late?: number;
+  self_mistakes?: number;
 };
 export type Suggestion = {
   level: LevelKey | "none";
@@ -38,6 +41,9 @@ const level = z.object({
   avg_min: z.number().min(0).max(100),
   month_min: z.number().min(0).max(100),
   max_violations: z.number().int().min(0).max(100).nullable(),
+  /** SQL 88, per month; absent before it. */
+  max_late: z.number().int().min(0).max(100).nullish(),
+  max_self: z.number().int().min(0).max(100).nullish(),
   hourly_add: z.number().int().min(0).max(100_000),
   base_pct: z.number().min(0).max(50),
 });
@@ -82,6 +88,7 @@ export function summarize(s: Suggestion, count: number) {
       ? round1(months.reduce((a, m) => a + Number(m.hours), 0) / months.length)
       : null,
     violations: months.reduce((a, m) => a + m.violations, 0),
+    late: months.reduce((a, m) => a + (m.late ?? 0), 0),
   };
 }
 /** Suggested new pay for someone who may see the current pay. Same rounding as SQL 52. */
@@ -104,5 +111,5 @@ export function suggestedReason(s: Suggestion) {
   if (s.level === "none") return "";
   const n = s.months_used ?? 1;
   const r = summarize(s, n);
-  return `${LEVEL_LABEL[s.level]}: ${n} tháng gần nhất điểm trung bình ${num1(r.avg ?? 0)}, tháng thấp nhất ${num1(r.low ?? 0)}, trung bình ${num1(r.hours ?? 0)} giờ/tháng, ${r.violations} vi phạm.`;
+  return `${LEVEL_LABEL[s.level]}: ${n} tháng gần nhất điểm trung bình ${num1(r.avg ?? 0)}, tháng thấp nhất ${num1(r.low ?? 0)}, trung bình ${num1(r.hours ?? 0)} giờ/tháng, ${r.violations} vi phạm, đi muộn ${r.late} lần.`;
 }

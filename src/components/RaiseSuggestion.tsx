@@ -58,13 +58,14 @@ export function SuggestionBox({ s, count }: { s: Suggestion; count: number }) {
         </ul>
       )}
       {r.months > 0 ? (
-        <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
           {(
             [
               [`Điểm trung bình (${r.scored} tháng)`, r.avg === null ? "Chưa có" : num1(r.avg)],
               ["Tháng thấp nhất", r.low === null ? "Chưa có" : num1(r.low)],
               ["Giờ làm mỗi tháng", r.hours === null ? "Chưa có" : num1(r.hours)],
               ["Số vi phạm", String(r.violations)],
+              ["Số lần đi muộn", String(r.late)],
             ] as const
           ).map(([k, v]) => (
             <div key={k}>
@@ -104,6 +105,8 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
       avg_min: String(l.avg_min),
       month_min: String(l.month_min),
       max_violations: l.max_violations === null ? "" : String(l.max_violations),
+      max_late: l.max_late == null ? "" : String(l.max_late),
+      max_self: l.max_self == null ? "" : String(l.max_self),
       hourly_add: dots(String(l.hourly_add)),
       base_pct: String(l.base_pct),
     })),
@@ -122,6 +125,8 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
             avg_min: dec(l.avg_min),
             month_min: dec(l.month_min),
             max_violations: l.max_violations.trim() === "" ? null : dec(l.max_violations),
+            max_late: l.max_late.trim() === "" ? null : dec(l.max_late),
+            max_self: l.max_self.trim() === "" ? null : dec(l.max_self),
             hourly_add: Number(l.hourly_add.replace(/\D/g, "")),
             base_pct: dec(l.base_pct),
           })),
@@ -146,6 +151,8 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
     ["avg_min", "Điểm trung bình từ"],
     ["month_min", "Tháng thấp nhất từ"],
     ["max_violations", "Vi phạm tối đa (trống = không giới hạn)"],
+    ["max_late", "Đi muộn tối đa mỗi tháng (trống = không giới hạn)"],
+    ["max_self", "Tự báo lỗi với khách tối đa mỗi tháng"],
     ["hourly_add", "Tăng mỗi giờ (đ)"],
     ["base_pct", "Tăng lương tháng (%)"],
   ];
@@ -163,7 +170,7 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
         {f.levels.map((l, i) => (
           <fieldset key={l.key}>
             <legend className="mb-2 font-medium">{LEVEL_LABEL[l.key]}</legend>
-            <div className="grid grid-cols-2 items-end gap-3 lg:grid-cols-6">
+            <div className="grid grid-cols-2 items-end gap-3 lg:grid-cols-4">
               {fields.map(([k, label]) => (
                 <div key={k}>
                   <Label htmlFor={`rs-${l.key}-${k}`}>{label}</Label>

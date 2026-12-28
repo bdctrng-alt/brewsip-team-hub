@@ -11,7 +11,7 @@ import {
   monthSummaryInput,
   myAttendanceInput,
   onShiftInput,
-  lateInput,
+  lateLevelInput,
   earlyInput,
   otInput,
   approveHoursInput,
@@ -91,10 +91,10 @@ export const markEarly = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(earlyInput)
   .handler(async ({ data }) => (await load()).markEarly(data));
-export const markLate = createServerFn({ method: "POST" })
+export const markLateLevel = createServerFn({ method: "POST" })
   .middleware([attachSession])
-  .inputValidator(lateInput)
-  .handler(async ({ data }) => (await load()).markLate(data));
+  .inputValidator(lateLevelInput)
+  .handler(async ({ data }) => (await load()).markLateLevel(data));
 export const markShiftLeave = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(leaveInput)

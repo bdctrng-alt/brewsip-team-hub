@@ -40,6 +40,7 @@ describe("raise suggestion (display side)", () => {
       low: 98.5,
       hours: 103.3,
       violations: 1,
+      late: 0,
     });
     expect(summarize(s, 2)).toMatchObject({ months: 2, violations: 0 });
     expect(summarize({ ...s, since: "2027-04-02" }, 4)).toMatchObject({ months: 0, avg: null });
@@ -77,6 +78,8 @@ describe("raise suggestion (display side)", () => {
     });
     expect(raiseSettingsInput.safeParse(make({})).success).toBe(true);
     expect(raiseSettingsInput.safeParse(make({ max_violations: null })).success).toBe(true);
+    expect(raiseSettingsInput.safeParse(make({ max_late: 2, max_self: null })).success).toBe(true);
+    expect(raiseSettingsInput.safeParse(make({ max_late: -1 })).success).toBe(false);
     expect(raiseSettingsInput.safeParse(make({ months: 7 })).success).toBe(false);
     expect(raiseSettingsInput.parse({ ...make({}), no_show_months: 3 }).no_show_months).toBe(3);
     expect(raiseSettingsInput.safeParse({ ...make({}), no_show_months: 13 }).success).toBe(false);
