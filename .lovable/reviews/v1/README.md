@@ -395,3 +395,11 @@ Staging hash before 89 ff90000d…, after 890c53ed…). Rollback: 89-repeat-no-s
 
 ## Hệ số thưởng dưới 90 điểm (91) — on Staging 2026-12-28 (migration v1_91_lower_coefficients); Production not yet
 `91-lower-coefficients.draft.sql` (inverse `91-lower-coefficients.rollback.draft.sql`), Owner 2026-12-28. From 01/2027: 80–89 points 0,75 (was 0,85), 70–79 0,55 (0,7), 60–69 0,35 (0,5). `private.v1_bonus_settings(store, month)` keeps the old scale and the separate attendance fund (1.000.000đ, merged by 85) for every month before 2027-01, so an open December sheet does not change.
+
+## Quỹ 1 triệu = 500k hiệu suất + 500k chuyên cần (92) — Staging only 2026-12-28 (migration v1_92_split_fund_hours_minimum)
+Owner 2026-12-28 (card "Chỉ mất phần chuyên cần"). From 01/2027: performance_fund 500.000 (hours × KPI coefficient, no
+minimum) + attendance_fund 500.000 (same split, only from 100 h part-time / 200 h full-time, hours of all stores
+together; no −10% per late). A no-show loses both halves, a repeat loses everything (89). 2026 months keep 1.000.000 +
+the old attendance fund through v1_bonus_settings(store, month). Runs after 91 (v1_bonus_compute md5 e948c41a… raw
+before, 360e946b… stripped after). Rollback: 92-split-fund-hours-minimum.rollback.draft.sql (checked on Staging: gives
+back e948c41a…). Production: not yet.

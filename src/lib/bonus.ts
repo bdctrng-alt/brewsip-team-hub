@@ -28,7 +28,8 @@ export type BonusConfig = {
 };
 
 export const DEFAULT_CONFIG: BonusConfig = {
-  performance_fund: 1_000_000,
+  // Owner 2026-12-28 (SQL 92): from 01/2027 the 1.000.000đ fund is 500.000 hiệu suất + 500.000 chuyên cần.
+  performance_fund: 500_000,
   revenue_fund: 2_000_000,
   revenue_target: 300_000_000,
   shift_bonus: 50_000,
@@ -45,8 +46,8 @@ export const DEFAULT_CONFIG: BonusConfig = {
   ],
   full_time_hours: 200,
   part_time_min_hours: 100,
-  // Owner 2026-12-28 (SQL 85): one 1.000.000đ fund for hiệu suất + chuyên cần → no separate attendance fund.
-  attendance_fund: 0,
+  // Chuyên cần: same split as hiệu suất, only from 100 h (part-time) / 200 h (full-time).
+  attendance_fund: 500_000,
   attendance_late_step: 0.1,
   attendance_zero_on_absence: true,
 };

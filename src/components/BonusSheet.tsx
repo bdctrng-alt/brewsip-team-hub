@@ -855,10 +855,10 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
   const [done, setDone] = useState(false);
   const w = useWrite(useServerFn(saveBonusSettings), () => setDone(true));
   const money: [keyof typeof f, string][] = [
-    ["performance_fund", "Quỹ hiệu suất và chuyên cần / cửa hàng / tháng"],
+    ["performance_fund", "Quỹ hiệu suất / cửa hàng / tháng"],
     ["revenue_fund", "Quỹ thưởng doanh thu tháng (khi đạt mục tiêu)"],
     ["revenue_target", "Doanh thu mục tiêu tháng (mặc định)"],
-    ["attendance_fund", "Quỹ chuyên cần riêng (để 0 = đã gộp vào quỹ trên)"],
+    ["attendance_fund", "Quỹ chuyên cần / cửa hàng / tháng (chia như hiệu suất, cần đủ giờ)"],
     ["shift_bonus", "Thưởng mỗi người khi ca đạt doanh thu"],
     ["shift_target", "Mốc doanh thu ca (ca sáng, chiều…)"],
     ["shift_target_evening", "Mốc doanh thu ca tối"],
@@ -879,7 +879,7 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
           </div>
         ))}
         <div>
-          <Label htmlFor="cfg-ft">Chuẩn giờ Full-time / tháng</Label>
+          <Label htmlFor="cfg-ft">Full-time tối thiểu (giờ) để xét chuyên cần</Label>
           <Input
             id="cfg-ft"
             value={f.full_time_hours}
@@ -895,7 +895,9 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
           />
         </div>
         <div>
-          <Label htmlFor="cfg-late">Mỗi lần đi muộn trừ (% chuyên cần)</Label>
+          <Label htmlFor="cfg-late">
+            Mỗi lần đi muộn trừ (% chuyên cần, chỉ tháng trước 01/2027)
+          </Label>
           <Input
             id="cfg-late"
             value={f.attendance_late_step}

@@ -216,9 +216,9 @@ describe("checklist and KPI score", () => {
 });
 
 describe("one fund for hiệu suất + chuyên cần (Owner 2026-12-28, SQL 85)", () => {
-  it("has no separate attendance fund any more", () => {
-    expect(DEFAULT_CONFIG.attendance_fund).toBe(0);
-    expect(DEFAULT_CONFIG.performance_fund).toBe(1_000_000);
+  it("from 01/2027 is two halves of 500.000 (SQL 92)", () => {
+    expect(DEFAULT_CONFIG.attendance_fund).toBe(500_000);
+    expect(DEFAULT_CONFIG.performance_fund).toBe(500_000);
     expect(DEFAULT_CONFIG.revenue_fund).toBe(2_000_000);
   });
   it("splits by hours × coefficient; a no-show keeps nothing and the money stays in the fund", () => {
@@ -228,7 +228,7 @@ describe("one fund for hiệu suất + chuyên cần (Owner 2026-12-28, SQL 85)"
       ...["b1", "b2", "b3"].map((id) => ({ employee_id: id, hours: 100, coef: 1, eligible: true })),
       { employee_id: "b4", hours: 100, coef: 1, eligible: false },
     ];
-    const perf = splitFund(DEFAULT_CONFIG.performance_fund, rows);
+    const perf = splitFund(1_000_000, rows);
     expect(perf.shares.map((x) => x.amount)).toEqual([
       200_000, 200_000, 200_000, 100_000, 100_000, 100_000, 0,
     ]);
