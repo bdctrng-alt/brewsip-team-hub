@@ -15,8 +15,9 @@ create function pg_temp.dev(who int, n int default 0) returns text language plpg
 create function pg_temp.tick() returns void language plpgsql as $$ begin perform set_config('request.jwt.claim.sub','',false);
   update private.push_events set run_at=now() where done_at is null; perform private.v1_push_tick(); end $$;
 -- Everything not yet looked at, one line per person: "93 title"; looking marks it as sent.
-create function pg_temp.got(what text default 'title') returns text language plpgsql as $$ declare r text; begin
-  select string_agg(z.t,' | ' order by z.t) into r from (select right(d.user_id::text,2)||' '||(q.payload->>what) as t from private.push_queue q join private.push_devices d on d.id=q.device_id where q.sent_at is null) z;
+-- The inbox is only looked at when the minute ends in 0 or 5, so its messages count only when asked for (box).
+create function pg_temp.got(what text default 'title', box boolean default false) returns text language plpgsql as $$ declare r text; begin
+  select string_agg(z.t,' | ' order by z.t) into r from (select right(d.user_id::text,2)||' '||(q.payload->>what) as t from private.push_queue q join private.push_devices d on d.id=q.device_id where q.sent_at is null and (box or q.key not like 'box-%')) z;
   update private.push_queue set sent_at=now() where sent_at is null; return coalesce(r,''); end $$;
 create function pg_temp.errors() returns text language sql as $$ select string_agg(kind||': '||error,'; ') from private.push_events where error is not null $$;
 
@@ -30,7 +31,7 @@ select t('somebody else''s phone is not mine', (select act(91)) is null and not 
 set role authenticated;
 select t('the app cannot read messages or keys', err('select brewsip_push_claim(''x'')') like 'permission denied%' and err('select * from private.push_config') like 'permission denied%' and err('select private.v1_push_tick()') like 'permission denied%');
 reset role;
-select pg_temp.tick(); select t('first look at the inbox says nothing', pg_temp.got()='');
+select private.v1_push_inbox_run(); select t('first look at the inbox says nothing', pg_temp.got('title',true)='');
 
 -- schedule
 select act(93);
@@ -63,8 +64,7 @@ insert into attendance_records(id,store_id,employee_id,work_date,check_in_at,in_
 select pg_temp.tick(); select t('Vào ca by QR: managers only, typed hours say nothing', pg_temp.got()='01 N91 vào làm ngoài lịch | 93 N91 vào làm ngoài lịch | 94 N91 vào làm ngoài lịch');
 select act(94); select brewsip_push_prefs(array['punch']);
 update attendance_records set check_out_at=now()+interval '1 second', out_source='qr', out_device=u(591) where id=u(99101);
-select pg_temp.tick(); -- 10:00 is also a minute at which the inbox is looked at: nobody has decided the off-schedule hours yet.
-select t('Ra ca; 94 switched this kind off, still hears what waits for a decision', pg_temp.got()='01 Chấm công cần xử lý | 01 N91 ra ca (ngoài lịch) | 93 Chấm công cần xử lý | 93 N91 ra ca (ngoài lịch) | 94 Chấm công cần xử lý');
+select pg_temp.tick(); select t('Ra ca; 94 switched this kind off', pg_temp.got()='01 N91 ra ca (ngoài lịch) | 93 N91 ra ca (ngoài lịch)');
 
 -- violations
 select act(93); insert into violation_records(id,employee_id,store_id,violation_rule_id,incident_date,description) values(u(99201),u(9591),u(955),u(691),'2026-12-23','x');
@@ -88,13 +88,14 @@ insert into schedule_assignments(id,week_id,store_id,employee_id,work_date,shift
   select u(99500+n), (select id from schedule_weeks where store_id=u(955)), u(955), u(9595), '2026-12-23', u(890+n), 'Ca '||n, time '10:20'+(n-1)*interval '3 hours', time '13:20'+(n-1)*interval '3 hours', u(1) from generate_series(1,2) n;
 select pg_temp.tick(); select pg_temp.tick(); select t('before the shift, once', pg_temp.got() like '95 Sắp vào ca 1 lúc 10:20');
 insert into attendance_records(id,store_id,employee_id,work_date,check_in_at,sched_start,sched_end,shift_name,in_source) values(u(99103),u(955),u(9595),'2026-12-23',now()-interval '3 hours','07:00','09:30','Sáng','manual');
-select pg_temp.tick(); select t('forgot Ra ca', pg_temp.got() like '95 Bạn chưa Ra ca');
+select pg_temp.tick(); select t('forgot Ra ca', pg_temp.got()='95 Bạn chưa Ra ca');
 
 -- inbox
 insert into salary_advances(id,store_id,employee_id,month,amount,earned_snapshot,limit_snapshot,status,requested_by) values(u(99601),u(955),u(9591),'2026-12',1000,1,1,'pending',u(91));
 select set_config('request.jwt.claim.sub','',false); select private.v1_push_inbox_run();
-select t('something new to decide: Owner', pg_temp.got() ~ '01 Ứng lương chờ duyệt' );
-select private.v1_push_inbox_run(); select t('not repeated', pg_temp.got()='');
+select t('something new to decide: Owner', pg_temp.got('title',true) ~ '01 Ứng lương chờ duyệt' );
+select t('94 switched punches off, still hears about hours to decide', exists(select 1 from private.push_queue q join private.push_devices d on d.id=q.device_id where d.user_id=u(94) and q.key like 'box-attendance-%'));
+select private.v1_push_inbox_run(); select t('not repeated', pg_temp.got('title',true)='');
 select t('no money on a locked screen', not exists(select 1 from private.push_queue where payload->>'body' ~ '\d(đ|\.000)'));
 select t('nobody stays signed in', auth.uid() is null);
 
