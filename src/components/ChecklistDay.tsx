@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -18,9 +18,11 @@ import {
   dm,
   dmhm,
   EVENT,
+  hm,
   isDone,
   isLate,
   isLive,
+  isLocked,
   isOld,
   isOpen,
   PRIORITY,
@@ -93,6 +95,12 @@ export function useTaskAction(onDone?: (t: Task) => void) {
 /** "Hôm nay": the staff lists, with the figures of the day on top for Quản lý and above. */
 export function ChecklistDay({ store, date }: { store: string; date?: string }) {
   const q = useChecklistDay(store, date);
+  // A task opens by itself at its hour, also when nothing else on the list has changed.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
   if (q.isPending) return <p role="status">Đang tải checklist…</p>;
   if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
   const d = q.data;
@@ -408,7 +416,9 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
   const open = isLive(t);
   // Just after the shift: ticking something already done is still allowed.
   const grace = !!t.stopped_at && Date.now() < Date.parse(t.stopped_at) + 60 * 60_000;
-  const canTick = d.can_perform && isOpen(t) && (open || grace) && t.origin_date <= d.today;
+  const locked = isLocked(t);
+  const canTick =
+    d.can_perform && isOpen(t) && !locked && (open || grace) && t.origin_date <= d.today;
   const asks = t.evidence_required || t.food;
   const away =
     t.origin_date !== d.today ||
@@ -466,6 +476,13 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
             {open && isLate(t) && (
               <span className="inline-flex items-center gap-1 font-semibold text-red-700">
                 <Clock className="size-3.5" aria-hidden /> Quá hạn
+              </span>
+            )}
+            {locked && (
+              <span
+                className={`${CHIP} inline-flex items-center gap-1 bg-slate-200 text-slate-900`}
+              >
+                <Clock className="size-3.5" aria-hidden /> Từ {hm(t.opens_at!)} mới làm
               </span>
             )}
             {t.evidence_required && isOpen(t) && (
@@ -532,7 +549,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {d.can_perform && open && !ahead && !t.block_reason && (
+        {d.can_perform && open && !locked && !ahead && !t.block_reason && (
           <Button
             size="sm"
             variant="outline"

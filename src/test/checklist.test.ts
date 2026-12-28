@@ -5,11 +5,13 @@ import {
   dayTotals,
   initiativeInput,
   isLate,
+  isLocked,
   isStuck,
   period,
   addReasonTo,
   needsReview,
   slotOf,
+  sortTasks,
   staffLists,
   unexplained,
   type ChecklistDay,
@@ -124,6 +126,31 @@ describe("checklist theo ca", () => {
     expect(ids(l.ahead)).toEqual(["next"]);
     expect(ids(l.early)).toEqual(["helped"]);
     expect(ids(l.rescued)).toEqual(["rescued"]);
+  });
+  it("offers no task before its hour, and puts it last in its own shift (SQL 101)", () => {
+    const later = new Date(Date.now() + 3_600_000).toISOString();
+    const before = new Date(Date.now() - 60_000).toISOString();
+    const lights = task("lights", { origin_slot: "afternoon", opens_at: later, priority: "high" });
+    const l = staffLists(
+      day([
+        lights,
+        task("own", { origin_slot: "afternoon" }),
+        task("till", { origin_slot: "evening", opens_at: later }),
+        task("open", { origin_slot: "evening", opens_at: before }),
+        task("any", { origin_slot: "evening" }),
+      ]),
+    );
+    expect(ids(l.own)).toEqual(["own", "lights"]);
+    expect(ids(l.ahead)).toEqual(["open", "any"]);
+    expect(isLocked(lights)).toBe(true);
+    expect(isLocked(lights, Date.parse(later))).toBe(false);
+    expect(isLocked({ ...lights, status: "completed" })).toBe(false);
+    expect(isLocked(task("before 101"))).toBe(false);
+    expect(ids(sortTasks([lights, task("done", { status: "completed" }), task("a")]))).toEqual([
+      "a",
+      "lights",
+      "done",
+    ]);
   });
   it("shows the shift running now to someone without a shift in the schedule", () => {
     const l = staffLists(day([task("a", { origin_slot: "afternoon" })], { my_slots: [] }));
