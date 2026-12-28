@@ -7,6 +7,7 @@ import { LoadError } from "./LoadError";
 import { BillList } from "./StockBills";
 import { OperationError } from "./OperationalUI";
 import { AmountFields, CARD, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
+import { MorningResult } from "./StockMorning";
 import { CountLeft, CountUsed } from "./StockResult";
 import { useSave } from "./useSave";
 import { Button } from "./ui/button";
@@ -79,6 +80,7 @@ export function StockToday({
     <div className="space-y-4">
       <DayNav date={d.date} today={d.today} onDate={onDate} />
       <BillList d={d} show="waiting" />
+      <MorningResult r={r.morning} date={d.date} today={isToday} />
       <div data-jump="no_count">
         <CountLeft
           key={`left${d.date}`}

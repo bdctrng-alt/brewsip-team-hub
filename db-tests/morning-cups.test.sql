@@ -1,0 +1,43 @@
+-- Ca sáng counts the loose cups again (SQL 99). Clock = 23/12/2026 10:00 in Vietnam; uses the helpers of stock.test.
+reset role;
+update stock_items set is_active=false where store_id in (u(901),u(902));
+update stock_counts set voided_at=now(),voided_by=u(4) where store_id=u(901) and work_date>='2026-12-22' and voided_at is null;
+update attendance_records set check_out_at=now() where employee_id in (select id from employees where user_id in (u(6),u(7))) and check_out_at is null;
+create function mor(who int,i int,l text) returns text language sql as $$ select p(who,format('select brewsip_stock_morning(n(%s),u(901),%L)',i,(select jsonb_object_agg(n(split_part(x,':',1)::int),split_part(x,':',2)::numeric) from regexp_split_to_table(l,'\|') x))) $$;
+create function dm(who int) returns jsonb language sql as $$ select v(who,'brewsip_stock_day(u(901))')->'morning' $$;
+create function rm(d date default null) returns jsonb language sql as $$ select v(4,format('brewsip_stock_report(u(901),%L)',d))->'morning' $$;
+create function rl(i int) returns text language sql as $$ select concat_ws('/',trim_scale((x->>'morning')::numeric),trim_scale((x->>'evening')::numeric),trim_scale((x->>'gone')::numeric),trim_scale((x->>'diff')::numeric)) from jsonb_array_elements(rm()->'lines') x where x->>'item_id'=n(i)::text $$;
+create function cup(who int) returns text language sql as $$ select x->>'note' from jsonb_array_elements(v(who,'brewsip_approval_inbox()')->'items') x where x->>'kind'='cup_diff' and x->>'store_id'=u(901)::text $$;
+grant execute on function mor(int,int,text),dm(int),rm(date),rl(int),cup(int) to authenticated;
+select public.act(4);
+set role authenticated;
+select t('99 nothing to count without loose pieces', jsonb_typeof(dm(6))='null' and jsonb_typeof(rm())='null');
+select t('99 items', stk(991,'{"name":"H coc M","unit":"dây","sub_unit":"cái","count_every":"day"}')='OK' and stk(992,'{"name":"H coc L","unit":"dây","sub_unit":"cái","count_every":"day"}')='OK'
+  and stk(993,'{"name":"H tra","unit":"gói","sub_unit":"g","count_every":"day"}')='OK' and stk(994,'{"name":"H sua","unit":"hộp","count_every":"day"}')='OK' and stk(995,'{"name":"H coc giay","unit":"dây","sub_unit":"cái","count_every":"day"}')='OK');
+select t('99 only the cups', dm(6)->'items'=jsonb_build_array(n(991),n(992),n(995)) and (dm(6)->>'open')::boolean and jsonb_typeof(dm(6)->'sent')='null' and jsonb_typeof(rm()->'at')='null');
+reset role;
+insert into stock_counts(id,store_id,work_date,at,actor_id) values(n(990),u(901),'2026-12-22','2026-12-22 22:30+07',u(7));
+insert into stock_count_lines(count_id,item_id,qty,sub,tare,unit,sub_unit,total) values(n(990),n(991),3,40,0,'dây','cái',null),(n(990),n(992),2,15,0,'dây','cái',null);
+insert into stock_moves(id,store_id,item_id,action,work_date,actor_id,qty,sub,unit,sub_unit,at,reason) values(n(996),u(901),n(991),'waste','2026-12-22',u(7),0,3,'dây','cái','2026-12-22 22:50+07','spilled'),
+  (n(997),u(901),n(991),'in','2026-12-23',u(6),4,0,'dây','cái','2026-12-23 07:30+07',null),(n(998),u(901),n(992),'waste','2026-12-22',u(7),0,5,'dây','cái','2026-12-22 21:00+07','spilled');
+set role authenticated;
+select t('99 no numbers, halves, below zero', mor(6,991,'994:5') like '%Chưa nhập%' and mor(6,991,'991:2.5') like '%số nguyên%' and mor(6,991,'991:-1') like '%không hợp lệ%' and jsonb_typeof(dm(6)->'sent')='null');
+select t('99 not in another store', p(6,'select brewsip_stock_morning(n(991),u(902),''{}'')') like '%không có quyền%');
+select t('99 sent, twice the same is once', mor(6,991,'991:30|992:15')='OK' and mor(6,991,'991:30|992:15')='OK');
+select t('99 3 thrown away in between, a delivery of dây changes nothing: 7 short; L the same', rl(991)='30/40/3/-7' and rl(992)='15/15/0/0' and rl(995) is null);
+select t('99 both names and times', rm()->>'by'='N6' and rm()->>'evening_by'='N7' and rm()->>'evening_at' is not null);
+select t('99 the sender sees own numbers only, never the evening', dm(6)->'sent'->'mine'=jsonb_build_object(n(991),30,n(992),15) and (dm(6)->'sent'->>'redo')::boolean and dm(6)::text not like '%evening%');
+select t('99 a colleague sees no number and cannot send again', jsonb_typeof(dm(7)->'sent'->'mine')='null' and not (dm(7)->'sent'->>'redo')::boolean and mor(7,992,'991:37') like '%đã đếm cốc rồi%');
+select t('99 staff have no report', p(6,'select brewsip_stock_report(u(901))') like '%Chỉ Quản lý%');
+select t('99 no notice while a slip can be corrected', cup(4) is null);
+select t('99 corrected', mor(6,993,'991:37|992:12')='OK' and rl(991)='37/40/3/0' and rl(992)='12/15/0/-3');
+reset role; select t('99 the first one is kept', voided_at is not null) from stock_mornings where id=n(991); update stock_mornings set at=now()-interval '11 minutes' where id=n(993); set role authenticated;
+select t('99 after 10 minutes only Quản lý', mor(6,994,'991:36') like '%nhờ quản lý%' and not (dm(6)->'sent'->>'redo')::boolean and (dm(4)->'sent'->>'redo')::boolean);
+select t('99 notice for Quản lý and up: '||coalesce(cup(4),''), cup(4)='H coc L thiếu 3 (tối: N7, sáng: N6)' and cup(2) is not null and cup(6) is null);
+select t('99 the closing count is as before', (v(4,$$brewsip_stock_report(u(901),'2026-12-22')$$)->>'count_id')=n(990)::text and v(4,'brewsip_stock_report(u(901))')->>'count_id' is null and dm(4)->'sent'->>'by'='N6');
+reset role; update stock_counts set at=now() where id=n(990); set role authenticated;
+select t('99 a closing count made up afterwards is no comparison', rl(991)='37/0' and rm()->>'evening_by' is null and cup(4) is null);
+reset role;
+select t('99 tables closed', not has_table_privilege('authenticated','stock_mornings','select') and not has_table_privilege('anon','stock_morning_lines','select'));
+select t('99 helpers closed', not exists(select 1 from pg_proc where (proname like 'v1\_stock%' and has_function_privilege('authenticated',oid,'execute')) or (proname='brewsip_stock_morning' and has_function_privilege('anon',oid,'execute'))));
+\echo done morning-cups.test

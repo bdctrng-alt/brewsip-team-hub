@@ -5,9 +5,11 @@ import { LoadError } from "@/components/LoadError";
 import { StockToday } from "@/components/StockAdmin";
 import { StockCount } from "@/components/StockCount";
 import { StockItems } from "@/components/StockItems";
+import { MorningCount } from "@/components/StockMorning";
 import { StockQuick, useStockDay } from "@/components/StockQuick";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
+import { morningDue } from "@/lib/stock";
 
 export const Route = createFileRoute("/_authenticated/kho")({
   validateSearch: z.object({
@@ -48,7 +50,7 @@ function Stock() {
   const manager = d?.can_manage ? MANAGER : [];
   const tab =
     [...DAILY, ...manager].find(([k]) => k === search.tab)?.[0] ??
-    (d?.can_manage ? "hom-nay" : "da-lam");
+    (d?.can_manage ? "hom-nay" : morningDue(d) ? "kiem-hang" : "da-lam");
   const part = tab in PARTS ? PARTS[tab as keyof typeof PARTS] : null;
   const date = z.iso.date().safeParse(search.date).success ? search.date : undefined;
   return (
@@ -113,12 +115,20 @@ function Stock() {
             )}
             {part && <StockQuick key={store} store={store} d={d} part={part} late={!!search.bu} />}
             {tab === "kiem-hang" && (
-              <StockCount
-                key={store}
-                store={store}
-                d={d}
-                onLate={() => void navigate({ search: { tab: "da-lam", bu: true } })}
-              />
+              <div className="space-y-5">
+                {d.morning && <MorningCount key={store} store={store} d={d} m={d.morning} />}
+                {/* One thing at a time: the closing list comes back at noon, unless last night's is still missing. */}
+                {(!d.morning?.open ||
+                  d.count_day !== d.today ||
+                  (d.can_manage && !morningDue(d))) && (
+                  <StockCount
+                    key={`${store}-count`}
+                    store={store}
+                    d={d}
+                    onLate={() => void navigate({ search: { tab: "da-lam", bu: true } })}
+                  />
+                )}
+              </div>
             )}
             {tab === "danh-sach" && <StockItems key={store} store={store} d={d} />}
           </div>
