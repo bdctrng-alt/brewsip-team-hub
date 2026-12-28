@@ -82,6 +82,7 @@ export function useTaskAction(onDone?: (t: Task) => void) {
           "v1-inbox",
           "v1-shift",
           "v1-progress",
+          "v1-violations",
         ].map((k) => client.invalidateQueries({ queryKey: [k] })),
       ),
   });
@@ -809,6 +810,8 @@ function TaskDialog({
   const [who, setWho] = useState(t.assigned_to ?? "");
   const [note, setNote] = useState("");
   const [withNote, setWithNote] = useState(false);
+  // Points of "Tick xong nhưng chưa làm". Not for one's own tick, nor when a manager confirmed it without a doer.
+  const falseTick = t.done_name && !t.mine ? d.report_rules?.ticked : null;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -906,17 +909,34 @@ function TaskDialog({
             />
             {isDone(t) ? (
               <>
+                {falseTick && (
+                  <>
+                    <Button
+                      variant="destructive"
+                      className="h-auto min-h-11 w-full whitespace-normal py-2"
+                      disabled={pending || !note.trim()}
+                      onClick={() => act({ task: t.id, action: "reject", note, report: true })}
+                    >
+                      Chưa làm: trừ {t.done_name} {falseTick} điểm
+                    </Button>
+                    <p className="text-xs text-muted-foreground">
+                      App lập biên bản “Tick xong nhưng chưa làm” và mở lại việc. Các bạn khác trong
+                      ca không bị trừ.
+                    </p>
+                  </>
+                )}
                 <Button
-                  size="sm"
-                  variant="destructive"
+                  variant={falseTick ? "outline" : "destructive"}
+                  className="h-auto min-h-11 w-full whitespace-normal py-2"
                   disabled={pending || !note.trim()}
                   onClick={() => act({ task: t.id, action: "reject", note })}
                 >
-                  Không đạt, mở lại việc
+                  {falseTick ? "Làm rồi nhưng chưa đạt: mở lại việc" : "Không đạt, mở lại việc"}
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Dùng khi đã tick nhưng thực tế chưa làm hoặc chưa đạt. Nếu do chính ca đó tick thì
-                  bị tính lỗi, sửa lại được ở tab “Việc tồn đọng”.
+                  {falseTick
+                    ? "Không lập biên bản. Nếu do chính ca đó tick thì cả ca bị tính lỗi checklist. Sửa lại được ở tab “Việc tồn đọng”."
+                    : "Dùng khi đã tick nhưng thực tế chưa làm hoặc chưa đạt. Nếu do chính ca đó tick thì bị tính lỗi, sửa lại được ở tab “Việc tồn đọng”."}
                 </p>
               </>
             ) : (

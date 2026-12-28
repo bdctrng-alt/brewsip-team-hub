@@ -134,7 +134,12 @@ export type Task = {
   /** Backlog only: how busy the shift was, for the manager to weigh. */
   shift_busy?: boolean;
   shift_note?: string | null;
+  /** Backlog only (SQL 97): who worked the shift, and the reports filed about this task. */
+  crew?: string[];
+  reports?: { name: string; points: number; status: "pending" | "approved" | "rejected" }[];
 };
+/** SQL 97: points of the report a manager may file with a conclusion. null = the rule is switched off. */
+export type ReportPoints = { ticked: number | null; undone: number | null };
 export type SlotInfo = {
   slot: Slot;
   start: string;
@@ -154,6 +159,8 @@ export type ChecklistDay = {
   can_assign: boolean;
   can_manage: boolean;
   can_report: boolean;
+  /** Missing before SQL 97, null for everybody below Quản lý. */
+  report_rules?: ReportPoints | null;
   has_templates: boolean;
   slots: SlotInfo[];
   staff: { id: string; name: string }[];
@@ -322,6 +329,10 @@ export const actInput = z
     sop_ok: z.boolean().optional(),
     employee: z.uuid().nullable().optional(),
     decision: z.enum(["objective", "subjective", "done"]).optional(),
+    /** reject: also file "Tick xong nhưng chưa làm" for the person who ticked. */
+    report: z.boolean().optional(),
+    /** review, "Tính lỗi": also file a report for this person. */
+    report_employee: z.uuid().optional(),
   })
   .refine((d) => !["block", "explain"].includes(d.action) || !!d.reason, {
     message: "Chọn lý do chưa làm được.",
@@ -341,7 +352,12 @@ export const backlogInput = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
 });
-export type Backlog = { can_manage: boolean; tasks: Task[] };
+export type Backlog = {
+  can_manage: boolean;
+  tasks: Task[];
+  report_rules?: ReportPoints | null;
+  people?: { id: string; name: string }[];
+};
 
 export const reportInput = z.object({
   store: z.uuid().optional(),
