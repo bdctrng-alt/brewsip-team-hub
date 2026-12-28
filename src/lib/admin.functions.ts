@@ -8,6 +8,7 @@ import {
   linkInput,
   ownerInput,
   scopeInput,
+  stockKeeperInput,
   storeInput,
   storeRoleInput,
 } from "./admin";
@@ -44,6 +45,10 @@ export const setStoreRole = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(storeRoleInput)
   .handler(async ({ data }) => (await import("./admin.server")).setStoreRole(data));
+export const setStockAccess = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(stockKeeperInput)
+  .handler(async ({ data }) => (await import("./admin.server")).setStockKeeper(data));
 export const setOwnerRole = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(ownerInput)

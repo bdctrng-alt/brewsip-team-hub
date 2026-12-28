@@ -47,7 +47,9 @@ function Stock() {
   const q = useStockDay(store);
   const d = q.data;
   const waiting = d?.bills.filter((b) => !b.done).length;
-  const manager = d?.can_manage ? MANAGER : [];
+  const manager = d?.can_manage
+    ? MANAGER.filter(([k]) => k !== "danh-sach" || d.can_edit_items)
+    : [];
   const tab =
     [...DAILY, ...manager].find(([k]) => k === search.tab)?.[0] ??
     (d?.can_manage ? "hom-nay" : morningDue(d) ? "kiem-hang" : "da-lam");
