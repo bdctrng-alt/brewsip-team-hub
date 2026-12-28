@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { SessionUnknownError } from "@/lib/supabase-access";
 import { AuthProvider } from "@/components/AuthProvider";
 import { Splash } from "@/components/Splash";
 import { Toaster } from "@/components/ui/sonner";
@@ -41,6 +42,7 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const weakNetwork = error instanceof SessionUnknownError;
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
@@ -52,11 +54,15 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           Trang chưa tải được
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Có lỗi khi mở trang. Bấm Thử lại, nếu vẫn lỗi thì về trang chủ rồi mở lại.
+          {weakNetwork
+            ? error.message
+            : "Có lỗi khi mở trang. Bấm Thử lại, nếu vẫn lỗi thì về trang chủ rồi mở lại."}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
+              // A file that failed to load is only fetched again by a full reload.
+              if (weakNetwork) return window.location.reload();
               router.invalidate();
               reset();
             }}

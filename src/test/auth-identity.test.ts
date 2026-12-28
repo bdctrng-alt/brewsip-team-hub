@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getUser = vi.hoisted(() => vi.fn());
-const getSession = vi.hoisted(() => vi.fn());
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getUser, getSession } } }));
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: { storageKey: "sb-test", auth: { getUser } },
+}));
 import { forgetVerifiedUser, getKnownUser, getVerifiedUser } from "@/lib/supabase-access";
+const save = (user: object | null) =>
+  user
+    ? localStorage.setItem("sb-test", JSON.stringify({ refresh_token: "r", user }))
+    : localStorage.removeItem("sb-test");
 describe("Verified authentication identity", () => {
   beforeEach(() => {
     getUser.mockReset();
@@ -35,8 +40,7 @@ describe("Verified authentication identity", () => {
 });
 describe("Moving between pages (getKnownUser)", () => {
   const user = { id: "u1", app_metadata: {} };
-  const signedIn = (id: string) =>
-    getSession.mockResolvedValue({ data: { session: { user: { id } } } });
+  const signedIn = (id: string) => save({ id, app_metadata: {} });
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     forgetVerifiedUser();
@@ -86,5 +90,53 @@ describe("Moving between pages (getKnownUser)", () => {
     await late;
     getUser.mockResolvedValue({ data: { user: null }, error: null });
     expect(await getKnownUser()).toBeNull();
+  });
+});
+describe("A slow or missing answer is not a sign-out", () => {
+  const user = { id: "u1", app_metadata: {} };
+  const failed = (error: object) => getUser.mockResolvedValue({ data: { user: null }, error });
+  beforeEach(() => {
+    forgetVerifiedUser();
+    getUser.mockReset();
+    save(user);
+  });
+  afterEach(() => save(null));
+  it("keeps the person in after a timeout, a network error, a busy or failing server", async () => {
+    getUser.mockReturnValue(new Promise(() => {}));
+    expect(await getVerifiedUser(20)).toEqual(user);
+    getUser.mockRejectedValue(new TypeError("Load failed"));
+    expect(await getVerifiedUser()).toEqual(user);
+    for (const error of [
+      { name: "AuthRetryableFetchError", status: 0 },
+      { name: "AuthUnknownError" },
+      { name: "AuthApiError", status: 429 },
+    ]) {
+      failed(error);
+      expect(await getVerifiedUser()).toEqual(user);
+    }
+  });
+  it("still refuses a revoked or locked login, and a phone without a session", async () => {
+    failed({ name: "AuthApiError", status: 403, code: "user_banned" });
+    expect(await getVerifiedUser()).toBeNull();
+    expect(await getKnownUser()).toBeNull();
+    save(null);
+    failed({ name: "AuthRetryableFetchError", status: 0 });
+    expect(await getVerifiedUser()).toBeNull();
+  });
+  it("a refusal that arrives late blocks the next page", async () => {
+    let answer = (_: unknown) => {};
+    getUser.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    expect(await getVerifiedUser(20)).toEqual(user);
+    failed({ name: "AuthApiError", status: 403 });
+    answer({ data: { user: null }, error: { name: "AuthApiError", status: 403 } });
+    await new Promise((r) => setTimeout(r));
+    expect(await getKnownUser()).toBeNull();
+  });
+  it("asks again on the next page, without waiting", async () => {
+    failed({ name: "AuthRetryableFetchError", status: 0 });
+    await getKnownUser();
+    getUser.mockReturnValue(new Promise(() => {}));
+    expect(await getKnownUser()).toEqual(user);
+    await vi.waitFor(() => expect(getUser).toHaveBeenCalledTimes(2));
   });
 });
