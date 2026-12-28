@@ -363,6 +363,9 @@ The old app keeps working with 56. The script checks that 18 functions have the 
 ## Số người cần: days of choice (80) — on Staging and Production 2026-12-25 (migration v1_80_staffing_days, backup schema backup_pre_80_20261225 on Production)
 `80-staffing-days.draft.sql` (inverse `80-staffing-days.rollback.draft.sql`), Owner 2026-12-25. `staffing_needs.days` (1 = Thứ 2 … 7 = Chủ nhật) takes the place of weekday / weekend, so managers group the days as they like; numbers already entered keep their days. A day in no group has no numbers and gets no suggestion. The app of 79 keeps working with it; run it before publishing the new app, whose Xếp lịch does not open without it.
 
+## Sinh nhật hôm nay (81) — on Staging 2026-12-25 and on Production 2026-12-29 (migration v1_81_birthdays_today)
+`81-birthdays-today.draft.sql` (inverse `81-birthdays-today.rollback.draft.sql`), Owner 2026-12-25. New read-only function `brewsip_birthdays_today`: name and home store of the people still working whose birthday is today, for everybody signed in at any store; no date or year of birth. No data and no existing function is changed. Without it the app shows no notice. Tests: `db-tests/birthdays.test.sql`, `src/test/birthdays.test.tsx`.
+
 ## Chưa kiểm hàng on Tổng quan (82) — on Staging and Production 2026-12-25 (migration v1_82_no_count_in_inbox)
 `82-no-count-in-inbox.draft.sql` (inverse `82-no-count-in-inbox.rollback.draft.sql`), Owner 2026-12-25. `brewsip_approval_inbox` gets the kind `no_count` for Quản lý and up: the last one out chose "Vẫn ra ca" and the closing count of that evening is still missing (tonight or the evening before). Order with the app does not matter: each side works without the other.
 
