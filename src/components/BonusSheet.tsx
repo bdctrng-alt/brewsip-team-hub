@@ -943,7 +943,7 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
           </div>
         ))}
         <span className="self-center text-sm text-muted-foreground">
-          Dưới mốc thấp nhất: hệ số 0
+          Dưới mốc thấp nhất: hệ số 0. Tính từ tháng 01/2027, các tháng trước giữ thang cũ.
         </span>
       </div>
       <Err text={w.error} />

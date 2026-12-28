@@ -10,7 +10,7 @@ import {
   type ShareInput,
 } from "@/lib/bonus";
 
-// 11 staff, 807,75 h in total: Khải 210,25 h (KPI 65 → 0,5), Uyên 80 h (KPI 100 → 1,0),
+// 11 staff, 807,75 h in total: Khải 210,25 h (coefficient 0,5, the scale of 2026), Uyên 80 h (KPI 100 → 1,0),
 // the other 9 share the remaining 517,5 h.
 const others = [60, 55.5, 58, 62.25, 50, 57.75, 59, 56, 59].map((h, i) => ({
   employee_id: `o${i}`,
@@ -19,7 +19,7 @@ const others = [60, 55.5, 58, 62.25, 50, 57.75, 59, 56, 59].map((h, i) => ({
   eligible: true,
 }));
 const team = (over: Partial<ShareInput> = {}): ShareInput[] => [
-  { employee_id: "khai", hours: 210.25, coef: kpiCoef(65), eligible: true },
+  { employee_id: "khai", hours: 210.25, coef: 0.5, eligible: true },
   { employee_id: "uyen", hours: 80, coef: kpiCoef(100), eligible: true },
   ...others.map((o) => ({ ...o, ...over })),
 ];
@@ -30,8 +30,8 @@ describe("Owner's worked example", () => {
   it("the team adds up to 807,75 h", () => {
     expect(team().reduce((s, r) => s + r.hours, 0)).toBe(807.75);
   });
-  it("coefficients: 65 → 0,5 and 100 → 1,0", () => {
-    expect(kpiCoef(65)).toBe(0.5);
+  it("coefficients from 01/2027: 65 → 0,35 and 100 → 1,0", () => {
+    expect(kpiCoef(65)).toBe(0.35);
     expect(kpiCoef(100)).toBe(1);
   });
   it("performance fund 1.000.000 đ: Khải 130.145 đ, Uyên 99.041 đ", () => {
@@ -210,7 +210,7 @@ describe("checklist and KPI score", () => {
     expect(kpiScore(40, 50, 5)).toBe(0);
     expect([110, 105, 104.9].map((s) => kpiCoef(s))).toEqual([1.1, 1.1, 1]);
     expect([100, 95, 94.6, 90, 89, 80, 79, 70, 69, 60, 59.9, 0].map((s) => kpiCoef(s))).toEqual([
-      1, 1, 0.95, 0.95, 0.85, 0.85, 0.7, 0.7, 0.5, 0.5, 0, 0,
+      1, 1, 0.95, 0.95, 0.75, 0.75, 0.55, 0.55, 0.35, 0.35, 0, 0,
     ]);
   });
 });

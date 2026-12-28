@@ -38,9 +38,10 @@ export const DEFAULT_CONFIG: BonusConfig = {
     { min: 105, coef: 1.1 },
     { min: 95, coef: 1 },
     { min: 90, coef: 0.95 },
-    { min: 80, coef: 0.85 },
-    { min: 70, coef: 0.7 },
-    { min: 60, coef: 0.5 },
+    // Owner 2026-12-28 (SQL 91), from 01/2027; the server keeps 0,85 / 0,7 / 0,5 for 2026.
+    { min: 80, coef: 0.75 },
+    { min: 70, coef: 0.55 },
+    { min: 60, coef: 0.35 },
   ],
   full_time_hours: 200,
   part_time_min_hours: 100,

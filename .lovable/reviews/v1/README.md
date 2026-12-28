@@ -392,3 +392,6 @@ revenue fund nor of the hiệu suất + chuyên cần fund, no 50.000đ shift bo
 Birthday unchanged; a first no-show stays as in 85. Runs after 85 and 87 (text patches, each must match once;
 Staging hash before 89 ff90000d…, after 890c53ed…). Rollback: 89-repeat-no-show-no-bonus.rollback.draft.sql
 (checked on Staging: gives back ff90000d…). Production: not yet.
+
+## Hệ số thưởng dưới 90 điểm (91) — on Staging 2026-12-28 (migration v1_91_lower_coefficients); Production not yet
+`91-lower-coefficients.draft.sql` (inverse `91-lower-coefficients.rollback.draft.sql`), Owner 2026-12-28. From 01/2027: 80–89 points 0,75 (was 0,85), 70–79 0,55 (0,7), 60–69 0,35 (0,5). `private.v1_bonus_settings(store, month)` keeps the old scale for every month before 2027-01, so an open December sheet does not change.

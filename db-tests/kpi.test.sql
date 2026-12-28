@@ -72,7 +72,7 @@ select act(4); select t('taken back '||e, e='NO ERROR' and kpi(6,'kpi_score')=78
 set session_replication_role=replica; update checklist_tasks set review_status='objective' where store_id=u(906) and review_status='subjective'; set session_replication_role=origin;
 select t('over 100', give(4,96103,9,10)='OK' and kpi(9,'checklist_score')=100 and kpi(9,'kpi_score')=110 and kpi(6,'kpi_score')=103);
 select t('band 105 is in new settings', (select column_default from information_schema.columns where table_name='bonus_settings' and column_name='coef_bands') like '%105%1.1%');
-select t('without the band the coefficient stays 1', kpi(9,'coef')=1);
+select t('without the band the coefficient stays 1', private.v1_kpi_coef(110,'[{"min":95,"coef":1},{"min":60,"coef":0.5}]')=1);
 update bonus_settings set coef_bands='[{"min":105,"coef":1.1},{"min":95,"coef":1},{"min":60,"coef":0.5}]' where store_id is null;
 select t('105 and more = 1.1, 103 = 1', kpi(9,'coef')=1.1 and kpi(6,'coef')=1);
 select t('fund full: shared in proportion 1 : 1.1 : 1, never above the fund', pay(9,'performance_bonus')=354839 and pay(6,'performance_bonus')=322580 and pay(11,'performance_bonus')=322581 and (private.v1_bonus_compute(u(906),'2026-12')->>'performance_paid')::int=1000000);
