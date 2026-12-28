@@ -14,23 +14,52 @@ export async function getSupabase() {
   return (await import("@/integrations/supabase/client")).supabase;
 }
 
-export const VERIFY_TIMEOUT_MS = 8000;
+export const VERIFY_TIMEOUT_MS = 4000;
+const LINK_TIMEOUT_MS = 8000;
 
-// Verify with auth.getUser(); a slow or failed check resolves to null instead of hanging.
-// Concurrent callers (provider + route guard) share one in-flight check.
-let inflight: Promise<import("@supabase/supabase-js").User | null> | null = null;
-export function getVerifiedUser(timeoutMs = VERIFY_TIMEOUT_MS) {
-  if (!inflight) {
-    const asked = revision;
-    inflight = verifyOnce(timeoutMs)
-      .then((user) => {
-        if (asked === revision) known = user && { user, at: Date.now() };
-        return user;
-      })
-      .finally(() => {
-        inflight = null;
-      });
+type User = import("@supabase/supabase-js").User;
+type Client = Awaited<ReturnType<typeof getSupabase>>;
+
+/** The app's own files or this phone's storage could not be reached, so nobody can say who is signed in. */
+export class SessionUnknownError extends Error {
+  constructor() {
+    super("Mạng đang yếu, chưa mở được ứng dụng. Bạn vẫn đang đăng nhập.");
+    this.name = "SessionUnknownError";
   }
+}
+
+// The user of the session saved on this phone, read without the network: getSession() may first
+// wait up to 30 seconds for a token refresh, and answers "no session" when that refresh fails.
+function storedUser(supabase: Client): User | null {
+  try {
+    const key = (supabase as unknown as { storageKey: string }).storageKey;
+    const saved = JSON.parse(store("localStorage")?.getItem(key) ?? "null");
+    return saved?.refresh_token && saved.user?.id ? saved.user : null;
+  } catch {
+    return null;
+  }
+}
+
+// No answer (weak network, auth server slow or down) is not a refusal.
+function noAnswer(error: { name?: string; status?: number | undefined }) {
+  return (
+    ["AuthRetryableFetchError", "AuthUnknownError", "AuthRefreshDiscardedError"].includes(
+      error.name ?? "",
+    ) ||
+    error.status === 429 ||
+    (error.status ?? 0) >= 500
+  );
+}
+
+// Verify with auth.getUser(). Only a real refusal or having no session gives null. When the auth
+// server does not answer in time, the user saved on this phone is used: this decides what to show,
+// and the server still checks the session (and a locked account) before giving any data.
+// Concurrent callers (provider + route guard) share one in-flight check.
+let inflight: Promise<User | null> | null = null;
+export function getVerifiedUser(timeoutMs?: number) {
+  inflight ??= verifyOnce(timeoutMs).finally(() => {
+    inflight = null;
+  });
   return inflight;
 }
 
@@ -38,7 +67,7 @@ export function getVerifiedUser(timeoutMs = VERIFY_TIMEOUT_MS) {
 // time. It only decides what to show: every server function and RLS still check the session.
 const TRUST_MS = 10 * 60_000;
 const RECHECK_MS = 30_000;
-let known: { user: import("@supabase/supabase-js").User; at: number } | null = null;
+let known: { user: User; at: number } | null = null;
 let revision = 0;
 /** After signing out or an account change: the next page asks the auth server again. */
 export function forgetVerifiedUser() {
@@ -54,27 +83,46 @@ export async function getKnownUser() {
   const last = known;
   const age = last ? Date.now() - last.at : Infinity;
   if (!last || age > TRUST_MS || mustChangePassword(last.user)) return getVerifiedUser();
-  const session = await getSupabase()
-    .then((supabase) => supabase.auth.getSession())
-    .catch(() => null);
-  if (known !== last || session?.data.session?.user.id !== last.user.id) return getVerifiedUser();
-  if (age > RECHECK_MS) void getVerifiedUser();
+  const supabase = await getSupabase().catch(() => null);
+  if (known !== last || !supabase || storedUser(supabase)?.id !== last.user.id)
+    return getVerifiedUser();
+  if (age > RECHECK_MS) void getVerifiedUser().catch(() => {});
   return last.user;
 }
-async function verifyOnce(timeoutMs: number) {
+async function verifyOnce(timeoutMs?: number): Promise<User | null> {
+  const asked = revision;
+  // While an email link is being exchanged, the saved session may belong to someone else.
+  const link = captureAuthLink() !== null;
+  let supabase: Client | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), timeoutMs);
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(
+      () => resolve(undefined),
+      timeoutMs ?? (link ? LINK_TIMEOUT_MS : VERIFY_TIMEOUT_MS),
+    );
   });
+  // undefined = no answer. A late answer still counts for the next page.
   const check = (async () => {
-    const { data, error } = await (await getSupabase()).auth.getUser();
-    return error ? null : data.user;
-  })().catch(() => null);
+    supabase = await getSupabase();
+    const { data, error } = await supabase.auth.getUser();
+    if (error && noAnswer(error)) return undefined;
+    const user = error ? null : data.user;
+    if (asked === revision) known = user && { user, at: Date.now() };
+    return user;
+  })().catch(() => undefined);
   try {
-    return await Promise.race([check, timeout]);
+    const answer = await Promise.race([check, timeout]);
+    if (answer !== undefined) return answer;
   } finally {
     clearTimeout(timer);
   }
+  if (link) return null;
+  if (!supabase) throw new SessionUnknownError();
+  const user = storedUser(supabase);
+  // Remembered as already due for a check, so the next page asks again without waiting for it.
+  if (asked === revision && user && known?.user.id !== user.id)
+    known = { user, at: Date.now() - RECHECK_MS - 1 };
+  return user;
 }
 
 export type AuthLinkType = "invite" | "recovery" | null;

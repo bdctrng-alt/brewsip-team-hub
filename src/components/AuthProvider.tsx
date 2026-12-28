@@ -157,7 +157,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryKey: ["v1-access", user?.id],
     queryFn: () => fetchAccess(),
     enabled: !!user && !loading && !invite && !recovery,
-    retry: false,
+    // Only "no answer" throws; a refusal is returned at once and replaces the rights.
+    retry: 2,
     staleTime: 0,
   });
   return (
@@ -171,7 +172,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         invite,
         access: rights.data?.access ?? null,
         accessLoading: !!user && rights.isPending && rights.fetchStatus !== "idle",
-        accessError: rights.data?.error ?? (rights.error ? "Không tải được quyền V1." : ""),
+        accessError:
+          rights.data?.error ??
+          (rights.error
+            ? "Mạng đang yếu, chưa tải được dữ liệu. Bạn vẫn đang đăng nhập, bấm Kiểm tra lại."
+            : ""),
         refreshAccess: () => {
           void rights.refetch();
         },
