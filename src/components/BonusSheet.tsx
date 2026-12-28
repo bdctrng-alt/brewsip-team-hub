@@ -124,6 +124,8 @@ function StoreSheet({
   const frozen = saved && (saved.status === "submitted" || saved.status === "approved");
   const people = (frozen ? saved.lines : s.live?.people) ?? saved?.lines ?? [];
   const settings = (frozen ? saved.settings : s.live?.settings) ?? saved?.settings;
+  // SQL 85 (Owner 2026-12-28): one fund for hiệu suất + chuyên cần; the old attendance fund is 0.
+  const merged = Number(settings?.attendance_fund ?? 0) === 0;
   const shown = people.filter(
     (p) =>
       (!filters.employee || p.employee_id === filters.employee) &&
@@ -242,7 +244,7 @@ function StoreSheet({
         <div className="mb-3 grid gap-2 text-sm sm:grid-cols-4">
           <Fact label="Tổng giờ cả cửa hàng" value={`${hrs(totals.hours)} giờ`} />
           <Fact
-            label="Quỹ thưởng hiệu suất"
+            label={merged ? "Quỹ hiệu suất và chuyên cần" : "Quỹ thưởng hiệu suất"}
             value={`${vnd(totals.perf)} / ${vnd(settings.performance_fund)}`}
           />
           <Fact
@@ -250,10 +252,12 @@ function StoreSheet({
             value={`${vnd(totals.rev)} / ${vnd(revenueReached ? settings.revenue_fund : 0)}`}
             hint={`Doanh thu thực tế: ${vnd(revenueActual ?? null)}`}
           />
-          <Fact
-            label="Quỹ thưởng chuyên cần"
-            value={`${vnd(totals.att)} / ${vnd(settings.attendance_fund)}`}
-          />
+          {!merged && (
+            <Fact
+              label="Quỹ thưởng chuyên cần"
+              value={`${vnd(totals.att)} / ${vnd(settings.attendance_fund)}`}
+            />
+          )}
         </div>
       )}
       <p className="text-sm text-muted-foreground">
@@ -276,10 +280,14 @@ function StoreSheet({
               <TableHead className="text-right">Tổng điểm (KPI)</TableHead>
               <TableHead className="text-right">Hệ số</TableHead>
               <TableHead>Chuyên cần</TableHead>
-              <TableHead className="text-right">Thưởng hiệu suất</TableHead>
+              <TableHead className="text-right">
+                {merged ? "Hiệu suất và chuyên cần" : "Thưởng hiệu suất"}
+              </TableHead>
               <TableHead className="text-right">Thưởng doanh thu tháng</TableHead>
               <TableHead className="text-right">Thưởng doanh thu ca</TableHead>
-              <TableHead className="text-right">Chuyên cần + sinh nhật</TableHead>
+              <TableHead className="text-right">
+                {merged ? "Sinh nhật" : "Chuyên cần + sinh nhật"}
+              </TableHead>
               <TableHead className="text-right">Tổng thưởng</TableHead>
             </TableRow>
           </TableHeader>
@@ -342,9 +350,13 @@ function StoreSheet({
                   {coefText(p.coef)}
                 </TableCell>
                 <TableCell data-label="Chuyên cần">
-                  {p.attendance_ok
-                    ? "Đủ"
-                    : `Không đủ${p.attendance_reason ? ` · ${p.attendance_reason}` : ""}`}
+                  {merged
+                    ? p.no_show
+                      ? "Tự ý bỏ ca · mất thưởng hiệu suất và chuyên cần"
+                      : "Đủ"
+                    : p.attendance_ok
+                      ? "Đủ"
+                      : `Không đủ${p.attendance_reason ? ` · ${p.attendance_reason}` : ""}`}
                 </TableCell>
                 <TableCell data-label="Thưởng hiệu suất" className="text-right">
                   {vnd(p.performance_bonus)}
@@ -455,6 +467,7 @@ function PersonDetail({
   own?: boolean;
   onClose: () => void;
 }) {
+  const merged = Number(settings.attendance_fund ?? 0) === 0;
   const share = (fund: number, coef: number, amount: number, ok: boolean, why: string | null) =>
     ok
       ? own
@@ -501,13 +514,13 @@ function PersonDetail({
         <h3 className="mt-2 font-semibold">2. Các khoản thưởng</h3>
         <ul className="list-disc pl-5 text-sm">
           <li>
-            Hiệu suất:{" "}
+            {merged ? "Hiệu suất và chuyên cần" : "Hiệu suất"}:{" "}
             {share(
               settings.performance_fund,
               p.coef,
               p.performance_bonus,
-              p.eligible,
-              p.ineligible_reason,
+              p.eligible && !p.no_show,
+              p.no_show ? "tự ý bỏ ca trong tháng" : p.ineligible_reason,
             )}
           </li>
           <li>
@@ -516,16 +529,18 @@ function PersonDetail({
               ? share(settings.revenue_fund, p.coef, p.revenue_bonus, true, null)
               : "0 đ (cửa hàng chưa đạt mục tiêu doanh thu hoặc người này chưa đủ điều kiện)"}
           </li>
-          <li>
-            Chuyên cần:{" "}
-            {share(
-              settings.attendance_fund,
-              p.attendance_coef,
-              p.attendance_bonus,
-              p.attendance_ok,
-              p.attendance_reason,
-            )}
-          </li>
+          {!merged && (
+            <li>
+              Chuyên cần:{" "}
+              {share(
+                settings.attendance_fund,
+                p.attendance_coef,
+                p.attendance_bonus,
+                p.attendance_ok,
+                p.attendance_reason,
+              )}
+            </li>
+          )}
           <li>
             Doanh thu ca: {vnd(p.shift_bonus)} ({p.shift_awards.filter((a) => a.amount > 0).length}{" "}
             ca đạt)
@@ -832,10 +847,10 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
   const [done, setDone] = useState(false);
   const w = useWrite(useServerFn(saveBonusSettings), () => setDone(true));
   const money: [keyof typeof f, string][] = [
-    ["performance_fund", "Quỹ thưởng hiệu suất / cửa hàng / tháng"],
+    ["performance_fund", "Quỹ hiệu suất và chuyên cần / cửa hàng / tháng"],
     ["revenue_fund", "Quỹ thưởng doanh thu tháng (khi đạt mục tiêu)"],
     ["revenue_target", "Doanh thu mục tiêu tháng (mặc định)"],
-    ["attendance_fund", "Quỹ thưởng chuyên cần / cửa hàng / tháng"],
+    ["attendance_fund", "Quỹ chuyên cần riêng (để 0 = đã gộp vào quỹ trên)"],
     ["shift_bonus", "Thưởng mỗi người khi ca đạt doanh thu"],
     ["shift_target", "Mốc doanh thu ca (ca sáng, chiều…)"],
     ["shift_target_evening", "Mốc doanh thu ca tối"],

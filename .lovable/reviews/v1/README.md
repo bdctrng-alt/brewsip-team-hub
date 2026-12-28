@@ -368,3 +368,11 @@ The old app keeps working with 56. The script checks that 18 functions have the 
 
 ## Tự ý bỏ ca (84) — on Staging 2026-12-28 (migration v1_84_no_show); Production not yet
 `84-no-show.draft.sql` (inverse `84-no-show.rollback.draft.sql`), Owner 2026-12-28. On Chấm công, Quản lý and up mark a finished shift without Vào ca as "Tự ý bỏ ca": an approved violation, 15 points the first time and 30 for another day within 3 months (two rules per store, points in Vi phạm → Quy định; shifts of one day are one violation). Nghỉ có phép, typed hours, the shift going to somebody else, or Hủy trừ điểm takes it back. Two within 3 months stop the raise suggestion for `raise_settings.no_show_months` (3) after the last one. Never automatic. No existing data is changed; run it before publishing the app, the app before it still works. Tests: `db-tests/no-show.test.sql`.
+## Thưởng tháng: one fund + Doanh thu ca (85) — Staging only 2026-12-28 (migration v1_85_redo_final; a first v1_85 was redone the same hour)
+Owner 2026-12-28. The separate attendance fund is 0: one 1.000.000đ fund for hiệu suất + chuyên cần, split by hours × KPI
+coefficient; an approved "Tự ý bỏ ca" violation in the month (any store) loses that share, the money stays in the fund.
+Revenue fund 2.000.000đ unchanged. Quản lý trở lên type each shift's revenue on KPI & Thưởng → Doanh thu ca
+(brewsip_shift_revenue_day/_save; writes shift_run_details.shift_revenue only). The month's sum is the monthly revenue
+when "Doanh thu thực tế" is empty. Shift bonus 50.000đ counts from 01/01/2027 (both stores, paid with the month's pay);
+staff see it the same day (brewsip_my_shift_bonus). Runs after 84 (expects v1_bonus_compute hash e1f8bcfa…).
+Rollback: 85-bonus-one-fund-shift-revenue.rollback.draft.sql. Production: not yet.

@@ -44,7 +44,8 @@ export const DEFAULT_CONFIG: BonusConfig = {
   ],
   full_time_hours: 200,
   part_time_min_hours: 100,
-  attendance_fund: 1_000_000,
+  // Owner 2026-12-28 (SQL 85): one 1.000.000đ fund for hiệu suất + chuyên cần → no separate attendance fund.
+  attendance_fund: 0,
   attendance_late_step: 0.1,
   attendance_zero_on_absence: true,
 };
