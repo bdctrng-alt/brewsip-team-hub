@@ -409,3 +409,10 @@ back e948c41a…). Production: not yet.
 
 ## Hai lần tăng lương cách nhau ít nhất 4 tháng (94) — on Staging 2026-12-28 (migration v1_94_raise_gap); Production not yet
 `94-raise-gap.draft.sql` (inverse `94-raise-gap.rollback.draft.sql`, run it before 88's), Owner 2026-12-28. No suggestion until `raise_settings.gap_months` (4) months after the last raise took effect; the first raise is not touched, and a person may still propose one. Changed in Cài đặt xét tăng lương; an older app leaves it as it is.
+
+## Thưởng ca theo giờ (93) — Staging only 2026-12-28 (migration v1_93_shift_bonus_by_hours)
+Owner 2026-12-28 "Ok": 10.000đ per hour worked inside the part of the day (Sáng/Chiều/Tối = the store's "Ca …" hours)
+that reached its target, at most 50.000đ (shift_bonus) per part. Minutes = Vào→Ra (forgot Ra = scheduled end) clipped
+to the scheduled shift and to the part; no check-in = published schedule; neither = whole part. Amount rounded to the
+nearest 1.000đ (6 minutes). Runs after 92 (compute stripped md5 360e946b… before, 4036fd78… after); rollback checked on
+Staging (gives back 360e946b…). Production: not yet.
