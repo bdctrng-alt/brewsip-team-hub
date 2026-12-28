@@ -39,11 +39,9 @@ export function AccountMenu() {
       queryClient.clear();
       // The next person on this phone must not get this one's notices; signing out never waits long for it.
       await Promise.race([forgetPhone(), new Promise((r) => setTimeout(r, 3000))]);
-      const result = await (await getSupabase()).auth.signOut();
-      if (result.error) {
-        setError("Chưa đăng xuất được. Vui lòng thử lại.");
-        return;
-      }
+      // This device only: the same account stays signed in on the person's other phone or laptop.
+      // The saved session is removed before the server is told, so a network error does not matter.
+      await (await getSupabase()).auth.signOut({ scope: "local" });
       await navigate({ to: "/login", replace: true });
     } catch {
       setError("Chưa đăng xuất được. Vui lòng thử lại.");
