@@ -1,11 +1,14 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import type { Access } from "@/lib/access";
 import { confirmLeave } from "@/lib/unsaved";
+import { useRouterState } from "@tanstack/react-router";
 
 import { useAuth } from "./AuthProvider";
 
-const Ctx = createContext<{ store: string; setStore: (s: string) => void }>({
+type Stores = Access["stores"];
+const Ctx = createContext<{ store: string; stores: Stores; setStore: (s: string) => void }>({
   store: "all",
+  stores: [],
   setStore: () => {},
 });
 
@@ -14,10 +17,12 @@ const Ctx = createContext<{ store: string; setStore: (s: string) => void }>({
 // L5: the choice survives a reload. It is kept per account in localStorage and is only ever a
 // hint: resolveStore accepts it only when it is one of the caller's verified stores.
 const KEY = "brewsip.store.";
-function readSaved(userId: string | undefined) {
+/** A store where the person only does Kho hàng is remembered apart, and used on that page only. */
+const STOCK_KEY = "brewsip.kho-store.";
+function readSaved(key: string, userId: string | undefined) {
   if (!userId || typeof window === "undefined") return "";
   try {
-    return window.localStorage.getItem(KEY + userId) ?? "";
+    return window.localStorage.getItem(key + userId) ?? "";
   } catch {
     return "";
   }
@@ -26,22 +31,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const { access } = useAuth();
   const userId = access?.userId;
   const [picked, setPicked] = useState<{ user: string | undefined; store: string } | null>(null);
-  const chosen = picked && picked.user === userId ? picked.store : readSaved(userId);
-  const store = resolveStore(access, chosen);
+  const [stockPicked, setStockPicked] = useState<typeof picked>(null);
+  const onStock = useRouterState({ select: (r) => r.location.pathname === "/kho" });
+  const mine = (p: typeof picked, key: string) =>
+    p && p.user === userId ? p.store : readSaved(key, userId);
+  const extra = onStock ? access?.stockStores : undefined;
+  const stockStore = extra?.find((s) => s.id === mine(stockPicked, STOCK_KEY));
+  const store = stockStore?.id ?? resolveStore(access, mine(picked, KEY));
+  const stores = [...(access?.stores ?? []), ...(extra ?? [])];
   const setStore = useCallback(
     (s: string) => {
       if (!confirmLeave()) return;
-      setPicked({ user: userId, store: s });
+      const stockOnly = !!access?.stockStores?.some((x) => x.id === s);
+      if (!stockOnly) setPicked({ user: userId, store: s });
+      setStockPicked({ user: userId, store: stockOnly ? s : "" });
       if (!userId) return;
       try {
-        window.localStorage.setItem(KEY + userId, s);
+        if (!stockOnly) window.localStorage.setItem(KEY + userId, s);
+        window.localStorage.setItem(STOCK_KEY + userId, stockOnly ? s : "");
       } catch {
         // Private mode: the choice simply lasts until reload.
       }
     },
-    [userId],
+    [userId, access?.stockStores],
   );
-  return <Ctx.Provider value={{ store, setStore }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ store, stores, setStore }}>{children}</Ctx.Provider>;
 }
 export function resolveStore(access: Access | null, chosen: string) {
   if (!access) return "all";

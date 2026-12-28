@@ -90,15 +90,21 @@ function fail(message: string, error: { code?: string; message?: string } | null
 
 export async function readAdmin(input: { q?: string | undefined }) {
   const { supabase } = await adminCaller();
-  const [stores, accounts] = await Promise.all([
+  const [stores, accounts, keepers] = await Promise.all([
     supabase.rpc("brewsip_admin_stores"),
     supabase.rpc("brewsip_admin_accounts", { _q: input.q ?? "" }),
+    supabase.rpc("brewsip_admin_stock_keepers"),
   ]);
   if (stores.error) fail("Không tải được danh sách cửa hàng.", stores.error);
   if (accounts.error) fail("Không tải được danh sách tài khoản.", accounts.error);
+  if (keepers.error) fail("Không tải được quyền Kho hàng.", keepers.error);
+  const stock = (keepers.data ?? []) as { user_id: string; store_id: string }[];
   return {
     stores: (stores.data ?? []) as AdminStore[],
-    accounts: (accounts.data ?? []) as AdminAccount[],
+    accounts: ((accounts.data ?? []) as AdminAccount[]).map((a) => ({
+      ...a,
+      stock_stores: stock.filter((k) => k.user_id === a.user_id).map((k) => k.store_id),
+    })),
   };
 }
 
@@ -241,6 +247,17 @@ export async function setStoreRole(input: {
     _reason: input.reason,
   });
   if (r.error) fail("Không cập nhật được quyền cửa hàng.", r.error);
+  return { ok: true };
+}
+/** Kho hàng of one store and nothing else there. */
+export async function setStockKeeper(input: { user_id: string; store_id: string; on: boolean }) {
+  const { supabase } = await adminCaller();
+  const r = await supabase.rpc("brewsip_admin_set_stock_keeper", {
+    _user: input.user_id,
+    _store: input.store_id,
+    _on: input.on,
+  });
+  if (r.error) fail("Không đổi được quyền Kho hàng.", r.error);
   return { ok: true };
 }
 export async function setOwner(input: { user_id: string; grant: boolean; reason: string }) {

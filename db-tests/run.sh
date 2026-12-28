@@ -18,14 +18,16 @@ export PGHOST="$dir" PGUSER=postgres PGDATABASE=postgres PGOPTIONS='-c client_mi
 sql() { "$bin/psql" -qAt -v ON_ERROR_STOP=1 "$@"; }
 sql -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;'
 sql -f "$here/schema.sql" >/dev/null
-for f in "$here"/../.lovable/reviews/v1/[0-9]*.draft.sql; do
+d="$here/../.lovable/reviews/v1"
+# Two digits first, so 100 comes after 99.
+for f in "$d"/[0-9][0-9][!0-9]*.draft.sql "$d"/[0-9][0-9][0-9]*.draft.sql; do
   n="$(basename "$f" | grep -oE '^[0-9]+')"
   case "$f" in *rollback*) continue ;; esac
   if [ "$((10#$n))" -gt 58 ]; then echo "+ $(basename "$f")"; sql -f "$f" >/dev/null; fi
 done
 sql -f "$here/seed.sql" >/dev/null
 out="$dir/out"
-tests="${TESTS:-pay.test bonus.test access.test meals.test checklist.test checklist-cases.test checklist-out.test checklist-reports.test checklist-points.test kpi.test stock.test days-off.test staffing.test no-show.test late-levels.test customer-mistakes.test raise-levels.test coefficients.test split-fund.test shift-hours.test shift-revenue-parts.test push.test}"
+tests="${TESTS:-pay.test bonus.test access.test meals.test checklist.test checklist-cases.test checklist-out.test checklist-reports.test checklist-points.test kpi.test stock.test stock-keeper.test days-off.test staffing.test no-show.test late-levels.test customer-mistakes.test raise-levels.test coefficients.test split-fund.test shift-hours.test shift-revenue-parts.test push.test}"
 for t in $tests; do sql -f "$here/$t.sql"; done 2>&1 | tee "$out" | grep -E '^(ok|FAIL)|(^|: )ERROR:' || true
 ok="$(grep -c '^ok' "$out" || true)"
 bad="$(grep -cE '^FAIL|(^|: )ERROR:' "$out" || true)"

@@ -22,6 +22,8 @@ export type Access = {
   owner: boolean;
   storeRoles: StoreRole[];
   stores: { id: string; store_name: string; is_active: boolean }[];
+  /** Stores where this person only does Kho hàng (SQL 100). Never in `stores`: no other page may use them. */
+  stockStores?: { id: string; store_name: string; is_active: boolean }[];
 };
 export type Permission =
   | "employees.read"

@@ -451,7 +451,7 @@ function BillEntry({
         {!list.length && find.trim() && (
           <p className="text-sm text-muted-foreground">
             Không thấy món này.{" "}
-            {d.can_manage ? "Thêm món mới ở mục Danh sách món." : "Nhờ quản lý thêm món mới."}
+            {d.can_edit_items ? "Thêm món mới ở mục Danh sách món." : "Nhờ quản lý thêm món mới."}
           </p>
         )}
         <div className="flex flex-wrap gap-2">

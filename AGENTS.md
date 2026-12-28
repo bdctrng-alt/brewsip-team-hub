@@ -62,3 +62,5 @@ use the editor.
 - Invitations are idempotent rows in account_invitations; never delete Auth users when cancelling. Stores are deactivated, never deleted. People are shown via PersonName, never raw UUIDs.
 - Phone logins (SQL 22): placeholder address <phone>@sdt.brewsip.invalid, created/reset only through brewsip_create_phone_login / brewsip_reset_login_password (DB checks rank and logs). app_metadata.must_change_password routes to /doi-mat-khau (UI routing only). Show logins with displayLogin(), never the placeholder address.
 - Password resets (SQL 29): target rank = highest role in any store (v1_user_top_rank); Partner/OP reset only by Owner. Changing a password always asks for the current one.
+
+- Kho hàng of another store without a role there: stock_keepers (SQL 100), granted by the Owner in Cài đặt → Tài khoản. Those stores come as access.stockStores, never in access.stores, and StoreContext offers them on /kho only. Stock functions ask private.v1_stock_manager; the item list and recipes ask v1_sched_admin.
