@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider } from "@/components/AuthProvider";
+import { Splash } from "@/components/Splash";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -121,11 +122,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="vi">
+    // Splash marks <html> before React starts, hence suppressHydrationWarning.
+    <html lang="vi" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
+        <Splash />
         {children}
         <Scripts />
       </body>
