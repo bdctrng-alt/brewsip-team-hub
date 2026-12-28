@@ -78,6 +78,8 @@ describe("raise suggestion (display side)", () => {
     expect(raiseSettingsInput.safeParse(make({})).success).toBe(true);
     expect(raiseSettingsInput.safeParse(make({ max_violations: null })).success).toBe(true);
     expect(raiseSettingsInput.safeParse(make({ months: 7 })).success).toBe(false);
+    expect(raiseSettingsInput.parse({ ...make({}), no_show_months: 3 }).no_show_months).toBe(3);
+    expect(raiseSettingsInput.safeParse({ ...make({}), no_show_months: 13 }).success).toBe(false);
     expect(raiseSettingsInput.safeParse(make({ avg_min: NaN })).success).toBe(false);
   });
 });

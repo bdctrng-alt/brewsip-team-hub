@@ -365,3 +365,6 @@ The old app keeps working with 56. The script checks that 18 functions have the 
 
 ## Chưa kiểm hàng on Tổng quan (82) — on Staging and Production 2026-12-25 (migration v1_82_no_count_in_inbox)
 `82-no-count-in-inbox.draft.sql` (inverse `82-no-count-in-inbox.rollback.draft.sql`), Owner 2026-12-25. `brewsip_approval_inbox` gets the kind `no_count` for Quản lý and up: the last one out chose "Vẫn ra ca" and the closing count of that evening is still missing (tonight or the evening before). Order with the app does not matter: each side works without the other.
+
+## Tự ý bỏ ca (84) — on Staging 2026-12-28 (migration v1_84_no_show); Production not yet
+`84-no-show.draft.sql` (inverse `84-no-show.rollback.draft.sql`), Owner 2026-12-28. On Chấm công, Quản lý and up mark a finished shift without Vào ca as "Tự ý bỏ ca": an approved violation, 15 points the first time and 30 for another day within 3 months (two rules per store, points in Vi phạm → Quy định; shifts of one day are one violation). Nghỉ có phép, typed hours, the shift going to somebody else, or Hủy trừ điểm takes it back. Two within 3 months stop the raise suggestion for `raise_settings.no_show_months` (3) after the last one. Never automatic. No existing data is changed; run it before publishing the app, the app before it still works. Tests: `db-tests/no-show.test.sql`.

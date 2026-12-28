@@ -19,6 +19,7 @@ import type {
   kioskCreateInput,
   kioskTokenInput,
   leaveInput,
+  noShowInput,
   monthSummaryInput,
   myAttendanceInput,
   OnShift,
@@ -252,6 +253,16 @@ export async function markLeave(input: z.infer<typeof leaveInput>) {
     _reason: input.reason ?? "",
   });
   fail(r.error, "Không lưu được nghỉ có phép.");
+  return { ok: true };
+}
+export async function markNoShow(input: z.infer<typeof noShowInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_attendance_no_show", {
+    _assignment: input.assignment,
+    _mark: input.mark,
+    _note: input.note,
+  });
+  fail(r.error, "Không lưu được tự ý bỏ ca.");
   return { ok: true };
 }
 export async function monthSummary(input: z.infer<typeof monthSummaryInput>) {

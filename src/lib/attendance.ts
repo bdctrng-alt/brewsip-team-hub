@@ -115,6 +115,15 @@ export type DayShift = {
   ended: boolean;
   /** "Nghỉ có phép" reason (SQL 18). */
   leave_reason?: string | null;
+  /** SQL 84: marked "Tự ý bỏ ca", or what marking it would cost. Null/absent = the button does not apply. */
+  no_show?: {
+    marked: boolean;
+    /** Another no-show within 3 months. */
+    repeat: boolean;
+    points: number | null;
+    note?: string | null;
+    by_name?: string | null;
+  } | null;
   record: AttendanceRecord | null;
 };
 export type AttendanceDay = {
@@ -316,6 +325,11 @@ export const leaveInput = z.object({
   assignment: z.uuid(),
   reason: z.string().trim().max(500).nullable(),
 });
+export const noShowInput = z.object({
+  assignment: z.uuid(),
+  mark: z.boolean(),
+  note: z.string().trim().max(500, "Tối đa 500 ký tự"),
+});
 export const monthSummaryInput = z.object({
   store: z.uuid(),
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Tháng không hợp lệ"),
@@ -400,7 +414,7 @@ function unapprovedExtra(r: AttendanceRecord) {
 }
 
 /** What still needs a manager on one day: unmarked lates, extra time not decided, missing Ra ca,
- *  absences with no "Nghỉ có phép", off-schedule punches with no Ra ca. */
+ *  absences with neither "Nghỉ có phép" nor "Tự ý bỏ ca", off-schedule punches with no Ra ca. */
 export function pendingOf(day: AttendanceDay): PendingItem[] {
   const out: PendingItem[] = [];
   for (const s of day.shifts) {
@@ -408,7 +422,8 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
     const add = (what: string) =>
       out.push({ id: s.assignment_id, date: day.date, name: s.name, what });
     if (!r?.check_in) {
-      if (s.ended && !s.leave_reason) add(`${s.shift_name}: vắng, chưa ghi nghỉ có phép`);
+      if (s.ended && !s.leave_reason && !s.no_show?.marked)
+        add(`${s.shift_name}: vắng, chưa ghi có phép hay tự ý bỏ ca`);
       continue;
     }
     if (r.late && !r.late_status)
@@ -462,6 +477,8 @@ export type MonthCell = {
   early: number;
   earlyUnexcused: number;
   absent: number;
+  /** Of `absent`: marked "Tự ý bỏ ca" (SQL 84). */
+  noShow: number;
   leave: number;
   forgot: number;
   working: number;
@@ -487,6 +504,7 @@ const emptyCell = (date: string): MonthCell => ({
   early: 0,
   earlyUnexcused: 0,
   absent: 0,
+  noShow: 0,
   leave: 0,
   forgot: 0,
   working: 0,
@@ -530,8 +548,10 @@ export function monthTable(days: AttendanceDay[]): MonthRow[] {
       const r = s.record;
       if (r?.check_in) addRecord(c, r);
       else if (s.leave_reason) c.leave++;
-      else if (s.ended) c.absent++;
-      else c.upcoming++;
+      else if (s.ended) {
+        c.absent++;
+        if (s.no_show?.marked) c.noShow++;
+      } else c.upcoming++;
     }
     for (const r of day.unscheduled) {
       if (!r.check_in) continue;
@@ -550,6 +570,7 @@ export function monthTable(days: AttendanceDay[]): MonthRow[] {
     "early",
     "earlyUnexcused",
     "absent",
+    "noShow",
     "leave",
     "forgot",
     "working",

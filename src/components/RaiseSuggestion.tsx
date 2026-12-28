@@ -31,8 +31,14 @@ export function SuggestionBox({ s, count }: { s: Suggestion; count: number }) {
     <div className="mt-2 rounded-lg border p-3 text-sm">
       <p className="flex flex-wrap items-center gap-2">
         <span className="text-muted-foreground">App gợi ý:</span>
-        <span className={`rounded-full px-2.5 py-0.5 font-semibold ${TONE[s.level]}`}>
-          {s.level === "none" ? "Chưa đủ để tăng" : LEVEL_LABEL[s.level]}
+        <span
+          className={`rounded-full px-2.5 py-0.5 font-semibold ${s.no_show ? "bg-red-100 text-red-800" : TONE[s.level]}`}
+        >
+          {s.no_show
+            ? "Tạm ngừng gợi ý"
+            : s.level === "none"
+              ? "Chưa đủ để tăng"
+              : LEVEL_LABEL[s.level]}
         </span>
         {addText(s) && <b>{addText(s)}</b>}
         {s.months_used && (
@@ -43,7 +49,9 @@ export function SuggestionBox({ s, count }: { s: Suggestion; count: number }) {
         )}
       </p>
       {s.level === "none" && s.missing.length > 0 && (
-        <ul className="mt-2 list-disc pl-5 text-muted-foreground">
+        <ul
+          className={`mt-2 list-disc pl-5 ${s.no_show ? "text-red-800" : "text-muted-foreground"}`}
+        >
           {s.missing.map((m) => (
             <li key={m}>{m}</li>
           ))}
@@ -89,6 +97,7 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
   const [f, setF] = useState(() => ({
     full: String(settings.full_time_hours),
     part: String(settings.part_time_hours),
+    noShow: settings.no_show_months === undefined ? null : String(settings.no_show_months),
     levels: settings.levels.map((l) => ({
       key: l.key,
       months: String(l.months),
@@ -106,6 +115,7 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
         data: {
           full_time_hours: dec(f.full),
           part_time_hours: dec(f.part),
+          ...(f.noShow === null ? {} : { no_show_months: dec(f.noShow) }),
           levels: f.levels.map((l) => ({
             key: l.key,
             months: dec(l.months),
@@ -197,6 +207,19 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
             </div>
           </div>
         </fieldset>
+        {f.noShow !== null && (
+          <fieldset>
+            <legend className="mb-2 font-medium">Tự ý bỏ ca 2 lần trong 3 tháng</legend>
+            <Label htmlFor="rs-noshow">Ngừng gợi ý tăng lương mấy tháng (0 = không ngừng)</Label>
+            <Input
+              id="rs-noshow"
+              className="max-w-32"
+              inputMode="numeric"
+              value={f.noShow}
+              onChange={(e) => setF({ ...f, noShow: e.target.value })}
+            />
+          </fieldset>
+        )}
         {msg && (
           <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-green-700" : ""}>
             {msg.text}

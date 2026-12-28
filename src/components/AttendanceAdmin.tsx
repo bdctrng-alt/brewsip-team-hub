@@ -12,6 +12,7 @@ import {
   approveOvertime,
   markLate,
   markEarly,
+  markNoShow,
   markShiftLeave,
   revokeKiosk,
   unbindKiosk,
@@ -48,6 +49,8 @@ import { useSave } from "@/components/useSave";
 function statusOf(s: DayShift) {
   const r = s.record;
   if (!r?.check_in && s.leave_reason) return `Nghỉ có phép · “${s.leave_reason}”`;
+  if (!r?.check_in && s.no_show?.marked)
+    return `Tự ý bỏ ca${s.no_show.repeat ? " (tái phạm)" : ""} · trừ ${s.no_show.points} điểm`;
   if (!r?.check_in)
     return s.ended ? "Vắng (không vào ca)" : s.started ? "Chưa vào ca" : "Chưa tới giờ";
   if (r.check_out) return `Đã ra ca · ${hoursText(r.paid_minutes)}`;
@@ -338,7 +341,7 @@ function History({ r }: { r: AttendanceRecord }) {
 
 function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string }) {
   const [edit, setEdit] = useState(false);
-  const [extra, setExtra] = useState<"ot" | "leave" | null>(null);
+  const [extra, setExtra] = useState<"ot" | "leave" | "noshow" | null>(null);
   const r = s.record;
   const warn = (!r?.check_in && s.ended && !s.leave_reason) || r?.forgot_out || r?.late || r?.early;
   return (
@@ -389,13 +392,25 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
               </>
             )
           ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setExtra((v) => (v === "leave" ? null : "leave"))}
-            >
-              {s.leave_reason ? "Bỏ nghỉ có phép" : "Nghỉ có phép"}
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setExtra((v) => (v === "leave" ? null : "leave"))}
+              >
+                {s.leave_reason ? "Bỏ nghỉ có phép" : "Nghỉ có phép"}
+              </Button>
+              {s.no_show && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className={s.no_show.marked ? "" : "border-red-300 text-red-700"}
+                  onClick={() => setExtra((v) => (v === "noshow" ? null : "noshow"))}
+                >
+                  {s.no_show.marked ? "Bỏ đánh dấu bỏ ca" : "Tự ý bỏ ca"}
+                </Button>
+              )}
+            </>
           )}
           <Button size="sm" variant="outline" onClick={() => setEdit((v) => !v)}>
             {r ? "Sửa" : "Chấm hộ"}
@@ -413,6 +428,15 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
       {r && <History r={r} />}
       {extra === "ot" && r && <OtForm r={r} onDone={() => setExtra(null)} />}
       {extra === "leave" && <LeaveForm s={s} onDone={() => setExtra(null)} />}
+      {s.no_show?.marked && (
+        <p className="mt-2 text-muted-foreground">
+          {s.no_show.by_name && `${s.no_show.by_name} ghi`}
+          {s.no_show.note && ` · “${s.no_show.note}”`}
+        </p>
+      )}
+      {extra === "noshow" && s.no_show && (
+        <NoShowForm s={s} info={s.no_show} onDone={() => setExtra(null)} />
+      )}
       {edit && (
         <FixForm
           store={store}
@@ -993,6 +1017,81 @@ function LeaveForm({ s, onDone }: { s: DayShift; onDone: () => void }) {
         <Button size="sm" type="button" variant="ghost" onClick={onDone}>
           Hủy
         </Button>
+        {m.error && (
+          <span role="alert" className="text-red-700">
+            {m.error}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** SQL 84: files the violation at once; 15 points the first time, 30 again within 3 months (points from Quy định). */
+function NoShowForm({
+  s,
+  info,
+  onDone,
+}: {
+  s: DayShift;
+  info: NonNullable<DayShift["no_show"]>;
+  onDone: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const action = useServerFn(markNoShow);
+  const m = useSave(
+    (data: Parameters<typeof action>[0]["data"]) => action({ data }),
+    ["v1-attendance-day", "v1-inbox", "v1-violations", "v1-performance", "v1-raises"],
+    onDone,
+  );
+  return (
+    <form
+      className={`mt-3 grid gap-2 rounded-lg border p-3 ${info.marked ? "" : "border-red-300 bg-red-50"}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        m.mutate({ assignment: s.assignment_id, mark: !info.marked, note });
+      }}
+    >
+      {info.marked ? (
+        <p>Bỏ đánh dấu thì điểm đã trừ được trả lại. Ca này lại tính là vắng, chờ bạn xử lý.</p>
+      ) : (
+        <>
+          <p>
+            <b>{info.repeat ? "Tái phạm trong 3 tháng" : "Lần đầu"}</b>
+            {info.points === null ? "" : `: trừ ${info.points} điểm`}
+            {info.repeat && ", và app ngừng gợi ý tăng lương một thời gian"}. Biên bản được duyệt
+            luôn, {s.name} vẫn gửi giải trình được trong 3 ngày.
+          </p>
+          <p className="text-muted-foreground">
+            Có lý do chính đáng (ốm, tai nạn, việc gia đình gấp) thì bấm Nghỉ có phép, không trừ
+            điểm. Có đi làm mà quên quét mã thì bấm Chấm hộ.
+          </p>
+          <Label htmlFor={`ns-${s.assignment_id}`}>Ghi chú (không bắt buộc)</Label>
+          <Input
+            id={`ns-${s.assignment_id}`}
+            maxLength={500}
+            placeholder="Ví dụ: gọi 3 lần không nghe máy"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant={info.marked ? "default" : "destructive"}
+          disabled={m.isPending || (!info.marked && info.points === null)}
+        >
+          {info.marked ? "Bỏ đánh dấu" : "Ghi tự ý bỏ ca"}
+        </Button>
+        <Button size="sm" type="button" variant="ghost" onClick={onDone}>
+          Hủy
+        </Button>
+        {!info.marked && info.points === null && (
+          <span className="text-red-700">
+            Chưa có lỗi “Tự ý bỏ ca” cho cửa hàng này. Vào Vi phạm, mục Quy định để thêm.
+          </span>
+        )}
         {m.error && (
           <span role="alert" className="text-red-700">
             {m.error}

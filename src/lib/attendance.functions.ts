@@ -7,6 +7,7 @@ import {
   kioskCreateInput,
   kioskTokenInput,
   leaveInput,
+  noShowInput,
   monthSummaryInput,
   myAttendanceInput,
   onShiftInput,
@@ -98,6 +99,10 @@ export const markShiftLeave = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(leaveInput)
   .handler(async ({ data }) => (await load()).markLeave(data));
+export const markNoShow = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(noShowInput)
+  .handler(async ({ data }) => (await load()).markNoShow(data));
 export const getAttendanceMonth = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(monthSummaryInput)

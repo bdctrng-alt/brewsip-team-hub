@@ -24,6 +24,8 @@ export type Suggestion = {
   hourly_add?: number;
   base_pct?: number;
   missing: string[];
+  /** SQL 84: "Tự ý bỏ ca" twice within 3 months blocks the suggestion until this day. */
+  no_show?: { before: string; last: string; until: string };
   months: SuggestMonth[];
   last_raise: string | null;
   /** Hire date or last raise, whichever is later: earlier months don't count. */
@@ -44,6 +46,8 @@ export const raiseSettingsInput = z.object(
     levels: z.array(level).length(3),
     full_time_hours: z.number().min(0).max(400),
     part_time_hours: z.number().min(0).max(400),
+    /** SQL 84: months without a suggestion after a second no-show; absent before it. */
+    no_show_months: z.number().int().min(0).max(12).optional(),
   },
   "Cài đặt không hợp lệ",
 );

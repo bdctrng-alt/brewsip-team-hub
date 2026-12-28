@@ -51,7 +51,7 @@ function cellTitle(c: MonthCell) {
   if (c.early) p.push(`về sớm${c.earlyUnexcused ? " (không cho phép)" : ""}`);
   if (c.forgot) p.push("quên Ra ca");
   if (c.working) p.push("đang làm");
-  if (c.absent) p.push("vắng");
+  if (c.absent) p.push(c.noShow ? "tự ý bỏ ca" : "vắng");
   if (c.leave) p.push("nghỉ có phép");
   if (c.upcoming) p.push("ca chưa tới");
   if (c.offSchedule) p.push("ngoài lịch");
