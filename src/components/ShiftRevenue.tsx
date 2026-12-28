@@ -13,6 +13,13 @@ import { LoadError } from "@/components/LoadError";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
+/** "Checklist ca tối" → "Ca tối"; sáng, chiều, tối in that order. */
+const shiftName = (s: string) => {
+  const t = s.replace(/^checklist\s+/i, "");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+const slot = (s: string) => (/tối/i.test(s) ? 3 : /chiều/i.test(s) ? 2 : /sáng/i.test(s) ? 1 : 4);
+
 const dayText = (d: string) => {
   const [y, m, dd] = d.split("-");
   return `${dd}/${m}/${y}`;
@@ -74,9 +81,11 @@ export function ShiftRevenueTab() {
             </p>
           ) : (
             <div className="grid gap-3 md:grid-cols-3">
-              {d.shifts.map((r) => (
-                <ShiftCard key={r.run_id} r={r} locked={d.locked} />
-              ))}
+              {[...d.shifts]
+                .sort((a, b) => slot(a.shift) - slot(b.shift))
+                .map((r) => (
+                  <ShiftCard key={r.run_id} r={r} locked={d.locked} />
+                ))}
             </div>
           )}
           <div className="rounded-xl border bg-card p-4 text-sm">
@@ -103,7 +112,7 @@ export function ShiftRevenueTab() {
                 Còn {d.month_missing.length} ca chưa nhập doanh thu:{" "}
                 {d.month_missing
                   .slice(0, 12)
-                  .map((x) => `${x.shift} ${dayText(x.date).slice(0, 5)}`)
+                  .map((x) => `${shiftName(x.shift)} ${dayText(x.date).slice(0, 5)}`)
                   .join(", ")}
                 {d.month_missing.length > 12 ? "…" : ""}
               </p>
@@ -136,12 +145,12 @@ function ShiftCard({ r, locked }: { r: ShiftRevenueRow; locked: boolean }) {
         ) : (
           <CircleDashed className="size-5 text-amber-600" />
         )}
-        {r.shift}
+        {shiftName(r.shift)}
       </h3>
       <p className="text-sm text-muted-foreground">Mục tiêu: {vnd(r.target)}</p>
       <div className="mt-2 flex gap-2">
         <Input
-          aria-label={`Doanh thu ${r.shift}`}
+          aria-label={`Doanh thu ${shiftName(r.shift)}`}
           inputMode="numeric"
           placeholder="Doanh thu ca"
           value={text}

@@ -52,6 +52,8 @@ insert into shift_run_details(run_id,store_id,shift_revenue,entered_by) values(u
 insert into monthly_timesheets(store_id,employee_id,month,hours,ot_hours,entered_by) values(u(906),u(106),'2026-12',100,0,u(4)),(u(906),u(109),'2026-12',100,0,u(4)),(u(906),u(111),'2026-12',100,0,u(4));
 insert into violation_records(store_id,employee_id,violation_rule_id,incident_date,description,status,reported_by,rule_snapshot) values(u(906),u(106),u(601),'2026-12-20','x','approved',u(4),'{"violation_name":"x","point_deduction":5}');
 set session_replication_role=origin;
+-- 85: the shift bonus counts from 01/01/2027 (checked in checklist.test); move that date back so these December shifts still test its rules (test only).
+do $$ begin execute replace(pg_get_functiondef('private.v1_bonus_compute(uuid,text)'::regprocedure), $q$DATE '2027-01-01'$q$, $q$DATE '2026-12-01'$q$); end $$;
 create function pay(e int,k text) returns numeric language sql as $$ select (x->>k)::numeric from jsonb_array_elements(private.v1_bonus_compute(public.u(906),'2026-12')->'people') x where x->>'employee_id'=public.u(100+e)::text $$;
 select t('shift bonus kept, crew by itself', pay(6,'shift_bonus')=50000 and pay(9,'shift_bonus')=50000 and pay(11,'shift_bonus')=0);
 

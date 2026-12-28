@@ -352,7 +352,7 @@ function StoreSheet({
                 <TableCell data-label="Chuyên cần">
                   {merged
                     ? p.no_show
-                      ? "Tự ý bỏ ca · mất thưởng hiệu suất và chuyên cần"
+                      ? "Tự ý bỏ ca (mất thưởng hiệu suất)"
                       : "Đủ"
                     : p.attendance_ok
                       ? "Đủ"
