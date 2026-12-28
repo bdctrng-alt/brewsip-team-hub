@@ -1,5 +1,5 @@
-import { Link, useRouterState } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, Ellipsis, Store } from "lucide-react";
 import {
   Sidebar,
@@ -29,7 +29,29 @@ import { useAuth } from "./AuthProvider";
 import { AccountMenu } from "./AccountMenu";
 import { PushLanding } from "./PushNotices";
 
+/** Fetch the code of the menu's pages while the phone is idle, so tapping one does not wait for it. */
+function usePagesReady() {
+  const router = useRouter();
+  const { access } = useAuth();
+  useEffect(() => {
+    let alive = true;
+    const { main, more } = navFor(access);
+    const timer = setTimeout(async () => {
+      for (const { url } of [...main, ...more]) {
+        if (!alive) return;
+        // Offline or a new version just went live: the tap itself loads the page as before.
+        await router.loadRouteChunk(router.routesByPath[url])?.catch(() => {});
+      }
+    }, 1500);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [router, access]);
+}
+
 function AppSidebar() {
+  usePagesReady();
   const { state, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed";
   const path = useRouterState({ select: (r) => r.location.pathname });
@@ -146,7 +168,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex min-h-screen w-full">
           <AppSidebar />
           <div className="flex min-w-0 flex-1 flex-col">
-            <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-card/90 px-3 backdrop-blur sm:px-5">
+            <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-5 md:bg-card/90 md:backdrop-blur">
               <SidebarTrigger />
               <div className="ml-auto flex items-center gap-2">
                 <StoreSwitcher />

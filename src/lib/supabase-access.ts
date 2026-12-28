@@ -1,3 +1,5 @@
+import { mustChangePassword } from "./phone-login";
+
 // Load the browser-session SDK after hydration, so auth links are observed
 // before the SDK consumes their URL fragment. Never import the admin client here.
 let stagingClient: ReturnType<typeof import("./staging-client").createStagingBrowserClient> | null =
@@ -18,11 +20,46 @@ export const VERIFY_TIMEOUT_MS = 8000;
 // Concurrent callers (provider + route guard) share one in-flight check.
 let inflight: Promise<import("@supabase/supabase-js").User | null> | null = null;
 export function getVerifiedUser(timeoutMs = VERIFY_TIMEOUT_MS) {
-  if (!inflight)
-    inflight = verifyOnce(timeoutMs).finally(() => {
-      inflight = null;
-    });
+  if (!inflight) {
+    const asked = revision;
+    inflight = verifyOnce(timeoutMs)
+      .then((user) => {
+        if (asked === revision) known = user && { user, at: Date.now() };
+        return user;
+      })
+      .finally(() => {
+        inflight = null;
+      });
+  }
   return inflight;
+}
+
+// The last verified user, so that moving between pages does not wait for the auth server each
+// time. It only decides what to show: every server function and RLS still check the session.
+const TRUST_MS = 10 * 60_000;
+const RECHECK_MS = 30_000;
+let known: { user: import("@supabase/supabase-js").User; at: number } | null = null;
+let revision = 0;
+/** After signing out or an account change: the next page asks the auth server again. */
+export function forgetVerifiedUser() {
+  known = null;
+  revision++;
+}
+/**
+ * For the page guard. Answers at once when this browser session's user was verified in the last
+ * 10 minutes, and checks again in the background; a failed check makes the next page wait for a
+ * full one. A temporary-password mark is never trusted from memory, because it gets cleared.
+ */
+export async function getKnownUser() {
+  const last = known;
+  const age = last ? Date.now() - last.at : Infinity;
+  if (!last || age > TRUST_MS || mustChangePassword(last.user)) return getVerifiedUser();
+  const session = await getSupabase()
+    .then((supabase) => supabase.auth.getSession())
+    .catch(() => null);
+  if (known !== last || session?.data.session?.user.id !== last.user.id) return getVerifiedUser();
+  if (age > RECHECK_MS) void getVerifiedUser();
+  return last.user;
 }
 async function verifyOnce(timeoutMs: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;

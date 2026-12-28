@@ -8,6 +8,7 @@ import type { User } from "@supabase/supabase-js";
 import {
   bindPendingInvite,
   captureAuthLink,
+  forgetVerifiedUser,
   INVITE_FLAGS,
   getSupabase,
   getVerifiedUser,
@@ -84,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } = supabase.auth.onAuthStateChange((event) => {
           if (!alive) return;
           if (event === "PASSWORD_RECOVERY" && recoveryLink) setRecovery(true);
+          if (event === "SIGNED_OUT" || event === "USER_UPDATED") forgetVerifiedUser();
           if (event === "SIGNED_OUT") {
             ++revision;
             setUser(null);
