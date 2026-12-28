@@ -127,7 +127,8 @@ describe("Owner's extra cases", () => {
       });
       return { employee_id: x.id, hours: x.h, coef: att.coef, eligible: att.eligible };
     });
-    const r = splitFund(DEFAULT_CONFIG.attendance_fund, rows);
+    // Old separate attendance fund (before SQL 85 it was 1.000.000 đ; the default is now 0).
+    const r = splitFund(1_000_000, rows);
     expect(r.shares.map((s) => s.amount)).toEqual([404_040, 282_828, 0]);
     expect(r.kept).toBe(1_000_000 - 404_040 - 282_828);
   });
@@ -211,5 +212,33 @@ describe("checklist and KPI score", () => {
     expect([100, 95, 94.6, 90, 89, 80, 79, 70, 69, 60, 59.9, 0].map((s) => kpiCoef(s))).toEqual([
       1, 1, 0.95, 0.95, 0.85, 0.85, 0.7, 0.7, 0.5, 0.5, 0, 0,
     ]);
+  });
+});
+
+describe("one fund for hiệu suất + chuyên cần (Owner 2026-12-28, SQL 85)", () => {
+  it("has no separate attendance fund any more", () => {
+    expect(DEFAULT_CONFIG.attendance_fund).toBe(0);
+    expect(DEFAULT_CONFIG.performance_fund).toBe(1_000_000);
+    expect(DEFAULT_CONFIG.revenue_fund).toBe(2_000_000);
+  });
+  it("splits by hours × coefficient; a no-show keeps nothing and the money stays in the fund", () => {
+    // 3 people × 200 h and 4 × 100 h, all at 1,0; the last one skipped a shift.
+    const rows = [
+      ...["a1", "a2", "a3"].map((id) => ({ employee_id: id, hours: 200, coef: 1, eligible: true })),
+      ...["b1", "b2", "b3"].map((id) => ({ employee_id: id, hours: 100, coef: 1, eligible: true })),
+      { employee_id: "b4", hours: 100, coef: 1, eligible: false },
+    ];
+    const perf = splitFund(DEFAULT_CONFIG.performance_fund, rows);
+    expect(perf.shares.map((x) => x.amount)).toEqual([
+      200_000, 200_000, 200_000, 100_000, 100_000, 100_000, 0,
+    ]);
+    expect(perf.kept).toBe(100_000);
+    const rev = splitFund(
+      DEFAULT_CONFIG.revenue_fund,
+      rows.map((r) => ({ ...r, eligible: true })),
+    );
+    expect(rev.shares[0]?.amount).toBe(400_000);
+    expect(rev.shares[3]?.amount).toBe(200_000);
+    expect(rev.paid).toBe(2_000_000);
   });
 });

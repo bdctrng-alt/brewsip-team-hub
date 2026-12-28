@@ -20,6 +20,7 @@ import { useChecklistDay } from "@/components/ChecklistDay";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { LoadError } from "@/components/LoadError";
 import { MyKpiCard } from "@/components/MyKpiCard";
+import { MyShiftBonusCard } from "@/components/MyShiftBonusCard";
 import { RegisterReminder } from "@/components/RegisterReminder";
 import { RequestsNotice } from "@/components/ShiftRequests";
 import { useStore } from "@/components/StoreContext";
@@ -157,6 +158,7 @@ export function StaffHome() {
         <ChevronRight className="ml-auto size-5" />
       </Link>
       <PaySoFar month={today.slice(0, 7)} />
+      <MyShiftBonusCard />
       <MyKpiCard compact />
       <TrainingLeft />
     </>
