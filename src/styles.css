@@ -156,6 +156,31 @@
   }
 }
 
+/*
+ * tw-animate-css's own keyframes also animate filter: blur(), which makes the browser draw every
+ * step on the page's main thread, so menus and dialogs stutter on a phone. animate-in / animate-out
+ * use these instead: only opacity and transform move.
+ */
+@theme inline {
+  --animate-in: open-in var(--tw-animation-duration, var(--tw-duration, 0.15s)) var(--tw-ease, ease);
+  --animate-out: close-out var(--tw-animation-duration, var(--tw-duration, 0.15s))
+    var(--tw-ease, ease);
+}
+@keyframes open-in {
+  from {
+    opacity: var(--tw-enter-opacity, 1);
+    transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0)
+      scale(var(--tw-enter-scale, 1));
+  }
+}
+@keyframes close-out {
+  to {
+    opacity: var(--tw-exit-opacity, 1);
+    transform: translate3d(var(--tw-exit-translate-x, 0), var(--tw-exit-translate-y, 0), 0)
+      scale(var(--tw-exit-scale, 1));
+  }
+}
+
 /* Wide tables on a phone: each row becomes a card, each cell "label … value" (data-label). */
 @media (max-width: 639px) {
   .stack-table,

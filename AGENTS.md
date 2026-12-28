@@ -37,7 +37,7 @@ use the editor.
 
 - Phase 1 security SQL remains review-only under `.lovable/reviews/`; its helper design uses session identity, explicit store-role mapping and durable restricted snapshots so review never deploys database changes.
 
-- Existing business URLs live under the client-only _authenticated layout; its getUser check precedes rendering because Supabase sessions use browser storage. Public auth pages stay outside this gate.
+- Existing business URLs live under the client-only _authenticated layout; its getUser check precedes rendering because Supabase sessions use browser storage. Later page changes use getKnownUser: the last verified user (10 min, same session, re-checked in the background), so navigation does not wait on the auth server; routing only, the server still verifies every call. Public auth pages stay outside this gate.
 - AuthProvider owns the single auth subscription and verifies identity with getUser; account details read only existing profiles. Never grant roles or derive them from metadata.
 - Load the browser Supabase SDK through supabase-access after hydration; capture recovery fragments before initialization and authorize reset only after PASSWORD_RECOVERY and verified identity. This avoids lost recovery events.
 - Auth email links are classified once by captureAuthLink() before the SDK loads; invite (verified user + type=invite → /accept-invite) and recovery (PASSWORD_RECOVERY + type=recovery → /reset-password) never share a condition. Tokens are never stored or logged.

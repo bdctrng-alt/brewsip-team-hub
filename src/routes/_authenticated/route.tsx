@@ -2,7 +2,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import {
   bindPendingInvite,
   captureAuthLink,
-  getVerifiedUser,
+  getKnownUser,
   hasPendingInvite,
   IS_STAGING_BUILD,
 } from "@/lib/supabase-access";
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/_authenticated")({
     // Captured before the SDK consumes the fragment; bindPendingInvite preserves it
     // after the hash is gone. A stale in-memory invite never overrides a verified user.
     const link = captureAuthLink();
-    const user = await getVerifiedUser();
+    const user = await getKnownUser();
     if (!user) {
       if (link === "invite")
         throw redirect({
