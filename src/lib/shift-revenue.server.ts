@@ -30,6 +30,18 @@ export async function saveRevenue(input: z.infer<typeof shiftRevenueSaveInput>) 
   fail(r.error, "Không lưu được doanh thu ca.");
   return { ok: true };
 }
+/** SQL 96b: Quản lý trở lên approve a waiting figure, with the number they checked. */
+export async function approveRevenue(input: z.infer<typeof shiftRevenueSaveInput>) {
+  const { supabase } = await v1Caller();
+  const r = await supabase.rpc("brewsip_shift_revenue_approve", {
+    _store: input.store,
+    _date: input.date,
+    _slot: input.slot,
+    _revenue: input.revenue,
+  });
+  fail(r.error, "Không duyệt được doanh thu ca.");
+  return { ok: true };
+}
 export async function readRange(input: z.infer<typeof shiftRevenueRangeInput>) {
   const { supabase } = await v1Caller();
   const r = await supabase.rpc("brewsip_shift_revenue_range", {

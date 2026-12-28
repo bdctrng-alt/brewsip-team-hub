@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, ChevronLeft, ChevronRight, CircleDashed } from "lucide-react";
 import {
+  approveShiftRevenue,
   getShiftRevenueDay,
   getShiftRevenueRange,
   saveShiftRevenue,
@@ -74,10 +75,11 @@ export function ShiftRevenueTab() {
   return (
     <section aria-label="Doanh thu ca" className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Cuối ngày, xem doanh thu từng ca trên FABi rồi nhập vào đây. Ca đạt mục tiêu thì mỗi bạn làm
-        ca được cộng 10.000 đ cho mỗi giờ làm trong ca đó, tối đa {vnd(d?.shift_bonus ?? 50000)},
-        vào lương cuối tháng (nếu làm xong việc được giao và không có vi phạm trong ca). Thưởng ca
-        tính từ 01/01/2027.
+        Cuối ngày, Trưởng ca xem doanh thu từng ca trên FABi rồi nhập vào đây, Quản lý trở lên kiểm
+        tra và duyệt. Chỉ số đã duyệt mới được tính. Ca đạt mục tiêu thì mỗi bạn làm ca được cộng
+        10.000 đ cho mỗi giờ làm trong ca đó, tối đa {vnd(d?.shift_bonus ?? 50000)}, vào lương cuối
+        tháng (nếu làm xong việc được giao và không có vi phạm trong ca). Thưởng ca tính từ
+        01/01/2027.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -114,6 +116,24 @@ export function ShiftRevenueTab() {
       {q.error && <LoadError text={q.error.message} onRetry={() => void q.refetch()} />}
       {d && (
         <>
+          {d.can_approve && d.pending.length > 0 && (
+            <div
+              data-jump="shift_revenue"
+              className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm"
+            >
+              <p className="font-medium">Doanh thu ca chờ bạn duyệt ({d.pending.length})</p>
+              <ul className="mt-1 flex flex-wrap gap-2">
+                {d.pending.slice(0, 20).map((x) => (
+                  <li key={`${x.date}-${x.slot}`}>
+                    <Button size="sm" variant="outline" onClick={() => setDate(x.date)}>
+                      {SLOT_LABEL[x.slot]} {dayText(x.date).slice(0, 5)}: {vnd(x.revenue)}
+                      {x.entered_by_name ? ` (${x.entered_by_name})` : ""}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {d.locked && (
             <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
               Bảng thưởng tháng {Number(m)}/{y} đã gửi duyệt hoặc đã chốt, không sửa doanh thu ca
@@ -128,6 +148,7 @@ export function ShiftRevenueTab() {
                 store={store}
                 date={date}
                 locked={d.locked || d.future}
+                canApprove={d.can_approve}
               />
             ))}
           </div>
@@ -137,7 +158,7 @@ export function ShiftRevenueTab() {
               {date.slice(0, 7) === today.slice(0, 7) ? " (đến hôm nay)" : ""}
             </h3>
             <p>
-              Cộng các ca đã nhập: <b>{vnd(d.month_total)}</b>
+              Cộng các ca đã duyệt: <b>{vnd(d.month_total)}</b>
             </p>
             {d.month_uses_shifts ? (
               <p className="text-muted-foreground">
@@ -176,27 +197,35 @@ function ShiftCard({
   store,
   date,
   locked,
+  canApprove,
 }: {
   r: ShiftRevenueRow;
   store: string;
   date: string;
   locked: boolean;
+  canApprove: boolean;
 }) {
   const qc = useQueryClient();
   const [text, setText] = useState(r.revenue === null ? "" : dots(String(r.revenue)));
   const save = useServerFn(saveShiftRevenue);
+  const approve = useServerFn(approveShiftRevenue);
   const value = parseMoney(text);
+  const pending = r.status === "pending";
+  // SQL 96b: once approved only Quản lý trở lên may correct it.
+  const frozen = locked || (r.status === "approved" && !canApprove);
+  const approving = pending && canApprove;
   const m = useMutation({
-    mutationFn: () =>
-      save({
-        data: { store, date, slot: r.slot, revenue: value === "bad" ? null : value },
-      }),
+    mutationFn: () => {
+      const data = { store, date, slot: r.slot, revenue: value === "bad" ? null : value };
+      return approving ? approve({ data }) : save({ data });
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["v1-shift-revenue"] });
       void qc.invalidateQueries({ queryKey: ["v1-shift-revenue-range"] });
     },
   });
   const changed = value !== "bad" && value !== r.revenue;
+  const canPress = approving ? value !== "bad" && value !== null : changed;
   const ok = reached(r);
   return (
     <article className="rounded-xl border bg-card p-4">
@@ -222,11 +251,11 @@ function ShiftCard({
           inputMode="numeric"
           placeholder="Doanh thu ca"
           value={text}
-          disabled={locked}
+          disabled={frozen}
           onChange={(e) => setText(dots(e.target.value))}
         />
-        <Button disabled={locked || !changed || m.isPending} onClick={() => m.mutate()}>
-          Lưu
+        <Button disabled={frozen || !canPress || m.isPending} onClick={() => m.mutate()}>
+          {approving ? "Duyệt" : "Lưu"}
         </Button>
       </div>
       {m.error && (
@@ -237,6 +266,28 @@ function ShiftCard({
       {r.revenue !== null && (
         <p className={`mt-2 text-sm font-medium ${ok ? "text-green-700" : "text-amber-700"}`}>
           {ok ? "Đạt mục tiêu" : "Chưa đạt mục tiêu"}
+          {pending ? (
+            <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">
+              Chờ duyệt
+            </span>
+          ) : (
+            <span className="ml-2 rounded bg-green-100 px-1.5 py-0.5 text-xs text-green-800">
+              Đã duyệt
+            </span>
+          )}
+        </p>
+      )}
+      {approving && (
+        <p className="mt-1 text-xs text-muted-foreground">Số sai thì sửa lại rồi bấm Duyệt.</p>
+      )}
+      {pending && !canApprove && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Chưa tính thưởng cho đến khi Quản lý duyệt.
+        </p>
+      )}
+      {r.status === "approved" && !canApprove && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Đã duyệt. Muốn sửa, nhờ Quản lý sửa giúp.
         </p>
       )}
       <p className="mt-1 text-sm">
@@ -248,7 +299,10 @@ function ShiftCard({
         )}
       </p>
       {r.entered_by_name && (
-        <p className="mt-1 text-xs text-muted-foreground">Nhập bởi {r.entered_by_name}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Nhập bởi {r.entered_by_name}
+          {r.approved_by_name ? ` · Duyệt bởi ${r.approved_by_name}` : ""}
+        </p>
       )}
     </article>
   );
@@ -319,6 +373,7 @@ function RevenueSummary({
           <p className="text-sm text-muted-foreground">
             {sum.typed} ca đã nhập · {sum.reached} ca đạt mục tiêu
             {sum.average !== null ? ` · trung bình ${vnd(sum.average)} / ca` : ""}
+            {sum.pending ? ` · ${sum.pending} ca chờ duyệt (chưa cộng)` : ""}
             {sum.missing ? ` · ${sum.missing} ca chưa nhập` : ""}
           </p>
           <div className="mt-3 overflow-x-auto">
@@ -337,7 +392,10 @@ function RevenueSummary({
               <tbody>
                 {days.map((d) => {
                   const cells = shown.map((s) => cell(d, s));
-                  const dayTotal = cells.reduce((t, c) => t + (c?.revenue ?? 0), 0);
+                  const dayTotal = cells.reduce(
+                    (t, c) => t + (c?.status === "pending" ? 0 : (c?.revenue ?? 0)),
+                    0,
+                  );
                   return (
                     <tr key={d} className="border-b last:border-0">
                       <td className="py-1 pr-2">
@@ -356,7 +414,9 @@ function RevenueSummary({
                       ))}
                       {slot === "all" && (
                         <td className="py-1 text-right font-medium">
-                          {cells.some((c) => c?.revenue != null) ? vnd(dayTotal) : "–"}
+                          {cells.some((c) => c?.revenue != null && c.status !== "pending")
+                            ? vnd(dayTotal)
+                            : "–"}
                         </td>
                       )}
                     </tr>
@@ -373,6 +433,8 @@ function RevenueSummary({
 
 function Amount({ c }: { c: ShiftRevenueRangeRow | undefined }) {
   if (!c || c.revenue === null) return <span className="text-muted-foreground">–</span>;
+  if (c.status === "pending")
+    return <span className="text-amber-700">{vnd(c.revenue)} (chờ duyệt)</span>;
   const ok = c.revenue >= c.target;
   return <span className={ok ? "text-green-700" : undefined}>{vnd(c.revenue)}</span>;
 }

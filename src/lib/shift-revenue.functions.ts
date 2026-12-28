@@ -16,6 +16,10 @@ export const saveShiftRevenue = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(shiftRevenueSaveInput)
   .handler(async ({ data }) => (await load()).saveRevenue(data));
+export const approveShiftRevenue = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(shiftRevenueSaveInput)
+  .handler(async ({ data }) => (await load()).approveRevenue(data));
 export const getShiftRevenueRange = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(shiftRevenueRangeInput)

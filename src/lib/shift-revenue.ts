@@ -9,6 +9,7 @@ export const SLOT_LABEL: Record<Slot, string> = {
   evening: "Ca tối",
 };
 
+export type RevenueStatus = "pending" | "approved";
 /** One part of a day (Sáng / Chiều / Tối), whatever checklists exist. */
 export type ShiftRevenueRow = {
   slot: Slot;
@@ -16,9 +17,13 @@ export type ShiftRevenueRow = {
   from: string | null;
   to: string | null;
   revenue: number | null;
+  /** SQL 96b: a Trưởng ca's figure waits for Quản lý trở lên; only approved ones count. */
+  status: RevenueStatus | null;
   target: number;
   entered_by_name: string | null;
   entered_at: string | null;
+  /** Set only when someone else approved it. */
+  approved_by_name?: string | null;
   /** People below Quản lý with paid minutes in that part (chấm công, else the schedule). */
   crew: { name: string; minutes: number }[];
 };
@@ -28,7 +33,17 @@ export type ShiftRevenueDay = {
   locked: boolean;
   future: boolean;
   shift_bonus: number;
-  /** Sum of the shift revenues typed this month (null = none yet). */
+  /** SQL 96b: Quản lý trở lên approve figures. */
+  can_approve: boolean;
+  /** Every figure of this store still waiting, oldest first. */
+  pending: {
+    date: string;
+    slot: Slot;
+    shift: string;
+    revenue: number;
+    entered_by_name: string | null;
+  }[];
+  /** Sum of the approved shift revenues this month (null = none yet). */
   month_total: number | null;
   /** "Doanh thu thực tế" typed on Mục tiêu doanh thu. */
   month_typed: number | null;
@@ -42,6 +57,7 @@ export type ShiftRevenueRangeRow = {
   slot: Slot;
   shift: string;
   revenue: number | null;
+  status: RevenueStatus | null;
   target: number;
 };
 export type ShiftRevenueRange = { from: string; to: string; rows: ShiftRevenueRangeRow[] };
@@ -106,12 +122,15 @@ export function periodRange(period: Period, today: string): { from: string; to: 
 /** Totals for one part of the day (or all of them) over a period. */
 export function summarize(rows: ShiftRevenueRangeRow[], slot: Slot | "all") {
   const pick = rows.filter((r) => slot === "all" || r.slot === slot);
-  const typed = pick.filter((r) => r.revenue !== null);
+  const entered = pick.filter((r) => r.revenue !== null);
+  // SQL 96b: only approved figures are added up; waiting ones are counted apart.
+  const typed = entered.filter((r) => r.status !== "pending");
   const total = typed.reduce((s, r) => s + (r.revenue ?? 0), 0);
   return {
     total,
     typed: typed.length,
-    missing: pick.length - typed.length,
+    pending: entered.length - typed.length,
+    missing: pick.length - entered.length,
     reached: typed.filter((r) => (r.revenue ?? 0) >= r.target).length,
     average: typed.length ? Math.round(total / typed.length) : null,
   };

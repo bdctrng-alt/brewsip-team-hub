@@ -66,7 +66,10 @@ describe("where a notice leads", () => {
     expect(targetFromHash("#access_token=1&type=recovery")).toBeNull();
   });
   it("SQL 95 names only cards that exist and every kind of the inbox", () => {
-    const sql = readFileSync(".lovable/reviews/v1/95-push-notices.draft.sql", "utf8");
+    // 96b adds shift_revenue to the same list.
+    const sql =
+      readFileSync(".lovable/reviews/v1/95-push-notices.draft.sql", "utf8") +
+      readFileSync(".lovable/reviews/v1/96b-shift-revenue-approval.draft.sql", "utf8");
     for (const k of Object.keys(INBOX))
       if (!["violation", "shift_request"].includes(k)) expect(sql).toContain(`WHEN '${k}' THEN`);
   });
