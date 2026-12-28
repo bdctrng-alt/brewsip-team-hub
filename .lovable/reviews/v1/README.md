@@ -374,3 +374,10 @@ Revenue fund 2.000.000đ unchanged. Quản lý trở lên type each shift's reve
 when "Doanh thu thực tế" is empty. Shift bonus 50.000đ counts from 01/01/2027 (both stores, paid with the month's pay);
 staff see it the same day (brewsip_my_shift_bonus). Runs after 84 (expects v1_bonus_compute hash e1f8bcfa…).
 Rollback: 85-bonus-one-fund-shift-revenue.rollback.draft.sql. Production: not yet.
+
+## Tái phạm tự ý bỏ ca = no bonus that month (89) — Staging only 2026-12-28 (migration v1_89_repeat_no_show_no_bonus)
+Owner 2026-12-28 ("Cách sửa cũng ok đấy"). An approved "Tự ý bỏ ca (tái phạm)" in the month (any store): no share of the
+revenue fund nor of the hiệu suất + chuyên cần fund, no 50.000đ shift bonus ("Tái phạm tự ý bỏ ca trong tháng").
+Birthday unchanged; a first no-show stays as in 85. Runs after 85 and 87 (text patches, each must match once;
+Staging hash before 89 ff90000d…, after 890c53ed…). Rollback: 89-repeat-no-show-no-bonus.rollback.draft.sql
+(checked on Staging: gives back ff90000d…). Production: not yet.

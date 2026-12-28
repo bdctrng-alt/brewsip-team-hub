@@ -351,9 +351,11 @@ function StoreSheet({
                 </TableCell>
                 <TableCell data-label="Chuyên cần">
                   {merged
-                    ? p.no_show
-                      ? "Tự ý bỏ ca (mất thưởng hiệu suất)"
-                      : "Đủ"
+                    ? p.no_show_repeat
+                      ? "Tái phạm bỏ ca (không thưởng tháng này)"
+                      : p.no_show
+                        ? "Tự ý bỏ ca (mất thưởng hiệu suất)"
+                        : "Đủ"
                     : p.attendance_ok
                       ? "Đủ"
                       : `Không đủ${p.attendance_reason ? ` · ${p.attendance_reason}` : ""}`}
@@ -520,14 +522,20 @@ function PersonDetail({
               p.coef,
               p.performance_bonus,
               p.eligible && !p.no_show,
-              p.no_show ? "tự ý bỏ ca trong tháng" : p.ineligible_reason,
+              p.no_show_repeat
+                ? "tái phạm tự ý bỏ ca trong tháng"
+                : p.no_show
+                  ? "tự ý bỏ ca trong tháng"
+                  : p.ineligible_reason,
             )}
           </li>
           <li>
             Doanh thu tháng:{" "}
             {p.revenue_bonus > 0
               ? share(settings.revenue_fund, p.coef, p.revenue_bonus, true, null)
-              : "0 đ (cửa hàng chưa đạt mục tiêu doanh thu hoặc người này chưa đủ điều kiện)"}
+              : p.no_show_repeat
+                ? "0 đ (tái phạm tự ý bỏ ca trong tháng)"
+                : "0 đ (cửa hàng chưa đạt mục tiêu doanh thu hoặc người này chưa đủ điều kiện)"}
           </li>
           {!merged && (
             <li>
