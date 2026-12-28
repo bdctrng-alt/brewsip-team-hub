@@ -359,6 +359,7 @@ function AccountsTab({
                       (r) =>
                         `${ROLE_LABEL[r.role]} tại ${storeName(r.store_id)}${r.can_view_compensation ? " (xem lương)" : ""}${r.can_approve ? " (được duyệt thay Owner)" : ""}`,
                     ),
+                    ...(a.stock_stores ?? []).map((id) => `Chỉ Kho hàng tại ${storeName(id)}`),
                   ]
                     .filter(Boolean)
                     .join(" · ") || "Chưa có quyền"}

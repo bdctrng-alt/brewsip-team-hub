@@ -82,6 +82,14 @@ export async function v1Caller() {
     throw new Error("Tài khoản bị khóa hoặc chưa được cấp quyền vận hành.");
   return { supabase, access, target: target.name };
 }
+/** What the app shell needs: the rights, plus the stores where the person only does the stock. */
+export async function readAccess(): Promise<Access> {
+  const { supabase, access } = await v1Caller();
+  if (access.owner) return access;
+  const r = await supabase.rpc("brewsip_my_stock_stores");
+  // An extra on top of the rights: trouble here never keeps anybody out of the app.
+  return { ...access, stockStores: r.error ? [] : (r.data ?? []) };
+}
 const employeeColumns =
   "id,employee_code,full_name,phone,position,employment_type,store_id,user_id,start_date,date_of_birth,status,created_at,updated_at";
 export async function readEmployees(input: {

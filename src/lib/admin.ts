@@ -46,6 +46,11 @@ export const storeRoleInput = z.object({
   can_approve: z.boolean().default(false),
   reason: z.string().trim().min(3).max(500),
 });
+export const stockKeeperInput = z.object({
+  user_id: z.uuid(),
+  store_id: z.uuid(),
+  on: z.boolean(),
+});
 export const ownerInput = z.object({
   user_id: z.uuid(),
   grant: z.boolean(),
@@ -84,6 +89,8 @@ export type AdminAccount = {
     can_approve?: boolean;
   }[];
   invitation: { id: string; status: InvitationStatus; sent_at: string | null } | null;
+  /** Stores where this person only does Kho hàng (SQL 100). */
+  stock_stores?: string[];
 };
 export type AuditRow = {
   id: string;

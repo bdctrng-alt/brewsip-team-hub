@@ -110,6 +110,8 @@ export type StockDay = {
   date: string;
   today: string;
   can_manage: boolean;
+  /** Danh sách món and recipes: Quản lý and up of this very store (SQL 100). */
+  can_edit_items: boolean;
   /** Trưởng ca and up: types the numbers of a bill (SQL 76). */
   can_take_bills: boolean;
   must_punch: boolean;

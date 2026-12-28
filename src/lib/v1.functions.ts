@@ -16,9 +16,9 @@ export const attachSession = createMiddleware({ type: "function" }).client(async
 export const loadAccess = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .handler(async () => {
-    const { v1Caller, NoAnswerError } = await import("./v1.server");
+    const { readAccess, NoAnswerError } = await import("./v1.server");
     try {
-      return { access: (await v1Caller()).access, error: "" };
+      return { access: await readAccess(), error: "" };
     } catch (error) {
       // Thrown, not returned: the app then keeps the rights it already has and asks again.
       if (error instanceof NoAnswerError) throw error;

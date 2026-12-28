@@ -120,7 +120,7 @@ function AppSidebar() {
 }
 
 function StoreSwitcher() {
-  const { store, setStore } = useStore();
+  const { store, stores, setStore } = useStore();
   const { access } = useAuth();
   return (
     <Select value={store} onValueChange={setStore}>
@@ -130,7 +130,7 @@ function StoreSwitcher() {
       </SelectTrigger>
       <SelectContent>
         {access?.owner && <SelectItem value="all">Tất cả cửa hàng</SelectItem>}
-        {(access?.stores ?? []).map((s) => (
+        {stores.map((s) => (
           <SelectItem key={s.id} value={s.id}>
             {s.store_name}
           </SelectItem>
