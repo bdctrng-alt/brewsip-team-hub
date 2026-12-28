@@ -18,7 +18,6 @@ import {
   dm,
   dmhm,
   EVENT,
-  hm,
   isDone,
   isLate,
   isLive,
@@ -463,12 +462,10 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
             {t.priority === "high" && isOpen(t) && (
               <span className={`${CHIP} bg-red-600 text-white`}>{PRIORITY.high}</span>
             )}
-            {open && t.carry_count === 0 && (
-              <span
-                className={`inline-flex items-center gap-1 ${isLate(t) ? "font-semibold text-red-700" : "text-muted-foreground"}`}
-              >
-                <Clock className="size-3.5" aria-hidden />
-                {isLate(t) ? "Quá hạn" : "Xong trước"} {hm(t.due_at)}
+            {/* No hours on tasks, each shift has its own list (Owner 2026-12-28); late = its shift is over. */}
+            {open && isLate(t) && (
+              <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                <Clock className="size-3.5" aria-hidden /> Quá hạn
               </span>
             )}
             {t.evidence_required && isOpen(t) && (
@@ -822,7 +819,7 @@ function TaskDialog({
         <DialogTitle>{t.label}</DialogTitle>
         <DialogDescription>
           {SLOTS[t.origin_slot]} {dm(t.origin_date)} · {PRIORITY[t.priority]}
-          {t.category ? ` · ${t.category}` : ""} · hạn {hm(t.due_at)} ·{" "}
+          {t.category ? ` · ${t.category}` : ""} ·{" "}
           {t.transferable ? "được chuyển ca" : "phải xong trong ca"}
         </DialogDescription>
         <OperationError error={error} />

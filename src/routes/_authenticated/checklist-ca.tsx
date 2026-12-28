@@ -206,7 +206,6 @@ function Checklists() {
                     <ol className="list-inside list-decimal space-y-1 text-sm">
                       {t.items.map((i) => (
                         <li key={i.id}>
-                          {i.time ? `${i.time} · ` : ""}
                           {i.label}
                           {weekdayText(i.weekdays) ? ` (${weekdayText(i.weekdays)})` : ""}
                           {i.required ? " (bắt buộc)" : ""}
