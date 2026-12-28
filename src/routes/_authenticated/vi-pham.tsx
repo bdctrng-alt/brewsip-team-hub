@@ -146,7 +146,11 @@ function Violations() {
         <TabsList className="mb-4">
           <TabsTrigger value="records">Biên bản</TabsTrigger>
           <TabsTrigger value="loi-khach">Lỗi với khách</TabsTrigger>
-          <TabsTrigger value="rules">Danh sách lỗi và điểm trừ</TabsTrigger>
+          <TabsTrigger value="rules">
+            {/* Three tabs only fit a phone with the short name. */}
+            <span className="sm:hidden">Điểm trừ</span>
+            <span className="hidden sm:inline">Danh sách lỗi và điểm trừ</span>
+          </TabsTrigger>
         </TabsList>
       </Tabs>
       {onMistakes && (

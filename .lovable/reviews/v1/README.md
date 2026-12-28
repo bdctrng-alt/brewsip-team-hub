@@ -377,5 +377,5 @@ when "Doanh thu thực tế" is empty. Shift bonus 50.000đ counts from 01/01/20
 staff see it the same day (brewsip_my_shift_bonus). Runs after 84 (expects v1_bonus_compute hash e1f8bcfa…).
 Rollback: 85-bonus-one-fund-shift-revenue.rollback.draft.sql. Production: not yet.
 
-## Lỗi với khách (87) — draft, run after 85
+## Lỗi với khách (87) — on Staging 2026-12-28 (migration v1_87_customer_mistakes), Production not yet; run after 85
 `87-customer-mistakes.draft.sql` (inverse `87-customer-mistakes.rollback.draft.sql`, run it before 85's), Owner 2026-12-28. Tab "Lỗi với khách" on Vi phạm: a mistake the person reports themselves costs nothing; one found by the manager (5) or by a customer (10) is a violation and costs that person, and nobody else, the shift bonus of that shift. Points are the two rules marked `violation_rules.customer_fault`. Run it before publishing the app. Tests: `db-tests/customer-mistakes.test.sql`, `src/test/customer-mistake.test.ts`.
