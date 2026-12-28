@@ -76,7 +76,7 @@ function Performance() {
         <TabsList className="mb-4">
           <TabsTrigger value="muc-tieu">Mục tiêu doanh thu</TabsTrigger>
           {(access?.owner ||
-            access?.storeRoles.some((r) => can(access, "employees.read", r.store_id))) && (
+            access?.storeRoles.some((r) => can(access, "colleagues.read", r.store_id))) && (
             <TabsTrigger value="doanh-thu-ca">Doanh thu ca</TabsTrigger>
           )}
           <TabsTrigger value="bang-thuong">Bảng thưởng tháng</TabsTrigger>

@@ -90,6 +90,7 @@ select t('reviewer needs a note for chủ quan', go(4,'Cân bột','review','{"d
 select t('chủ quan', go(4,'Cân bột','review','{"decision":"subjective","note":"Có thời gian"}')='OK' and private.v1_cl_result(task('Cân bột'))='missed');
 select t('khách quan', go(4,'Rửa máy','review','{"decision":"objective"}')='OK' and private.v1_cl_result(task('Rửa máy'))='exempt');
 insert into shift_run_details(run_id,store_id,staff_ids,shift_revenue,entered_by) select run_id,u(903),array[u(106),u(109)],5000000,u(4) from task('Rửa máy') r;
+select sync_rev();
 create temp table kp as select x->>'employee_id' who, x from jsonb_array_elements(private.v1_kpi_people(u(903),'2026-12')) x;
 select t('KPI N9: done 1 (cả ca), missed 1 (được giao)', (x->>'tasks_assigned')::int=2 and (x->>'tasks_done')::int=1) from kp where who=u(109)::text;
 select t('KPI N6: khách quan and waiting are left out', (x->>'tasks_assigned')::int=1 and (x->>'tasks_done')::int=1) from kp where who=u(106)::text;

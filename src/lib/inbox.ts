@@ -9,6 +9,7 @@ export type InboxKind =
   | "payroll"
   | "bonus_sheet"
   | "kpi_target"
+  | "shift_revenue"
   | "kpi_split"
   | "raise"
   | "training"
@@ -35,6 +36,8 @@ export const INBOX: Record<InboxKind, { label: string; href: string }> = {
   payroll: { label: "Bảng lương chờ duyệt", href: "/bang-luong" },
   bonus_sheet: { label: "Bảng thưởng tháng chờ duyệt", href: "/kpi-thuong?tab=bang-thuong" },
   kpi_target: { label: "Mục tiêu doanh thu chờ duyệt", href: "/kpi-thuong?tab=muc-tieu" },
+  // SQL 96b: a Trưởng ca typed it, Quản lý trở lên approve. Note = "Ca chiều 27/12, …".
+  shift_revenue: { label: "Doanh thu ca chờ duyệt", href: "/kpi-thuong?tab=doanh-thu-ca" },
   kpi_split: { label: "Chia thưởng doanh thu chờ duyệt", href: "/kpi-thuong?tab=muc-tieu" },
   raise: { label: "Đề xuất tăng lương chờ duyệt", href: "/xet-tang-luong?status=pending" },
   // SQL 61

@@ -49,6 +49,7 @@ select t('Trưởng ca does not grade shared work of their own shift '||e, e<>'N
 -- Shift bonus: a row with only the revenue is enough.
 set session_replication_role=replica;
 insert into shift_run_details(run_id,store_id,shift_revenue,entered_by) values(u(96003),u(906),5000000,u(4)),(u(96001),u(906),5000000,u(4));
+select sync_rev();
 insert into monthly_timesheets(store_id,employee_id,month,hours,ot_hours,entered_by) values(u(906),u(106),'2026-12',100,0,u(4)),(u(906),u(109),'2026-12',100,0,u(4)),(u(906),u(111),'2026-12',100,0,u(4));
 insert into violation_records(store_id,employee_id,violation_rule_id,incident_date,description,status,reported_by,rule_snapshot) values(u(906),u(106),u(601),'2026-12-20','x','approved',u(4),'{"violation_name":"x","point_deduction":5}');
 set session_replication_role=origin;
