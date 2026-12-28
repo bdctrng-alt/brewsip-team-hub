@@ -404,5 +404,5 @@ the old attendance fund through v1_bonus_settings(store, month). Runs after 91 (
 before, 360e946b… stripped after). Rollback: 92-split-fund-hours-minimum.rollback.draft.sql (checked on Staging: gives
 back e948c41a…). Production: not yet.
 
-## Lỗi hay gặp (90) — on Staging 2026-12-28 (migration v1_90_common_faults), Production not yet
-`90-common-faults.draft.sql` (inverse `90-common-faults.rollback.draft.sql`), Owner 2026-12-28. Ten ready-made rules per active store (Đồng phục, Chuẩn bị ca, Vệ sinh, Thái độ) for Lập biên bản; the points are suggestions, changed in Vi phạm → Danh sách lỗi. Only inserts, skips a name the store already has, needs none of 84–89. The form groups rules by `category`; "Chuyên cần" is folded away because Chấm công files those. Order with the app does not matter.
+## Lỗi hay gặp (90) — on Staging 2026-12-28 (migrations v1_90_common_faults + v1_90b_uniform_and_apron_one_fault, the file has both), Production not yet
+`90-common-faults.draft.sql` (inverse `90-common-faults.rollback.draft.sql`), Owner 2026-12-28. Nine ready-made rules per active store (Đồng phục, Chuẩn bị ca, Vệ sinh, Thái độ) for Lập biên bản; the points are suggestions, changed in Vi phạm → Danh sách lỗi. Only inserts, skips a name the store already has, needs none of 84–89. The form groups rules by `category`; "Chuyên cần" is folded away because Chấm công files those. Order with the app does not matter.
