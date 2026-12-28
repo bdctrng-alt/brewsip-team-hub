@@ -2,8 +2,9 @@
 --  * 80–89: 0,85 → 0,75; 70–79: 0,7 → 0,55; 60–69: 0,5 → 0,35. From 90 points up nothing changes.
 --  * bonus_settings is one row for every month, so months before 2027-01 keep the old scale through
 --    private.v1_bonus_settings(store, month): December 2026 is computed as before even if its sheet is still open.
+--    The separate attendance fund of 1.000.000đ that 85 merges away stays for those months as well.
 --    Cài đặt shows and saves the scale that counts from 01/2027.
--- Approved sheets keep their own settings snapshot. Independent of 84–90. Rollback: 91-lower-coefficients.rollback.draft.sql
+-- Approved sheets keep their own settings snapshot. Run after 85. Rollback: 91-lower-coefficients.rollback.draft.sql
 BEGIN;
 DO $do$ BEGIN
   IF to_regprocedure('private.v1_bonus_settings(uuid,text)') IS NOT NULL THEN RAISE EXCEPTION '91 already applied'; END IF;
@@ -16,7 +17,8 @@ END $do$;
 CREATE FUNCTION private.v1_bonus_settings(_store uuid, _month text) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
   SELECT private.v1_bonus_settings(_store) || CASE WHEN _month < '2027-01' THEN jsonb_build_object('coef_bands',
-    '[{"min": 105, "coef": 1.1}, {"min": 95, "coef": 1}, {"min": 90, "coef": 0.95}, {"min": 80, "coef": 0.85}, {"min": 70, "coef": 0.7}, {"min": 60, "coef": 0.5}]'::jsonb)
+    '[{"min": 105, "coef": 1.1}, {"min": 95, "coef": 1}, {"min": 90, "coef": 0.95}, {"min": 80, "coef": 0.85}, {"min": 70, "coef": 0.7}, {"min": 60, "coef": 0.5}]'::jsonb,
+    'attendance_fund', 1000000)
     ELSE '{}'::jsonb END $$;
 REVOKE ALL ON FUNCTION private.v1_bonus_settings(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 

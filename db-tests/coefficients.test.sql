@@ -1,5 +1,5 @@
 -- Lower coefficients below 90 points from 01/2027 (SQL 91); 2026 keeps the old scale.
-update bonus_settings set coef_bands = '[{"min":105,"coef":1.1},{"min":95,"coef":1},{"min":90,"coef":0.95},{"min":80,"coef":0.75},{"min":70,"coef":0.55},{"min":60,"coef":0.35}]' where true;
+update bonus_settings set attendance_fund = 0, coef_bands = '[{"min":105,"coef":1.1},{"min":95,"coef":1},{"min":90,"coef":0.95},{"min":80,"coef":0.75},{"min":70,"coef":0.55},{"min":60,"coef":0.35}]' where true;
 select t('new rows start with the new scale', (select column_default from information_schema.columns where table_name='bonus_settings' and column_name='coef_bands') like '%0.75%0.55%0.35%');
 create function pg_temp.c(m text) returns numeric[] language sql as $$
   select array_agg(private.v1_kpi_coef(s, private.v1_bonus_settings(u(995), m)->'coef_bands') order by s desc) from unnest('{105,95,90,89,80,79,70,69,60,59}'::numeric[]) s $$;
@@ -18,4 +18,5 @@ select t('85 points in '||m||' = '||c, (select x->>'kpi_score' from jsonb_array_
   and private.v1_bonus_compute(u(995),m)->'settings'->'coef_bands'=private.v1_bonus_settings(u(995),m)->'coef_bands')
   from (values ('2026-12',0.85),('2027-01',0.75)) v(m,c);
 select t('nobody calls it directly', not has_function_privilege('authenticated','private.v1_bonus_settings(uuid,text)','execute'));
+select t('separate attendance fund only before 2027', private.v1_bonus_compute(u(995),'2026-12')->'settings'->>'attendance_fund'='1000000' and private.v1_bonus_compute(u(995),'2027-01')->'settings'->>'attendance_fund'='0');
 select 'done coefficients';
