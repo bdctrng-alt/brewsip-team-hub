@@ -26,6 +26,8 @@ vi.mock("@/components/LeavingStock", () => ({
   LeavingStock: () => null,
   CountOrLeave: () => null,
 }));
+vi.mock("@/components/StockMorning", () => ({ MorningPrompt: () => null }));
+vi.mock("@/components/StockQuick", () => ({ STOCK: "v1-stock" }));
 vi.mock("@/components/AuthProvider", () => ({ useAuth: () => ({ access: { userId: "u" } }) }));
 import { Route } from "@/routes/_authenticated/cham-cong";
 

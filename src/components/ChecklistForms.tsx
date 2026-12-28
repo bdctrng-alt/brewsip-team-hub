@@ -29,7 +29,12 @@ export function TemplateForm({
 }) {
   const [form, setForm] = useState<TemplateInput>(
     template
-      ? { ...template, expected_version: template.version }
+      ? {
+          ...template,
+          expected_version: template.version,
+          // Tasks have no hour any more: due by the end of their shift.
+          items: template.items.map(({ time: _, ...i }) => i),
+        }
       : { store_id: storeId, name: "", kind: "shift", is_active: true, items: [] },
   );
   const [validation, setValidation] = useState("");
@@ -142,16 +147,6 @@ export function TemplateForm({
                     placeholder="Ví dụ: Vệ sinh"
                     value={item.category ?? ""}
                     onChange={(e) => update(item.id, { category: e.target.value || undefined })}
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span>Phải xong trước mấy giờ</span>
-                  <Input
-                    aria-label={`Hạn xong việc ${index + 1}`}
-                    maxLength={20}
-                    placeholder="Bỏ trống = cuối ca, ví dụ 15h30"
-                    value={item.time ?? ""}
-                    onChange={(e) => update(item.id, { time: e.target.value || undefined })}
                   />
                 </label>
                 <label className="space-y-1">

@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, QrCode } from "lucide-react";
 import { getMyAttendance, punchAttendance, scanAttendance } from "@/lib/attendance.functions";
@@ -28,6 +28,8 @@ import { Button } from "@/components/ui/button";
 import { LeavingTasks } from "@/components/LeavingTasks";
 import { CountOrLeave, LeavingStock } from "@/components/LeavingStock";
 import { OtNoteBox } from "@/components/OtNoteBox";
+import { MorningPrompt } from "@/components/StockMorning";
+import { STOCK } from "@/components/StockQuick";
 import { RegisterReminder } from "@/components/RegisterReminder";
 
 export const Route = createFileRoute("/_authenticated/cham-cong")({
@@ -121,6 +123,7 @@ function CheckIn() {
   const navigate = Route.useNavigate();
   const scanFn = useServerFn(scanAttendance);
   const punchFn = useServerFn(punchAttendance);
+  const client = useQueryClient();
   const mineFn = useServerFn(getMyAttendance);
   const today = localDate();
   const [done, setDone] = useState<{
@@ -166,6 +169,8 @@ function CheckIn() {
             : undefined;
         const r = await punchFn({ data: { code: codeToSend(c), action, note, reasons, stock } });
         setDone({ action, r });
+        // On shift now: Kho takes what this person writes down.
+        void client.invalidateQueries({ queryKey: [STOCK] });
         setError("");
         // The code is single-use from here on: drop it from the address bar.
         void navigate({ search: { c: "" }, replace: true });
@@ -238,6 +243,7 @@ function CheckIn() {
           )}
         </section>
       )}
+      {done?.action === "in" && done.r.store_id && <MorningPrompt store={done.r.store_id} />}
       {/* Not while a scanned code waits for Vào ca / Ra ca: leaving the page would lose it. */}
       {(!c || done) && <RegisterReminder today={today} />}
       {!c && !done && (

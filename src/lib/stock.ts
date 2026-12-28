@@ -132,6 +132,40 @@ export type StockDay = {
   } | null;
   /** The evening a count sent now belongs to: yesterday while last night's is missing, until 12:00. */
   count_day: string;
+  /** Loose cups on the bar shelf, counted again before opening (SQL 99). null = no item with loose pieces. */
+  morning?: Morning | null;
+};
+export type Morning = {
+  /** 05:00 to 12:00. */
+  open: boolean;
+  items: string[];
+  sent: {
+    at: string;
+    by: string;
+    /** The sender for 10 minutes, Quản lý and up until 12:00. */
+    redo: boolean;
+    /** Only for whoever sent it: item id → pieces. */
+    mine: Record<string, number> | null;
+  } | null;
+};
+/** Ca sáng against ca tối of the evening before, loose pieces only. For Quản lý and up. */
+export type MorningReport = {
+  at: string | null;
+  by?: string;
+  evening_at?: string | null;
+  evening_by?: string | null;
+  lines: MorningLine[];
+};
+export type MorningLine = {
+  item_id: string;
+  item: string;
+  sub_unit: string;
+  morning: number;
+  /** null = the closing count is missing or left this item blank. */
+  evening: number | null;
+  /** Thrown away or sent to the other store in between. */
+  gone: number;
+  diff: number | null;
 };
 /** `sub` and `qty` as typed, so with the empty box when it was weighed. */
 export type MyLine = Pick<Line, "item_id" | "item" | "qty" | "sub" | "tare" | "unit" | "sub_unit">;
@@ -206,6 +240,7 @@ export type StockReport = {
   lines: Line[];
   /** Left blank in this count: nobody knows how much there is (SQL 83). */
   missing?: MissingLine[];
+  morning?: MorningReport | null;
   need: Need[];
   changes: Change[];
   /** Who left the shift saying that everything is written down; no_count = why the last one skipped the count. */
@@ -390,6 +425,21 @@ export function countBlocks(items: Item[]) {
     ...areas.map(([a, list]) => ({ key: `area:${a}`, title: a || "Khác", list })),
   ];
 }
+/** The cups still have to be counted this morning. */
+export const morningDue = (d: Pick<StockDay, "morning"> | undefined) =>
+  !!d?.morning?.open && !d.morning.sent;
+/** Only the loose pieces, so each cup has one box: "cái". */
+export const looseItems = (d: Pick<StockDay, "items" | "morning">): Item[] =>
+  (d.morning?.items ?? []).flatMap((id) => {
+    const i = d.items.find((x) => x.id === id);
+    return i?.sub_unit ? [{ ...i, unit: i.sub_unit, sub_unit: null, tare: null }] : [];
+  });
+export const morningText = (l: Pick<MorningLine, "diff" | "sub_unit">) =>
+  l.diff === null
+    ? "Không có số để so"
+    : l.diff === 0
+      ? "Khớp"
+      : `${l.diff < 0 ? "Thiếu" : "Dư"} ${num(Math.abs(l.diff))} ${l.sub_unit}`;
 /** Made items nobody wrote down today: asked about before the closing count is sent. */
 export const notMade = (d: Pick<StockDay, "items" | "moves">) =>
   d.items.filter(
@@ -485,6 +535,12 @@ export const countInput = z.object({
   sure: z.boolean(),
 });
 export type CountInput = z.infer<typeof countInput>;
+export const morningInput = z.object({
+  id: z.uuid(),
+  store: z.uuid(),
+  lines: z.record(z.uuid(), qty.int()),
+});
+export type MorningInput = z.infer<typeof morningInput>;
 export const countFixInput = z.object({
   count: z.uuid(),
   item: z.uuid(),

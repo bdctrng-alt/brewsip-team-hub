@@ -15,6 +15,7 @@ import { TemplateForm } from "@/components/ChecklistForms";
 import { OperationError, Pagination } from "@/components/OperationalUI";
 import { ChecklistDay, useChecklistDay } from "@/components/ChecklistDay";
 import { ChecklistBacklog } from "@/components/ChecklistBacklog";
+import { MorningReminder } from "@/components/StockMorning";
 import { ChecklistReport } from "@/components/ChecklistReport";
 import { InitiativePoints } from "@/components/InitiativePoints";
 import { PRIORITY, SLOTS, slotOf } from "@/lib/checklist";
@@ -104,6 +105,7 @@ function Checklists() {
         }
       />
       <PickStoreNotice what="xem và làm checklist" />
+      {!manager && <MorningReminder store={store} />}
       {tabs.length > 1 && (
         <nav className="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Các mục của checklist">
           {tabs.map(([k, v]) => (
@@ -204,7 +206,6 @@ function Checklists() {
                     <ol className="list-inside list-decimal space-y-1 text-sm">
                       {t.items.map((i) => (
                         <li key={i.id}>
-                          {i.time ? `${i.time} · ` : ""}
                           {i.label}
                           {weekdayText(i.weekdays) ? ` (${weekdayText(i.weekdays)})` : ""}
                           {i.required ? " (bắt buộc)" : ""}

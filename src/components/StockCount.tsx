@@ -254,7 +254,7 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
   );
 }
 /** "Tiếp" on the phone keyboard (Enter) goes to the next box, its old number selected; after the last one the keyboard closes. */
-function toNextBox(e: KeyboardEvent<HTMLDivElement>) {
+export function toNextBox(e: KeyboardEvent<HTMLDivElement>) {
   if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
   e.preventDefault();
   const boxes = [...e.currentTarget.querySelectorAll<HTMLInputElement>("[data-item] input")];
@@ -264,7 +264,7 @@ function toNextBox(e: KeyboardEvent<HTMLDivElement>) {
   next.select();
   next.scrollIntoView({ block: "center", behavior: "smooth" });
 }
-function CountRow({
+export function CountRow({
   i,
   e,
   warn,

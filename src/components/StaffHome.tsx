@@ -32,6 +32,7 @@ import { MyShiftBonusCard } from "@/components/MyShiftBonusCard";
 import { PushPrompt } from "@/components/PushNotices";
 import { RegisterReminder } from "@/components/RegisterReminder";
 import { RequestsNotice } from "@/components/ShiftRequests";
+import { MorningReminder } from "@/components/StockMorning";
 import { useStore } from "@/components/StoreContext";
 import { ViolationNotice } from "@/components/ViolationNotice";
 
@@ -158,6 +159,7 @@ export function StaffHome() {
           </div>
         </section>
       )}
+      <MorningReminder store={store} />
       <TodayChecklists />
       <Link
         to="/kho"
