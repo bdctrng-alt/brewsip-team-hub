@@ -35,6 +35,7 @@ const rules = [
   rule("apron", "Không đeo tạp dề", "Đồng phục"),
   rule("off", "Đã tắt", "Đồng phục", { active: false }),
   rule("cup", "Lỗi với khách", "Với khách", { customer_fault: "manager" }),
+  rule("tick", "Tick xong nhưng chưa làm", "Checklist", { checklist_fault: "ticked" }),
   rule("other", "Cửa hàng khác", "Đồng phục", { store_id: "s2" }),
   rule("all", "Mọi cửa hàng", "Đồng phục", { store_id: null }),
 ];

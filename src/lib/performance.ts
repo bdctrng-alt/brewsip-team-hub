@@ -119,6 +119,8 @@ export type Rule = z.infer<typeof ruleInput> & {
   updated_at: string;
   /** SQL 87: used by the "Lỗi với khách" tab, which also knows the shift. */
   customer_fault?: "self" | "manager" | "customer" | null;
+  /** SQL 97: filed from the checklist, which also knows the task. */
+  checklist_fault?: "ticked" | "undone" | null;
 };
 export type Violation = {
   id: string;
@@ -242,12 +244,13 @@ export function localDate() {
 /** Rules of this group are filed by the app from Chấm công, so the report form folds them away. */
 const ATTENDANCE_GROUP = "Chuyên cần";
 const GROUP_ORDER = ["Đồng phục", "Chuẩn bị ca", "Vệ sinh", "Thái độ"];
-/** Faults to choose from in "Lập biên bản", by group. Mistakes with customers have their own form. */
+/** Faults to choose from in "Lập biên bản", by group. Mistakes with customers and checklist tasks have their own form. */
 export function reportGroups(rules: Rule[], store: string) {
   const attendance: Rule[] = [];
   const groups = new Map<string, Rule[]>();
   for (const r of rules) {
-    if (!r.active || r.customer_fault || (r.store_id && r.store_id !== store)) continue;
+    if (!r.active || r.customer_fault || r.checklist_fault) continue;
+    if (r.store_id && r.store_id !== store) continue;
     const name = r.category?.trim() || "Khác";
     if (name === ATTENDANCE_GROUP) attendance.push(r);
     else groups.set(name, [...(groups.get(name) ?? []), r]);
