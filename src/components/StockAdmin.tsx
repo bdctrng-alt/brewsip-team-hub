@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import { LoadError } from "./LoadError";
 import { BillList } from "./StockBills";
+import { DayNav } from "./StockDayNav";
 import { OperationError } from "./OperationalUI";
 import { AmountFields, CARD, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
 import { MorningResult } from "./StockMorning";
@@ -14,7 +14,6 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { dmhm, hm } from "@/lib/checklist";
-import { addDays, dayLabel, shortDate } from "@/lib/schedule";
 import {
   ACTIONS,
   amount,
@@ -157,66 +156,6 @@ export function StockToday({
         </Block>
       )}
       {fixing && <FixForm f={fixing} onClose={() => setFixing(null)} />}
-    </div>
-  );
-}
-/** One day at a time with the arrows; the day in the middle opens the calendar. */
-function DayNav({
-  date,
-  today,
-  onDate,
-}: {
-  date: string;
-  today: string;
-  onDate: (d: string) => void;
-}) {
-  const near = date === today ? "Hôm nay" : date === addDays(today, -1) ? "Hôm qua" : "";
-  return (
-    <div className="flex items-center gap-2" role="group" aria-label="Xem ngày">
-      <Button
-        variant="outline"
-        className="size-12 shrink-0 px-0"
-        aria-label="Ngày trước"
-        onClick={() => onDate(addDays(date, -1))}
-      >
-        <ChevronLeft />
-      </Button>
-      <label className="relative flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-md border bg-card focus-within:ring-2 focus-within:ring-ring">
-        <CalendarDays aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate">
-          {near && <b>{near}, </b>}
-          {near ? shortDate(date) : dayLabel(date)}
-        </span>
-        <input
-          type="date"
-          aria-label="Chọn ngày"
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
-          value={date}
-          max={today}
-          onClick={(e) => {
-            try {
-              e.currentTarget.showPicker();
-            } catch {
-              // Older browsers open it by themselves.
-            }
-          }}
-          onChange={(e) => e.target.value && onDate(e.target.value)}
-        />
-      </label>
-      <Button
-        variant="outline"
-        className="size-12 shrink-0 px-0"
-        aria-label="Ngày sau"
-        disabled={date >= today}
-        onClick={() => onDate(addDays(date, 1))}
-      >
-        <ChevronRight />
-      </Button>
-      {near !== "Hôm nay" && (
-        <Button variant="outline" className="h-12 shrink-0 px-3" onClick={() => onDate(today)}>
-          Hôm nay
-        </Button>
-      )}
     </div>
   );
 }

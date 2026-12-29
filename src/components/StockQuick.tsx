@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
 import { BillList, BillPhoto, BillsSent } from "./StockBills";
+import { DayNav } from "./StockDayNav";
 import { OperationError } from "./OperationalUI";
 import { useSave } from "./useSave";
 import { Button } from "./ui/button";
@@ -117,8 +118,7 @@ export function StockQuick({
   const [open, setOpen] = useState<Open>(null);
   const [typing, setTyping] = useState<Item | null>(null);
   const made = d.items.filter((i) => i.kind === "made" && i.is_active);
-  // What Quản lý took in from a bill is on their own page; here the bill itself is enough.
-  const came = d.moves.filter((m) => m.action === "in" && !m.by_bill);
+  const came = d.moves.filter((m) => m.action === "in");
   const gone = d.moves.filter((m) => m.action === "waste" || m.action === "out");
   const off = d.must_punch || log.pending || (!!back && !back.time);
   const when = back ? { back } : {};
@@ -127,7 +127,6 @@ export function StockQuick({
     setTyping(null);
     setBack(null);
   };
-  // Quản lý and above take bills in at Hôm nay; Trưởng ca does it here.
   const leader = d.can_take_bills && !d.can_manage && !d.must_punch;
   const make = (i: Item, qty: number) => log.run({ item: i, action: "make", qty, ...when });
   return (
@@ -176,10 +175,16 @@ export function StockQuick({
               onClick={() => setOpen({ kind: "in", typing: true })}
             />
           )}
-          {!compact && leader && <BillList d={d} show="waiting" />}
-          {!compact && <BillsSent bills={leader ? d.bills.filter((b) => b.done) : d.bills} />}
-          {!compact && (came.length > 0 || !d.bills.length) && <MoveList moves={came} />}
-          {!compact && <LateList moves={d.late.filter((m) => m.action === "in" && !m.by_bill)} />}
+          {!compact && (leader || d.can_manage) && <BillList d={d} show="waiting" />}
+          {!compact && d.can_manage && <Arrived store={store} today={d} />}
+          {!compact && !d.can_manage && (
+            <>
+              <h2 className="font-semibold">Hôm nay đã nhập</h2>
+              <BillsSent bills={leader ? d.bills.filter((b) => b.done) : d.bills} />
+              {(came.length > 0 || !d.bills.length) && <MoveList moves={came} />}
+              <LateList moves={d.late.filter((m) => m.action === "in")} />
+            </>
+          )}
         </section>
       )}
       {part === "make" && (
@@ -504,12 +509,42 @@ export function moveInfo(m: Move) {
     .join(", ");
 }
 
-function MoveList({ moves }: { moves: Move[] }) {
+/** Quản lý and above: the goods that came in, today or on any day before (Owner 2026-12-29). */
+function Arrived({ store, today }: { store: string; today: StockDay }) {
+  const [date, setDate] = useState(today.today);
+  const past = date !== today.today;
+  const q = useStockDay(store, past ? date : undefined);
+  const d = past ? q.data : today;
+  const came = d?.moves.filter((m) => m.action === "in") ?? [];
+  return (
+    <section aria-label="Hàng đã nhập" className="space-y-3">
+      <h2 className="font-semibold">Hàng đã nhập{came.length > 0 && ` (${came.length})`}</h2>
+      <DayNav date={date} today={today.today} onDate={setDate} />
+      {past && q.error ? (
+        <p role="alert">{q.error.message}</p>
+      ) : !d ? (
+        <p role="status">Đang tải…</p>
+      ) : (
+        <>
+          <MoveList
+            moves={came}
+            empty={past ? "Ngày này không ghi nhập hàng nào." : "Hôm nay chưa nhập hàng nào."}
+          />
+          <BillList d={d} show="done" />
+        </>
+      )}
+    </section>
+  );
+}
+function MoveList({
+  moves,
+  empty = "Hôm nay chưa ghi gì ở mục này.",
+}: {
+  moves: Move[];
+  empty?: string;
+}) {
   const undo = useUndo();
-  if (!moves.length)
-    return (
-      <p className={`${CARD} text-sm text-muted-foreground`}>Hôm nay chưa ghi gì ở mục này.</p>
-    );
+  if (!moves.length) return <p className={`${CARD} text-sm text-muted-foreground`}>{empty}</p>;
   return (
     <>
       <OperationError error={undo.error} />
@@ -539,9 +574,11 @@ function MoveList({ moves }: { moves: Move[] }) {
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-xs text-muted-foreground">
-        Ghi nhầm thì bấm Hoàn tác trong 10 phút. Sau đó nhờ quản lý sửa.
-      </p>
+      {moves.some((m) => m.can_undo) && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Ghi nhầm thì bấm Hoàn tác trong 10 phút. Sau đó nhờ quản lý sửa.
+        </p>
+      )}
     </>
   );
 }

@@ -34,9 +34,9 @@ const DAILY = [
   ["kiem-hang", "Kiểm hàng"],
 ] as const;
 const PARTS = { "nhap-hang": "in", "da-lam": "make", "xuat-hang": "out" } as const;
-/** Quản lý and above, in a row of its own. */
+/** Quản lý and above, in a row of its own. "Tổng hợp" shows any day, so it is not named "Hôm nay". */
 const MANAGER = [
-  ["hom-nay", "Hôm nay"],
+  ["hom-nay", "Tổng hợp"],
   ["danh-sach", "Danh sách món"],
 ] as const;
 
