@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { contractOf } from "./contract.server";
+import { NOT_STAFF } from "./overview";
 import {
   tokenIssuedByStaging,
   tokenSubject,
@@ -193,7 +194,9 @@ export async function readDashboard(store?: string) {
   const employee = supabase
     .from("employees")
     .select("id", { count: "exact", head: true })
-    .eq("status", "active");
+    .eq("status", "active")
+    // "position not in" alone would also drop people without a position.
+    .or(`position.is.null,position.not.in.(${NOT_STAFF.map((p) => `"${p}"`).join(",")})`);
   const runs = supabase.from("checklist_shift_runs").select("id", { count: "exact", head: true });
   const pending = supabase
     .from("violation_records")

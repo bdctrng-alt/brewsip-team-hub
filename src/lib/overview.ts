@@ -86,6 +86,9 @@ export function moneyTotal(stores: OverviewLine[]): StoreMoney | null {
   };
 }
 
+/** Positions that run the store and are not counted as its staff (Owner 2026-12-29). */
+export const NOT_STAFF = ["Partner", "Operating Partner"];
+
 export type NoPayPerson = { id: string; full_name: string; store_id: string };
 type Staff = NoPayPerson & { user_id: string | null; position: string | null };
 type Pay = { employee_id: string; base_salary: number | null; hourly_rate: number | null };
@@ -110,7 +113,7 @@ export function withoutPay(
       (e) =>
         !paid.has(e.id) &&
         !above.has(`${e.user_id}-${e.store_id}`) &&
-        !["Partner", "Operating Partner"].includes(e.position ?? ""),
+        !NOT_STAFF.includes(e.position ?? ""),
     )
     .map(({ id, full_name, store_id }) => ({ id, full_name, store_id }));
 }

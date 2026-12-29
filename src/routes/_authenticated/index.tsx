@@ -46,7 +46,7 @@ export const Route = createFileRoute("/_authenticated/")({
 });
 
 const STATS = [
-  { label: "Nhân viên đang làm", icon: Users, url: "/nhan-su", key: "employees" },
+  { label: "Tổng số nhân viên", icon: Users, url: "/nhan-su", key: "employees" },
   { label: "Số lượt checklist", icon: ClipboardCheck, url: "/checklist-ca", key: "runs" },
   { label: "Biên bản chờ duyệt", icon: TriangleAlert, url: "/vi-pham", key: "pending" },
   { label: "Bài đào tạo đang dùng", icon: Trophy, url: "/dao-tao", key: "materials" },
