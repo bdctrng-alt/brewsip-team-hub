@@ -42,7 +42,7 @@ const LINES: Line[] = [
 function Lines({ stores }: { stores: StoreLine[] }) {
   const many = stores.length > 1;
   const total = many ? overviewTotal(stores) : null;
-  const cell = "py-2.5 whitespace-nowrap pl-1.5 text-right align-top tabular-nums";
+  const cell = "py-2.5 whitespace-nowrap border-l px-1 text-right align-top sm:px-3 tabular-nums";
   return (
     <table className="w-full text-[13px] sm:text-sm">
       <thead>
@@ -52,13 +52,16 @@ function Lines({ stores }: { stores: StoreLine[] }) {
             <th
               key={s.store_id}
               scope="col"
-              className="whitespace-nowrap py-2 pl-1.5 text-right font-semibold"
+              className="whitespace-nowrap border-l px-1 py-2 text-right font-semibold sm:px-3"
             >
               {s.store_name}
             </th>
           ))}
           {total && (
-            <th scope="col" className="py-2 pl-1.5 text-right font-medium text-muted-foreground">
+            <th
+              scope="col"
+              className="border-l bg-muted/60 px-1 py-2 text-right font-medium text-muted-foreground sm:px-3"
+            >
               Tổng
             </th>
           )}
@@ -73,7 +76,7 @@ function Lines({ stores }: { stores: StoreLine[] }) {
             <tr key={l.label} className="border-t">
               <th
                 scope="row"
-                className="py-2.5 text-left align-top font-normal text-muted-foreground"
+                className="py-2.5 pr-1 text-left align-top font-normal text-muted-foreground"
               >
                 {l.label}
               </th>
@@ -96,7 +99,7 @@ function Lines({ stores }: { stores: StoreLine[] }) {
                 </td>
               ))}
               {total && (
-                <td className={`${cell} text-muted-foreground`}>
+                <td className={`${cell} bg-muted/60 text-muted-foreground`}>
                   {l.value(total)}
                   {l.note?.(total) && <span className="mt-0.5 block text-xs">{l.note(total)}</span>}
                 </td>
@@ -126,7 +129,7 @@ export function StoreComparison() {
   const d = q.data;
   return (
     <section
-      className="mb-5 rounded-xl border bg-card p-4 sm:p-5"
+      className="mb-5 rounded-xl border bg-card p-3 sm:p-5"
       aria-label="So sánh các cửa hàng"
     >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
