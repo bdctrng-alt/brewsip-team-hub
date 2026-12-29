@@ -1,14 +1,21 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
+import { can } from "@/lib/access";
+import { type Slot } from "@/lib/checklist";
+import { MISTAKES, type MistakeInput, type MistakeKind } from "@/lib/customer-mistake";
+import { saveMistake } from "@/lib/customer-mistake.functions";
 import { createViolation } from "@/lib/performance.functions";
 import { localDate, reportGroups, type Rule } from "@/lib/performance";
 import { cn } from "@/lib/utils";
+import { useAuth } from "./AuthProvider";
 import { usePerformanceWrite } from "./PerformanceUI";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
+
+const SHIFT: Record<Slot, string> = { morning: "Sáng", afternoon: "Chiều", evening: "Tối" };
 
 /** "Lập biên bản": pick the person, tap the fault, save. The day is today and the story is optional. */
 export function ReportForm({
@@ -17,17 +24,16 @@ export function ReportForm({
   employees,
   reportable,
   onSaved,
-  onCustomerMistake,
 }: {
   store: string;
   rules: Rule[];
   employees: { id: string; store_id: string; full_name: string }[];
   /** Cấp dưới không lập biên bản cho cấp trên: only these ids are offered (null = no filter). */
   reportable?: string[] | null;
-  onSaved: (id: string) => void;
-  /** Wrong or missing items for a customer are written in the tab "Lỗi với khách". */
-  onCustomerMistake: () => void;
+  /** With the id of the report where it is known, to open it. */
+  onSaved: (id?: string) => void;
 }) {
+  const { access } = useAuth();
   const today = localDate();
   const [employee, setEmployee] = useState("");
   const [rule, setRule] = useState("");
@@ -41,6 +47,35 @@ export function ReportForm({
     (data: Parameters<typeof action>[0]["data"]) => action({ data }),
     (r) => onSaved(r.id),
   );
+  // A mistake with a customer costs the bonus of its own shift only, so the shift has to be known.
+  const fault = picked?.customer_fault;
+  const customer = fault === "manager" || fault === "customer" ? fault : null;
+  const [kind, setKind] = useState<MistakeKind | "">("");
+  const [slot, setSlot] = useState<Slot | "">("");
+  const mistake = useServerFn(saveMistake);
+  const c = usePerformanceWrite(
+    (data: MistakeInput) => mistake({ data }),
+    () => onSaved(),
+  );
+  const pending = m.isPending || c.isPending;
+  const chips = <K extends string>(
+    name: string,
+    all: Record<K, string>,
+    value: K | "",
+    set: (k: K) => void,
+  ) =>
+    (Object.keys(all) as K[]).map((k) => (
+      <label
+        key={k}
+        className={cn(
+          "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 text-sm",
+          value === k && "border-primary ring-1 ring-primary",
+        )}
+      >
+        <input type="radio" name={name} required checked={value === k} onChange={() => set(k)} />
+        {all[k]}
+      </label>
+    ));
   const choice = (r: Rule) => (
     <label
       key={r.id}
@@ -68,6 +103,19 @@ export function ReportForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (!picked) return;
+        if (customer) {
+          if (kind && slot)
+            c.mutate({
+              store,
+              employee,
+              date,
+              slot,
+              kind,
+              found_by: customer,
+              note: text.trim(),
+            });
+          return;
+        }
         m.mutate({
           store_id: store,
           employee_id: employee,
@@ -104,18 +152,29 @@ export function ReportForm({
           <div key={g.name} className="space-y-1.5">
             <p className="text-xs font-semibold text-muted-foreground">{g.name}</p>
             {g.items.map(choice)}
+            {customer && g.items.some((r) => r.id === rule) && (
+              <div className="space-y-3 rounded-lg bg-muted p-3">
+                <fieldset>
+                  <legend className="mb-1.5 text-sm font-medium">Sai chuyện gì?</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {chips("report-kind", MISTAKES, kind, setKind)}
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend className="mb-1.5 text-sm font-medium">Ca nào?</legend>
+                  <div className="grid grid-cols-3 gap-2">
+                    {chips("report-slot", SHIFT, slot, setSlot)}
+                  </div>
+                </fieldset>
+                <p className="text-xs text-muted-foreground">
+                  Bạn ấy đã tự nhắn nhóm Zalo để ship bù cho khách thì không lập biên bản.
+                </p>
+              </div>
+            )}
           </div>
         ))}
         <div className="space-y-1.5">
           <p className="text-xs font-semibold text-muted-foreground">Ghi ở chỗ khác</p>
-          <button
-            type="button"
-            className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2 text-left text-sm"
-            onClick={onCustomerMistake}
-          >
-            Làm sai, làm thiếu đồ cho khách
-            <span className="shrink-0 font-medium text-primary">Lỗi với khách ›</span>
-          </button>
           <Link
             to="/lich-lam"
             search={{ tab: "cham-cong" }}
@@ -151,8 +210,12 @@ export function ReportForm({
         <Textarea
           id="report-text"
           value={text}
-          maxLength={4000}
-          placeholder="Ví dụ: đã nhắc 2 lần trong ca"
+          maxLength={customer ? 1000 : 4000}
+          placeholder={
+            customer
+              ? "Ví dụ: thiếu trân châu, khách đánh giá 1 sao"
+              : "Ví dụ: đã nhắc 2 lần trong ca"
+          }
           onChange={(e) => setText(e.target.value)}
         />
         <p className="text-xs text-muted-foreground">
@@ -162,11 +225,15 @@ export function ReportForm({
       {person && picked && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
           <b>{person.full_name}</b> · {picked.violation_name}: sẽ bị trừ{" "}
-          <b>{picked.point_deduction} điểm</b> khi biên bản được duyệt.
+          <b>{picked.point_deduction} điểm</b>
+          {customer && " và mất thưởng của ca đó"}
+          {customer && can(access, "violations.approve", store)
+            ? " ngay khi lưu."
+            : " khi biên bản được duyệt."}
         </p>
       )}
-      {m.error && <p role="alert">{m.error}</p>}
-      <Button className="h-11 w-full sm:w-auto" disabled={m.isPending}>
+      {(m.error || c.error) && <p role="alert">{m.error || c.error}</p>}
+      <Button className="h-11 w-full sm:w-auto" disabled={pending}>
         Lưu biên bản
       </Button>
     </form>

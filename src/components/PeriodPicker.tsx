@@ -3,16 +3,14 @@ import { PERIODS, periodOf, periodRange, type Period, type Range } from "@/lib/p
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
-/** Which days a list shows. "Tất cả" is only there where the list can go without days. */
+/** Which days a list shows; no days = everything. */
 export function PeriodPicker({
   value,
   today,
-  all = false,
   onChange,
 }: {
   value: Range;
   today: string;
-  all?: boolean;
   onChange: (r: Range) => void;
 }) {
   const none = !value.from && !value.to;
@@ -38,7 +36,7 @@ export function PeriodPicker({
   return (
     <div role="group" aria-label="Thời gian" className="max-w-2xl space-y-2">
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        {all && chip("Tất cả", none && !own, () => pick({ from: "", to: "" }))}
+        {chip("Tất cả", none && !own, () => pick({ from: "", to: "" }))}
         {(Object.keys(PERIODS) as Period[]).map((p) =>
           chip(PERIODS[p], now === p && !own, () => pick(periodRange(p, today))),
         )}

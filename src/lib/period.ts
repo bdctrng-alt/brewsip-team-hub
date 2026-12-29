@@ -29,10 +29,3 @@ export const periodOf = (r: Range, today: string) =>
     const x = periodRange(p, today);
     return x.from === r.from && x.to === r.to;
   });
-/** The months these days touch, as YYYY-MM. */
-export function monthsOf(r: Range) {
-  const out = [];
-  for (let m = monthOf(r.from); m.from <= r.to; m = monthOf(addDays(m.to, 1)))
-    out.push(m.from.slice(0, 7));
-  return out;
-}

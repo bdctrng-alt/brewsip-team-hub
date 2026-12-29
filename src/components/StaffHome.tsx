@@ -171,20 +171,15 @@ export function StaffHome() {
         <span className="text-sm font-normal text-muted-foreground">nhập, xuất, đồ vừa làm</span>
         <ChevronRight className="ml-auto size-5" />
       </Link>
-      <Link
-        to="/vi-pham"
-        search={{ tab: "loi-khach", status: "", employee: "", from: "", to: "", page: 1, id: "" }}
-        className="mb-4 flex min-h-14 items-center gap-3 rounded-xl border bg-card p-4"
-      >
+      <section className="mb-4 flex items-center gap-3 rounded-xl border bg-card p-4">
         <HandHeart className="size-5 shrink-0" />
-        <span>
-          <span className="block font-semibold">Lỡ làm sai món, thiếu topping?</span>
+        <p>
+          <span className="block font-semibold">Lỡ thiếu món, làm sai cho khách?</span>
           <span className="block text-sm text-muted-foreground">
-            Tự báo ngay, 2 lần đầu trong tháng không trừ điểm
+            Nhắn ngay nhóm Zalo và xin số khách để ship bù. Tự báo thì không trừ điểm.
           </span>
-        </span>
-        <ChevronRight className="ml-auto size-5 shrink-0" />
-      </Link>
+        </p>
+      </section>
       <PaySoFar month={today.slice(0, 7)} />
       <MyShiftBonusCard />
       <MyKpiCard compact />

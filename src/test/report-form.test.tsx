@@ -13,6 +13,8 @@ vi.mock("@tanstack/react-router", async (load) => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="/lich-lam">{children}</a>,
 }));
 vi.mock("@/lib/performance.functions", () => ({ createViolation: vi.fn() }));
+vi.mock("@/lib/customer-mistake.functions", () => ({ saveMistake: vi.fn() }));
+vi.mock("@/components/AuthProvider", () => ({ useAuth: () => ({ access: null }) }));
 vi.mock("@/components/PerformanceUI", () => ({
   usePerformanceWrite: () => ({ mutate, isPending: false, error: null }),
 }));
@@ -35,6 +37,7 @@ const rules = [
   rule("apron", "Không đeo tạp dề", "Đồng phục"),
   rule("off", "Đã tắt", "Đồng phục", { active: false }),
   rule("cup", "Lỗi với khách", "Với khách", { customer_fault: "manager" }),
+  rule("self", "Tự báo", "Với khách", { customer_fault: "self" }),
   rule("tick", "Tick xong nhưng chưa làm", "Checklist", { checklist_fault: "ticked" }),
   rule("other", "Cửa hàng khác", "Đồng phục", { store_id: "s2" }),
   rule("all", "Mọi cửa hàng", "Đồng phục", { store_id: null }),
@@ -44,6 +47,7 @@ beforeEach(() => mutate.mockClear());
 it("groups the faults and leaves out what does not belong here", () => {
   const { groups, attendance } = reportGroups(rules, "s1");
   expect(groups.map((g) => [g.name, g.items.map((r) => r.id)])).toEqual([
+    ["Với khách", ["cup"]],
     ["Đồng phục", ["apron", "all"]],
     ["Vệ sinh", ["dirty"]],
     ["Khác", ["own"]],
@@ -52,7 +56,6 @@ it("groups the faults and leaves out what does not belong here", () => {
 });
 
 it("person, one tap on the fault, save: today and the fault's name are filled in", () => {
-  const customer = vi.fn();
   render(
     <ReportForm
       store="s1"
@@ -63,7 +66,6 @@ it("person, one tap on the fault, save: today and the fault's name are filled in
       ]}
       reportable={["e1"]}
       onSaved={vi.fn()}
-      onCustomerMistake={customer}
     />,
   );
   expect(screen.queryByRole("option", { name: "Quản lý" })).toBeNull();
@@ -77,6 +79,30 @@ it("person, one tap on the fault, save: today and the fault's name are filled in
     incident_date: localDate(),
     description: "Không đeo tạp dề",
   });
-  fireEvent.click(screen.getByRole("button", { name: /Làm sai, làm thiếu đồ/ }));
-  expect(customer).toHaveBeenCalledOnce();
+});
+
+it("a mistake with a customer also asks what and in which shift", () => {
+  render(
+    <ReportForm
+      store="s1"
+      rules={rules}
+      employees={[{ id: "e1", store_id: "s1", full_name: "Lan" }]}
+      onSaved={vi.fn()}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("Ai vi phạm?"), { target: { value: "e1" } });
+  expect(screen.queryByText("Ca nào?")).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: /Lỗi với khách/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /Thiếu topping/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /chiều/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Lưu biên bản" }));
+  expect(mutate).toHaveBeenCalledWith({
+    store: "s1",
+    employee: "e1",
+    date: localDate(),
+    slot: "afternoon",
+    kind: "missing",
+    found_by: "manager",
+    note: "",
+  });
 });
