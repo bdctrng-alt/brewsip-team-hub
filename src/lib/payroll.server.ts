@@ -9,6 +9,8 @@ import type {
   advanceRequestInput,
   advanceSettingsInput,
   advanceStoreInput,
+  MealDay,
+  mealDaysInput,
   MyStorePay,
   myPayInput,
   PayLine,
@@ -39,6 +41,16 @@ export async function readMonth(input: z.infer<typeof payMonthInput>) {
   });
   fail(r.error, "Không tải được bảng lương.");
   return r.data as PayMonth;
+}
+export async function mealDays(input: z.infer<typeof mealDaysInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_payroll_meals", {
+    _store: input.store,
+    _month: input.month,
+    _employee: input.employee,
+  });
+  fail(r.error, "Không tải được các ngày có phụ cấp ăn.");
+  return r.data as MealDay[];
 }
 export async function save(input: z.infer<typeof paySaveInput>) {
   const { supabase } = await caller();

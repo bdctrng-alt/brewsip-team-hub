@@ -433,7 +433,7 @@ function ItemForm({
               </datalist>
               {counted && (
                 <p className="text-xs text-muted-foreground">
-                  Còn ít hơn mức tối thiểu thì món hiện ở Hôm nay, khung Sắp hết. Để trống thì chỉ
+                  Còn ít hơn mức tối thiểu thì món hiện ở Xem kho, khung Sắp hết. Để trống thì chỉ
                   báo khi đã hết.
                 </p>
               )}
@@ -457,7 +457,7 @@ function ItemForm({
     </Dialog>
   );
 }
-/** What goes into one batch. Only for the comparison at Hôm nay; staff never see it. */
+/** What goes into one batch. Only for the comparison at Xem kho; staff never see it. */
 function Recipe({
   batch,
   rows,
@@ -581,7 +581,7 @@ function Recipe({
       </Button>
       {rows.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          Sau khi kiểm hàng, Hôm nay so công thức với lượng hụt thật. App chỉ báo lệch với nguyên
+          Sau khi kiểm hàng, Xem kho so công thức với lượng hụt thật. App chỉ báo lệch với nguyên
           liệu có tích “Chỉ dùng cho món tự làm”.
         </p>
       )}

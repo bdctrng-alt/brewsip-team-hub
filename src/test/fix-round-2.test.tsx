@@ -21,7 +21,7 @@ vi.mock("@/components/AuthProvider", () => ({
 vi.mock("@/components/StoreContext", () => ({
   useStore: () => ({ store: "s", setStore: vi.fn() }),
 }));
-import { ApprovalInbox } from "@/components/ApprovalInbox";
+import { InboxButton } from "@/components/ApprovalInbox";
 import { MyKpiCard } from "@/components/MyKpiCard";
 import { AttendanceMonth } from "@/components/AttendanceMonth";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -40,11 +40,13 @@ beforeEach(() => {
 describe("L16: a failed load is not shown as 'nothing to do'", () => {
   it("approval inbox", async () => {
     call.mockRejectedValue(new Error("Không tải được danh sách việc cần duyệt."));
-    show(<ApprovalInbox />);
+    show(<InboxButton />);
+    fireEvent.click(screen.getByRole("button", { name: "Việc cần bạn duyệt" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Không tải được danh sách");
     call.mockResolvedValue([{ kind: "raise", store_id: "s", store_name: "TP", count: 2 }]);
     fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
     expect(await screen.findByText("Việc cần bạn duyệt (2)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Việc cần bạn duyệt: 2")).toBeInTheDocument();
   });
   it("own KPI", async () => {
     call.mockImplementation(() => Promise.reject(new Error("Không tải được điểm KPI của bạn.")));

@@ -97,6 +97,7 @@ export function StockQuick({
   part,
   late = false,
   compact = false,
+  onDays,
 }: {
   store: string;
   d: StockDay;
@@ -105,6 +106,8 @@ export function StockQuick({
   late?: boolean;
   /** Only the buttons, small: for the Ra ca page. */
   compact?: boolean;
+  /** Goes to the goods of earlier days; only Quản lý and above can see them. */
+  onDays?: () => void;
 }) {
   // null = it is happening now. Goes back to now after every entry, so nobody stays in the past by mistake.
   const [back, setBack] = useState<Back | null>(late ? NOW : null);
@@ -117,8 +120,7 @@ export function StockQuick({
   const [open, setOpen] = useState<Open>(null);
   const [typing, setTyping] = useState<Item | null>(null);
   const made = d.items.filter((i) => i.kind === "made" && i.is_active);
-  // What Quản lý took in from a bill is on their own page; here the bill itself is enough.
-  const came = d.moves.filter((m) => m.action === "in" && !m.by_bill);
+  const came = d.moves.filter((m) => m.action === "in");
   const gone = d.moves.filter((m) => m.action === "waste" || m.action === "out");
   const off = d.must_punch || log.pending || (!!back && !back.time);
   const when = back ? { back } : {};
@@ -127,8 +129,9 @@ export function StockQuick({
     setTyping(null);
     setBack(null);
   };
-  // Quản lý and above take bills in at Hôm nay; Trưởng ca does it here.
-  const leader = d.can_take_bills && !d.can_manage && !d.must_punch;
+  const seesBills = d.can_manage || (d.can_take_bills && !d.must_punch);
+  // The waiting ones, also of earlier days, stand in their own card above.
+  const bills = seesBills ? d.bills.filter((b) => b.done) : d.bills;
   const make = (i: Item, qty: number) => log.run({ item: i, action: "make", qty, ...when });
   return (
     <div className={compact ? "space-y-3" : "space-y-5"}>
@@ -137,20 +140,17 @@ export function StockQuick({
           Quét QR ở quầy và bấm <b>Vào ca</b> trước, rồi mới ghi được.
         </p>
       )}
-      {part === "make" &&
-        !compact &&
-        d.expiring.map((m) => (
-          <Expiring
-            key={m.id}
-            m={m}
-            disabled={d.must_punch || finish.pending}
-            onFinished={() => finish.run(m)}
-            onWaste={() => {
-              const item = d.items.find((i) => i.id === m.item_id);
-              setOpen({ kind: "waste", ...(item ? { item } : {}), batch: m.id });
-            }}
-          />
-        ))}
+      {part === "make" && !compact && d.expiring.length > 0 && (
+        <Expiring
+          moves={d.expiring}
+          disabled={d.must_punch || finish.pending}
+          onFinished={finish.run}
+          onWaste={(m) => {
+            const item = d.items.find((i) => i.id === m.item_id);
+            setOpen({ kind: "waste", ...(item ? { item } : {}), batch: m.id });
+          }}
+        />
+      )}
       <OperationError error={log.error || finish.error} />
       {part === "make" && !compact && made.length > 0 && <MadeToday items={made} moves={d.moves} />}
       <LateBar
@@ -176,10 +176,20 @@ export function StockQuick({
               onClick={() => setOpen({ kind: "in", typing: true })}
             />
           )}
-          {!compact && leader && <BillList d={d} show="waiting" />}
-          {!compact && <BillsSent bills={leader ? d.bills.filter((b) => b.done) : d.bills} />}
-          {!compact && (came.length > 0 || !d.bills.length) && <MoveList moves={came} />}
-          {!compact && <LateList moves={d.late.filter((m) => m.action === "in" && !m.by_bill)} />}
+          {!compact && (
+            <>
+              {seesBills && <BillList d={d} show="waiting" />}
+              <h2 className="font-semibold">Hôm nay đã nhập</h2>
+              <BillsSent bills={bills} />
+              {(came.length > 0 || !bills.length) && <MoveList moves={came} />}
+              <LateList moves={d.late.filter((m) => m.action === "in")} />
+              {onDays && (
+                <Button variant="outline" className="h-12 w-full" onClick={onDays}>
+                  Xem hàng nhập các ngày trước
+                </Button>
+              )}
+            </>
+          )}
         </section>
       )}
       {part === "make" && (
@@ -450,42 +460,60 @@ function BigButton({
   );
 }
 
+/** Batches past or near their time, one line each: a card per batch pushed the buttons off the screen. */
 function Expiring({
-  m,
+  moves,
   disabled,
   onFinished,
   onWaste,
 }: {
-  m: Move;
+  moves: Move[];
   disabled: boolean;
-  onFinished: () => void;
-  onWaste: () => void;
+  onFinished: (m: Move) => void;
+  onWaste: (m: Move) => void;
 }) {
-  const over = m.expires_at! < new Date().toISOString();
+  const now = new Date().toISOString();
   return (
     <section
-      role="note"
-      className={`rounded-xl border p-4 text-sm ${over ? "border-red-300 bg-red-50" : "border-amber-300 bg-amber-50"}`}
+      aria-label="Hết hạn, sắp hết hạn"
+      className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm"
     >
-      <p className="text-base font-semibold">
-        {m.item} {over ? "đã hết hạn" : "sắp hết hạn"}
-      </p>
-      <p>
-        Làm {dmhm(m.at)}, dùng đến {dmhm(m.expires_at!)}
-      </p>
-      <div className="mt-3 flex gap-2">
-        <Button
-          variant="outline"
-          className="min-h-11 flex-1"
-          disabled={disabled}
-          onClick={onFinished}
-        >
-          Đã dùng hết
-        </Button>
-        <Button variant="outline" className="min-h-11 flex-1" disabled={disabled} onClick={onWaste}>
-          Đổ bỏ
-        </Button>
-      </div>
+      <h2 className="font-semibold">Mẻ hết hạn, sắp hết hạn ({moves.length})</h2>
+      <ul className="divide-y divide-amber-200">
+        {moves.map((m) => {
+          const over = m.expires_at! < now;
+          return (
+            <li key={m.id} className="flex items-center justify-between gap-2 py-2">
+              <span className="min-w-0">
+                <span className="block text-base">{m.item}</span>
+                <span className={over ? "text-red-700" : "text-muted-foreground"}>
+                  {over ? "Hết hạn" : "Dùng đến"} {dmhm(m.expires_at!)}
+                </span>
+              </span>
+              <span className="flex shrink-0 gap-1.5">
+                <Button
+                  variant="outline"
+                  className="h-11 px-2.5"
+                  aria-label={`${m.item} đã dùng hết`}
+                  disabled={disabled}
+                  onClick={() => onFinished(m)}
+                >
+                  Dùng hết
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-11 px-2.5"
+                  aria-label={`Đổ bỏ ${m.item}`}
+                  disabled={disabled}
+                  onClick={() => onWaste(m)}
+                >
+                  Đổ bỏ
+                </Button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -539,9 +567,11 @@ function MoveList({ moves }: { moves: Move[] }) {
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-xs text-muted-foreground">
-        Ghi nhầm thì bấm Hoàn tác trong 10 phút. Sau đó nhờ quản lý sửa.
-      </p>
+      {moves.some((m) => m.can_undo) && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Ghi nhầm thì bấm Hoàn tác trong 10 phút. Sau đó nhờ quản lý sửa.
+        </p>
+      )}
     </>
   );
 }

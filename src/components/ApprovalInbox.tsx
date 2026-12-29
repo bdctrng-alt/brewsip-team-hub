@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useNavigate } from "@tanstack/react-router";
-import { ClipboardList, ChevronRight } from "lucide-react";
+import { Bell, ChevronRight } from "lucide-react";
 import { getInbox } from "@/lib/inbox.functions";
 import {
   INBOX,
@@ -21,6 +21,11 @@ import { jumpTo } from "@/lib/jump";
 import { useAuth } from "@/components/AuthProvider";
 import { useStore } from "@/components/StoreContext";
 import { LoadError } from "@/components/LoadError";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { isFrontline } from "@/lib/access";
+import { reopenPage } from "@/lib/reopen";
+import { confirmLeave, setUnsaved } from "@/lib/unsaved";
 
 /** The first month with something of this kind still waiting; "" = let the page open on this month. */
 function useWaitingMonth() {
@@ -58,6 +63,9 @@ export function useOpenInbox() {
   const waitingMonth = useWaitingMonth();
   const [opening, setOpening] = useState("");
   const open = async (r: InboxItem) => {
+    // Asked once here, not again by the store switch and by the page.
+    if (!confirmLeave()) return;
+    setUnsaved(false);
     let { href } = INBOX[r.kind];
     if (isMonthly(r.kind) && r.store_id) {
       setOpening(keyOf(r));
@@ -70,20 +78,26 @@ export function useOpenInbox() {
     // Counted per store, so that store is what has to be on screen; no store = the whole chain.
     const target = r.store_id ?? "all";
     if (store !== target) setStore(target);
-    void navigate({ href });
+    const here = window.location.pathname === href.split("?")[0];
+    await navigate({ href });
     jumpTo(r.kind);
+    // Already on that page: its tabs, day and folded rows start over, as when coming from another page.
+    if (here) reopenPage();
   };
   return { opening, open };
 }
 
 /**
- * Owner 2026-12-20: everything waiting for a Quản lý-or-higher decision, on Tổng quan.
+ * Owner 2026-12-20: everything waiting for a Quản lý-or-higher decision. Owner 2026-12-29: not a box
+ * on Tổng quan but one button with the number in the top bar, so the next thing is a tap away on any page.
  * Counts come from the database (SQL 44) with the same rules as each "Duyệt" button, so a
  * person only sees what they may decide. A row switches to that store and jumps to the first thing waiting.
+ * Every save refreshes the number (router.tsx). Nhân viên / Trưởng ca see the button only when they have something.
  */
-export function ApprovalInbox() {
+export function InboxButton() {
   const { access } = useAuth();
   const { opening, open } = useOpenInbox();
+  const [shown, setShown] = useState(false);
   const fetch = useServerFn(getInbox);
   const q = useQuery({
     queryKey: ["v1-inbox", access?.userId],
@@ -92,44 +106,78 @@ export function ApprovalInbox() {
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
   });
   const rows = inboxRows(q.data ?? []);
-  if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
-  if (!rows.length) return null;
   const total = rows.reduce((n, r) => n + r.count, 0);
+  if (!access || (!total && isFrontline(access))) return null;
   return (
-    <section
-      aria-label="Cần duyệt"
-      className="mb-5 rounded-xl border border-blue-300 bg-blue-50 p-4 dark:bg-blue-950/30"
+    <Popover
+      open={shown}
+      onOpenChange={(v) => {
+        setShown(v);
+        if (v) void q.refetch();
+      }}
     >
-      <h2 className="mb-2 flex items-center gap-2 font-semibold">
-        <ClipboardList className="size-5" /> Việc cần bạn duyệt ({total})
-      </h2>
-      <ul className="divide-y rounded-lg border bg-card">
-        {rows.map((r) => (
-          <li key={keyOf(r)}>
-            <button
-              type="button"
-              disabled={!!opening}
-              onClick={() => void open(r)}
-              className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-accent focus-visible:outline-2"
-            >
-              <span className="grid min-w-7 place-items-center rounded-full bg-blue-600 px-2 py-0.5 text-xs font-bold text-white">
-                {r.count}
-              </span>
-              <span className="flex-1">
-                {INBOX[r.kind].label}
-                <span className="block text-xs text-muted-foreground">
-                  {opening === keyOf(r)
-                    ? "Đang mở…"
-                    : [r.store_name, r.note].filter(Boolean).join(" · ")}
-                </span>
-              </span>
-              <ChevronRight className="size-4 text-muted-foreground" />
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative mr-1 size-10 shrink-0"
+          aria-label={total ? `Việc cần bạn duyệt: ${total}` : "Việc cần bạn duyệt"}
+        >
+          <Bell className="mt-1 size-6" />
+          {total > 0 && (
+            <span className="absolute left-5 top-0 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white">
+              {total > 99 ? "99+" : total}
+            </span>
+          )}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        collisionPadding={12}
+        className="flex max-h-[min(var(--radix-popover-content-available-height),36rem)] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden p-0"
+      >
+        <h2 className="border-b px-4 py-3 font-semibold">
+          Việc cần bạn duyệt{total > 0 && ` (${total})`}
+        </h2>
+        {q.error ? (
+          <div className="p-3">
+            <LoadError text={q.error.message} onRetry={() => void q.refetch()} />
+          </div>
+        ) : !rows.length ? (
+          <p role="status" className="px-4 py-5 text-sm text-muted-foreground">
+            {q.isPending ? "Đang tải…" : "Không còn việc nào chờ bạn duyệt."}
+          </p>
+        ) : (
+          <ul className="divide-y overflow-y-auto overscroll-contain">
+            {rows.map((r) => (
+              <li key={keyOf(r)}>
+                <button
+                  type="button"
+                  disabled={!!opening}
+                  onClick={() => void open(r).then(() => setShown(false))}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-accent focus-visible:outline-2"
+                >
+                  <span className="grid min-w-7 place-items-center rounded-full bg-blue-600 px-2 py-0.5 text-xs font-bold text-white">
+                    {r.count}
+                  </span>
+                  <span className="flex-1">
+                    {INBOX[r.kind].label}
+                    <span className="block text-xs text-muted-foreground">
+                      {opening === keyOf(r)
+                        ? "Đang mở…"
+                        : [r.store_name, r.note].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  <ChevronRight className="size-4 text-muted-foreground" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

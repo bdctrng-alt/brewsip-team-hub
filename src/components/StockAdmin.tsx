@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import { LoadError } from "./LoadError";
 import { BillList } from "./StockBills";
+import { DayNav } from "./StockDayNav";
 import { OperationError } from "./OperationalUI";
-import { AmountFields, CARD, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
+import { AmountFields, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
 import { MorningResult } from "./StockMorning";
 import { CountLeft, CountUsed } from "./StockResult";
 import { useSave } from "./useSave";
@@ -14,7 +15,6 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { dmhm, hm } from "@/lib/checklist";
-import { addDays, dayLabel, shortDate } from "@/lib/schedule";
 import {
   ACTIONS,
   amount,
@@ -45,19 +45,32 @@ type Fixing =
   | { kind: "reopen"; count: string }
   | null;
 
-/** Everything written down on one day, for Quản lý and above. */
+/** The rows of one day; the key also opens one from a link (?mo=in). */
+type Part = Action | "left" | "used" | "low" | "cups" | "late" | "outs" | "changes";
+/** The first few names, so that a closed row already says what is in it. */
+const names = (list: { item: string }[]) => [...new Set(list.map((x) => x.item))].join(", ");
+
+/**
+ * One day of the store for Quản lý and above: one date on top, one row per subject with its
+ * outcome, details with a tap (Owner 2026-12-29: the long page was "không hợp lý").
+ */
 export function StockToday({
   store,
   date,
+  first,
   onDate,
 }: {
   store: string;
   date: string | undefined;
+  /** The row that is open at the start. */
+  first?: string | undefined;
   onDate: (d: string) => void;
 }) {
   const day = useStockDay(store, date);
   const report = useStockReport(store, date);
   const [fixing, setFixing] = useState<Fixing>(null);
+  // Kept here, so that a row stays open while going from day to day.
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(first ? [first] : []));
   const error = day.error ?? report.error;
   if (error)
     return (
@@ -73,182 +86,250 @@ export function StockToday({
   const d = day.data;
   const r = report.data;
   const isToday = d.date === d.today;
-  const empty = (["in", "make", "waste"] as const)
-    .filter((a) => !d.moves.some((m) => m.action === a))
-    .map((a) => ({ in: "nhập hàng", make: "đã làm", waste: "hỏng, đổ bỏ" })[a]);
+  const need = r.need.filter((n) => n.why);
+  const counted = r.lines.length;
+  const items = counted + (r.missing?.length ?? 0);
+  const fold = (id: Part) => ({
+    open: open.has(id),
+    onOpen: (o: boolean) =>
+      setOpen((was) => {
+        if (was.has(id) === o) return was;
+        const next = new Set(was);
+        if (o) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+  });
+  const moves = (a: Action) => {
+    const list = d.moves.filter((m) => m.action === a);
+    const bills = a === "in" && d.bills.some((b) => b.done);
+    // Rare ones only show when there is something in them.
+    if (!list.length && !bills && (a === "out" || a === "last")) return null;
+    return (
+      <Fold
+        key={a}
+        title={TITLES[a]}
+        sub={names(list)}
+        value={
+          list.length
+            ? a === "in"
+              ? `${new Set(list.map((m) => m.item_id)).size} món`
+              : `${list.length} lần`
+            : "Chưa ghi"
+        }
+        muted={!list.length}
+        {...fold(a)}
+      >
+        {!list.length && <p className="text-sm text-muted-foreground">Ngày này chưa ghi gì.</p>}
+        {list.map((m) => (
+          <Row
+            key={m.id}
+            title={m.item}
+            sub={moveInfo(m)}
+            value={a === "last" ? "" : amount(m)}
+            red={m.ordered !== null && m.qty < m.ordered}
+            onFix={() => setFixing({ kind: "move", m })}
+          />
+        ))}
+        {bills && <BillList d={d} show="done" />}
+      </Fold>
+    );
+  };
   return (
     <div className="space-y-4">
       <DayNav date={d.date} today={d.today} onDate={onDate} />
       <BillList d={d} show="waiting" />
-      <MorningResult r={r.morning} date={d.date} today={isToday} />
-      <div data-jump="no_count">
-        <CountLeft
-          key={`left${d.date}`}
-          r={r}
-          today={isToday}
-          onFix={(l, count) => setFixing({ kind: "line", l, count })}
-          onReopen={(count) => setFixing({ kind: "reopen", count })}
-          onDate={onDate}
-        />
-      </div>
-      <CountUsed key={`used${d.date}`} r={r} today={isToday} />
-      {isToday && <Running need={r.need.filter((n) => n.why)} />}
-      {(["in", "make", "waste", "out", "last"] as Action[]).map((a) => {
-        const list = d.moves.filter((m) => m.action === a);
-        return (
-          list.length > 0 && (
-            <Block key={a} title={`${TITLES[a]} (${list.length})`}>
-              {list.map((m) => (
-                <Row
-                  key={m.id}
-                  title={m.item}
-                  sub={moveInfo(m)}
-                  value={a === "last" ? "" : amount(m)}
-                  red={m.ordered !== null && m.qty < m.ordered}
-                  onFix={() => setFixing({ kind: "move", m })}
-                />
-              ))}
-            </Block>
-          )
-        );
-      })}
-      {empty.length > 0 && (
-        <p className="px-1 text-sm text-muted-foreground">Chưa ghi gì: {empty.join(", ")}.</p>
-      )}
-      {d.late.length > 0 && (
-        <Block title={`Ghi bù cho hôm trước (${d.late.length})`}>
-          {d.late.map((m) => (
-            <Row
-              key={m.id}
-              title={m.item}
-              sub={`${ACTIONS[m.action]}, ${moveInfo(m)}`}
-              value={amount(m)}
-              onFix={() => setFixing({ kind: "move", m })}
-            />
-          ))}
-        </Block>
-      )}
-      {r.outs.length > 0 && (
-        <Block title="Ra ca đã xác nhận ghi đủ">
-          {r.outs.map((o) => (
-            <p key={o.id} className="border-t py-2 text-sm first-of-type:border-0">
-              {o.by}, {hm(o.at)}
-              {o.no_count && (
-                <span className="block text-amber-800">Chưa kiểm hàng: {o.no_count}</span>
-              )}
-            </p>
-          ))}
-        </Block>
-      )}
-      <BillList d={d} show="done" />
-      {r.changes.length > 0 && (
-        <Block title="Lịch sử sửa">
-          <ul className="space-y-2 text-sm">
-            {r.changes.map((c) => (
-              <li key={c.id}>
-                {changeText(c)}
-                <span className="block text-muted-foreground">
-                  {c.by}, {dmhm(c.at)}
-                  {c.reason && `. Lý do: ${c.reason}`}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Block>
-      )}
-      {fixing && <FixForm f={fixing} onClose={() => setFixing(null)} />}
-    </div>
-  );
-}
-/** One day at a time with the arrows; the day in the middle opens the calendar. */
-function DayNav({
-  date,
-  today,
-  onDate,
-}: {
-  date: string;
-  today: string;
-  onDate: (d: string) => void;
-}) {
-  const near = date === today ? "Hôm nay" : date === addDays(today, -1) ? "Hôm qua" : "";
-  return (
-    <div className="flex items-center gap-2" role="group" aria-label="Xem ngày">
-      <Button
-        variant="outline"
-        className="size-12 shrink-0 px-0"
-        aria-label="Ngày trước"
-        onClick={() => onDate(addDays(date, -1))}
-      >
-        <ChevronLeft />
-      </Button>
-      <label className="relative flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-md border bg-card focus-within:ring-2 focus-within:ring-ring">
-        <CalendarDays aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate">
-          {near && <b>{near}, </b>}
-          {near ? shortDate(date) : dayLabel(date)}
-        </span>
-        <input
-          type="date"
-          aria-label="Chọn ngày"
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
-          value={date}
-          max={today}
-          onClick={(e) => {
-            try {
-              e.currentTarget.showPicker();
-            } catch {
-              // Older browsers open it by themselves.
+      <div className="divide-y rounded-xl border bg-card">
+        {isToday && (
+          <Fold
+            title="Sắp hết"
+            sub={names(need)}
+            value={need.length ? `${need.length} món` : "Không có"}
+            muted={!need.length}
+            alert={need.length > 0}
+            {...fold("low")}
+          >
+            <Running need={need} />
+          </Fold>
+        )}
+        {(["in", "make", "waste", "out", "last"] as const).map(moves)}
+        <Fold
+          title="Còn lại trong kho"
+          sub={r.count_id ? `${r.counted_by} kiểm lúc ${hm(r.counted_at!)}` : ""}
+          value={
+            !r.count_id ? "Chưa kiểm" : counted < items ? `${counted}/${items} món` : `${items} món`
+          }
+          muted={!r.count_id}
+          data-jump="no_count"
+          {...fold("left")}
+        >
+          <CountLeft
+            key={`left${d.date}`}
+            r={r}
+            today={isToday}
+            onFix={(l, count) => setFixing({ kind: "line", l, count })}
+            onReopen={(count) => setFixing({ kind: "reopen", count })}
+            onDate={onDate}
+          />
+        </Fold>
+        <Fold
+          title="Nguyên liệu đã dùng"
+          sub=""
+          value={r.count_id ? "Xem" : "Chưa có số"}
+          muted={!r.count_id}
+          {...fold("used")}
+        >
+          <CountUsed key={`used${d.date}`} r={r} today={isToday} />
+        </Fold>
+        {r.morning && (r.morning.at || isToday) && (
+          <Fold
+            title="Cốc lẻ: sáng so với tối"
+            sub=""
+            value={
+              !r.morning.at ? "Chưa đếm" : r.morning.lines.some((l) => l.diff) ? "Có lệch" : "Xem"
             }
-          }}
-          onChange={(e) => e.target.value && onDate(e.target.value)}
-        />
-      </label>
-      <Button
-        variant="outline"
-        className="size-12 shrink-0 px-0"
-        aria-label="Ngày sau"
-        disabled={date >= today}
-        onClick={() => onDate(addDays(date, 1))}
-      >
-        <ChevronRight />
-      </Button>
-      {near !== "Hôm nay" && (
-        <Button variant="outline" className="h-12 shrink-0 px-3" onClick={() => onDate(today)}>
-          Hôm nay
-        </Button>
-      )}
+            muted={!r.morning.at}
+            alert={r.morning.lines.some((l) => l.diff)}
+            {...fold("cups")}
+          >
+            <MorningResult r={r.morning} date={d.date} today={isToday} />
+          </Fold>
+        )}
+        {d.late.length > 0 && (
+          <Fold
+            title="Ghi bù cho hôm trước"
+            sub={names(d.late)}
+            value={`${d.late.length} lần`}
+            {...fold("late")}
+          >
+            {d.late.map((m) => (
+              <Row
+                key={m.id}
+                title={m.item}
+                sub={`${ACTIONS[m.action]}, ${moveInfo(m)}`}
+                value={amount(m)}
+                onFix={() => setFixing({ kind: "move", m })}
+              />
+            ))}
+          </Fold>
+        )}
+        {r.outs.length > 0 && (
+          <Fold
+            title="Ra ca đã xác nhận ghi đủ"
+            sub=""
+            value={`${r.outs.length} người`}
+            {...fold("outs")}
+          >
+            {r.outs.map((o) => (
+              <p key={o.id} className="border-t py-2 text-sm first-of-type:border-0">
+                {o.by}, {hm(o.at)}
+                {o.no_count && (
+                  <span className="block text-amber-800">Chưa kiểm hàng: {o.no_count}</span>
+                )}
+              </p>
+            ))}
+          </Fold>
+        )}
+        {r.changes.length > 0 && (
+          <Fold title="Lịch sử sửa" sub="" value={`${r.changes.length} lần`} {...fold("changes")}>
+            <ul className="space-y-2 text-sm">
+              {r.changes.map((c) => (
+                <li key={c.id}>
+                  {changeText(c)}
+                  <span className="block text-muted-foreground">
+                    {c.by}, {dmhm(c.at)}
+                    {c.reason && `. Lý do: ${c.reason}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Fold>
+        )}
+      </div>
+      {fixing && <FixForm f={fixing} onClose={() => setFixing(null)} />}
     </div>
   );
 }
 const TITLES: Record<Action, string> = {
   ...ACTIONS,
   in: "Hàng đã nhập",
-  make: "Đã ủ, đã làm",
-  waste: "Hàng xuất: hỏng, đổ bỏ",
-  out: "Hàng xuất: chuyển sang quán kia",
+  make: "Đã làm",
+  waste: "Hỏng, đổ bỏ",
+  out: "Chuyển sang quán kia",
 };
+
+/** One row: subject on the left, outcome on the right. The cards inside lose their frame and title. */
+function Fold({
+  title,
+  sub,
+  value,
+  muted = false,
+  alert = false,
+  "data-jump": jump,
+  open,
+  onOpen,
+  children,
+}: {
+  title: string;
+  sub: string;
+  value: string;
+  muted?: boolean;
+  alert?: boolean;
+  "data-jump"?: string;
+  open: boolean;
+  onOpen: (o: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      className="group"
+      open={open}
+      data-jump={jump}
+      onToggle={(e) => onOpen(e.currentTarget.open)}
+    >
+      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-2 [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">{title}</span>
+          {sub && (
+            <span className="block truncate text-sm text-muted-foreground group-open:hidden">
+              {sub}
+            </span>
+          )}
+        </span>
+        <span
+          className={`shrink-0 text-sm ${muted ? "text-muted-foreground" : alert ? "font-semibold text-red-700" : "font-semibold"}`}
+        >
+          {value}
+        </span>
+        <ChevronDown
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <div className="px-4 pb-4 [&>section]:border-0 [&>section]:p-0 [&>section]:shadow-none [&>section[data-plain]>h2]:hidden">
+        {children}
+      </div>
+    </details>
+  );
+}
 
 /** Everything that is out or below its level. Only to look at: ordering stays outside the app (Owner 2026-12-25). */
 function Running({ need }: { need: Need[] }) {
   if (!need.length)
-    return <p className="px-1 text-sm text-muted-foreground">Không có món nào sắp hết.</p>;
-  return (
-    <Block title={`Sắp hết (${need.length} món)`}>
-      {need.map((n) => (
-        <p
-          key={n.item_id}
-          className="flex justify-between gap-3 border-t py-2 text-sm first-of-type:border-0"
-        >
-          <span className="text-base">{n.item}</span>
-          <span
-            className={`text-right ${n.why === "out" ? "font-medium text-red-700" : "text-muted-foreground"}`}
-          >
-            {why(n)}
-          </span>
-        </p>
-      ))}
-    </Block>
-  );
+    return <p className="text-sm text-muted-foreground">Không có món nào sắp hết.</p>;
+  return need.map((n) => (
+    <p
+      key={n.item_id}
+      className="flex justify-between gap-3 border-t py-2 text-sm first-of-type:border-0"
+    >
+      <span className="text-base">{n.item}</span>
+      <span
+        className={`text-right ${n.why === "out" ? "font-medium text-red-700" : "text-muted-foreground"}`}
+      >
+        {why(n)}
+      </span>
+    </p>
+  ));
 }
 const changeText = (c: Change) =>
   c.what === "count_reopen"
@@ -257,14 +338,6 @@ const changeText = (c: Change) =>
       ? `Bỏ lần ghi ${c.item} ${c.old}`
       : `Sửa ${c.item} từ ${c.old} thành ${c.new}`;
 
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className={CARD} aria-label={title}>
-      <h2 className="mb-1 font-semibold">{title}</h2>
-      {children}
-    </section>
-  );
-}
 function Row({
   title,
   sub,

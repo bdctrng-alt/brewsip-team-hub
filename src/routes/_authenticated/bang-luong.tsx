@@ -36,6 +36,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { LoadError } from "@/components/LoadError";
+import { MealDays } from "@/components/MealDays";
 import { MonthNotOver } from "@/components/MonthNotOver";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -268,7 +269,7 @@ function Sheet({ d }: { d: PayMonth }) {
                 </td>
                 <td className="p-2 text-right" data-label="Phụ cấp ăn">
                   {vnd(l.meal_pay)}
-                  <div className="text-xs text-muted-foreground">{l.meal_count} bữa</div>
+                  <MealDays l={l} store={d.store_id} month={d.month} />
                 </td>
                 <td className="p-2 text-right" data-label="Thưởng">
                   {vnd(l.bonus)}
@@ -395,6 +396,8 @@ function Sheet({ d }: { d: PayMonth }) {
 }
 
 function Payslip({ l }: { l: PayLine }) {
+  const { access } = useAuth();
+  const store = access?.stores.find((s) => s.store_name === l.store_name)?.id;
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-1 border-t py-2 text-sm first:border-t-0 sm:grid-cols-4">
       {l.month && (
@@ -416,7 +419,8 @@ function Payslip({ l }: { l: PayLine }) {
       <dd>{vnd(l.ot_pay)}</dd>
       <dt className="text-muted-foreground">Phụ cấp ăn</dt>
       <dd>
-        {vnd(l.meal_pay)} ({l.meal_count} bữa)
+        {vnd(l.meal_pay)}
+        <MealDays l={l} store={store} month={l.month} />
       </dd>
       <dt className="text-muted-foreground">Thưởng tháng</dt>
       <dd>{vnd(l.bonus)}</dd>

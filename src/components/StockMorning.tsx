@@ -199,7 +199,7 @@ export function MorningResult({
   if (!r || (!r.at && !today)) return null;
   const night = dm(addDays(date, -1));
   return (
-    <section className={CARD} aria-label="Cốc lẻ trên kệ" data-jump="cup_diff">
+    <section className={CARD} aria-label="Cốc lẻ trên kệ" data-jump="cup_diff" data-plain>
       <h2 className="text-lg font-semibold">Cốc lẻ trên kệ: sáng so với tối</h2>
       {!r.at ? (
         <p className="text-sm text-muted-foreground">Sáng nay chưa ai đếm.</p>

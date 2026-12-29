@@ -5,9 +5,13 @@ import { notifySaved } from "./lib/saved-toast";
 
 export const getRouter = () => {
   // One client per request: a module-level QueryClient leaks cached data between SSR requests.
-  const queryClient = new QueryClient({
+  const queryClient: QueryClient = new QueryClient({
     mutationCache: new MutationCache({
-      onSuccess: (data, _vars, _ctx, mutation) => notifySaved(data, !!mutation.meta?.["quiet"]),
+      onSuccess: (data, _vars, _ctx, mutation) => {
+        notifySaved(data, !!mutation.meta?.["quiet"]);
+        // The number on the bell is on every page: whatever was just approved must leave it.
+        void queryClient.invalidateQueries({ queryKey: ["v1-inbox"] });
+      },
     }),
   });
 

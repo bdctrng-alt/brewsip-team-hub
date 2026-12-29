@@ -19,7 +19,9 @@ import {
   vnDateTime,
 } from "@/lib/performance";
 import { can } from "@/lib/access";
+import { getMistakes, removeMistake } from "@/lib/customer-mistake.functions";
 import { useAuth } from "./AuthProvider";
+import { ConfirmButton } from "./ConfirmButton";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -203,6 +205,23 @@ export function ViolationDetail({
     !own &&
     can(access, "violations.approve", r.store_id) &&
     (r.reported_by !== access?.userId || !!access?.owner);
+  // A mistake with a customer counts at once, so whoever wrote it by mistake can take it back.
+  const listFn = useServerFn(getMistakes);
+  const maybe =
+    !!r && r.status === "approved" && !own && can(access, "violations.approve", r.store_id);
+  const month = r?.incident_date.slice(0, 7) ?? "";
+  const mistakes = useQuery({
+    queryKey: ["v1-violation", "mistakes", access?.userId, r?.store_id, month],
+    queryFn: () => listFn({ data: { store: r!.store_id, month } }),
+    enabled: maybe,
+    retry: false,
+  });
+  const mistake =
+    maybe && mistakes.data?.can_manage
+      ? mistakes.data.items.find((m) => m.violation_id === id)
+      : undefined;
+  const removeFn = useServerFn(removeMistake);
+  const rm = usePerformanceWrite((mid: string) => removeFn({ data: { id: mid } }));
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5" aria-label="Chi tiết biên bản">
       <div className="flex justify-between gap-2">
@@ -350,7 +369,20 @@ export function ViolationDetail({
               </Button>
             </div>
           )}
-          {(d.error || x.error || c.error) && <p role="alert">{d.error || x.error || c.error}</p>}
+          {mistake && !canCancel && (
+            <ConfirmButton
+              variant="outline"
+              label="Ghi nhầm, hủy biên bản"
+              title="Hủy biên bản ghi nhầm?"
+              disabled={rm.isPending}
+              onConfirm={() => rm.mutate(mistake.id)}
+            >
+              <p>Bạn ấy được trả lại {mistake.points} điểm và thưởng của ca đó.</p>
+            </ConfirmButton>
+          )}
+          {(d.error || x.error || c.error || rm.error) && (
+            <p role="alert">{d.error || x.error || c.error || rm.error}</p>
+          )}
           {r.status === "pending" &&
             (own ||
               r.reported_by === access?.userId ||

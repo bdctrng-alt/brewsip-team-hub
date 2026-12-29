@@ -39,7 +39,7 @@ export function CountLeft({
   const title = "Kiểm hàng: còn lại";
   if (!id)
     return (
-      <section className={CARD} aria-label={title}>
+      <section className={CARD} aria-label={title} data-plain>
         <h2 className="mb-1 text-lg font-semibold">{title}</h2>
         <p className="text-sm text-muted-foreground">
           {today ? "Hôm nay chưa ai kiểm hàng." : "Ngày này không có kiểm hàng."}
@@ -61,7 +61,7 @@ export function CountLeft({
     URL.revokeObjectURL(url);
   };
   return (
-    <section className={CARD} aria-label={title}>
+    <section className={CARD} aria-label={title} data-plain>
       <h2 className="text-lg font-semibold">{title}</h2>
       <p className="text-sm text-muted-foreground">
         {r.counted_by} kiểm lúc {hm(r.counted_at!)}, {r.lines.length}
@@ -142,12 +142,15 @@ export function CountLeft({
   );
 }
 
+/** 0.05 is what still shows as 0,1; of cups even a single one shows. */
+const usedLines = (r: StockReport) =>
+  r.lines.filter((l) => (pieces(l, l.used) ?? (l.used ?? 0) / 0.05) >= 1);
+
 /** What is gone since the count before: amounts only, nothing is judged, as the app does not know the cups sold (Owner 2026-12-25). */
 export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
   const [all, setAll] = useState(false);
   const title = "Nguyên liệu đã dùng";
-  // 0.05 is what still shows as 0,1; of cups even a single one shows.
-  const lines = r.lines.filter((l) => (pieces(l, l.used) ?? (l.used ?? 0) / 0.05) >= 1);
+  const lines = usedLines(r);
   const shown = all ? lines : lines.slice(0, SHORT);
   // Loose grams were counted, but nobody said how many make one pack.
   const unset = r.lines.filter((l) => l.total === null);
@@ -167,7 +170,7 @@ export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
           : ""
         : "Không món nào vơi đi so với lần kiểm trước.";
   return (
-    <section className={CARD} aria-label={title}>
+    <section className={CARD} aria-label={title} data-plain>
       <h2 className="text-lg font-semibold">{title}</h2>
       {text && <p className="text-sm text-muted-foreground">{text}</p>}
       <ul className="mt-2 divide-y">
