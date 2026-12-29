@@ -9,10 +9,11 @@ import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { can } from "@/lib/access";
-import { listChecklists } from "@/lib/operations.functions";
+import { deleteTemplate, listChecklists } from "@/lib/operations.functions";
 import { kinds, weekdayText, type Template } from "@/lib/operations";
 import { TemplateForm } from "@/components/ChecklistForms";
-import { OperationError, Pagination } from "@/components/OperationalUI";
+import { OperationError, Pagination, useOperationalWrite } from "@/components/OperationalUI";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { ChecklistDay, useChecklistDay } from "@/components/ChecklistDay";
 import { ChecklistBacklog } from "@/components/ChecklistBacklog";
 import { MorningReminder } from "@/components/StockMorning";
@@ -223,6 +224,9 @@ function Checklists() {
                           Sửa mẫu
                         </Button>
                       )}
+                      {can(access, "content.manage", t.store_id) && !t.is_active && (
+                        <DeleteTemplate t={t} />
+                      )}
                     </div>
                   </article>
                 ))}
@@ -250,6 +254,27 @@ function Checklists() {
           onClose={() => setEdit(undefined)}
         />
       )}
+    </>
+  );
+}
+/** SQL 102. Only for a template that is switched off, so a list staff use cannot disappear by a slip. */
+export function DeleteTemplate({ t }: { t: Template }) {
+  const run = useServerFn(deleteTemplate);
+  const del = useOperationalWrite((data: { id: string; store_id: string }) => run({ data }));
+  return (
+    <>
+      <ConfirmButton
+        label="Xóa mẫu"
+        title={`Xóa mẫu “${t.name}”?`}
+        variant="ghost"
+        disabled={del.isPending}
+        onConfirm={() => del.mutate({ id: t.id, store_id: t.store_id })}
+      >
+        <p>
+          Mẫu sẽ không còn trong danh sách. Checklist và điểm của các ngày đã qua vẫn giữ nguyên.
+        </p>
+      </ConfirmButton>
+      <OperationError error={del.error} />
     </>
   );
 }

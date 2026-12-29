@@ -54,6 +54,10 @@ export const saveTemplate = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(templateInput)
   .handler(async ({ data }) => (await import("./operations.server")).writeTemplate(data));
+export const deleteTemplate = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(z.object({ id: z.uuid(), store_id: z.uuid() }))
+  .handler(async ({ data }) => (await import("./operations.server")).removeTemplate(data));
 export const startShift = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(
