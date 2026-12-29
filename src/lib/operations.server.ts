@@ -196,6 +196,8 @@ export async function readChecklists(input: {
   let t = supabase
     .from("checklist_templates")
     .select("*", { count: "exact" })
+    .is("deleted_at", null)
+    .order("is_active", { ascending: false })
     .order("updated_at", { ascending: false })
     .order("id")
     .range((page - 1) * 20, page * 20 - 1);
@@ -231,6 +233,24 @@ export async function writeTemplate(input: TemplateInput) {
     "Không lưu được mẫu. Không được xóa hạng mục đã dùng; tải lại nếu phiên bản đã đổi.",
   );
   return r.data as Template;
+}
+/** SQL 102: only leaves the list. The row and every past day stay; one in use must be switched off first. */
+export async function removeTemplate(input: { id: string; store_id: string }) {
+  const { supabase, access } = await caller();
+  if (!can(access, "content.manage", input.store_id))
+    throw new Error("Không có quyền quản lý mẫu checklist.");
+  const r = await supabase
+    .from("checklist_templates")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("id", input.id)
+    .eq("store_id", input.store_id)
+    .eq("is_active", false)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+  failure(r.error, "Không xóa được mẫu.");
+  if (!r.data) throw new Error("Mẫu này đang dùng hoặc đã xóa rồi. Tải lại trang rồi thử lại.");
+  return { id: r.data.id as string };
 }
 export async function startRun(input: { template_id: string; run_date: string; shift: string }) {
   const { supabase, access } = await caller();

@@ -444,3 +444,6 @@ Staging (gives back 360e946b…). Production: 2026-12-28, v1_84_94_release.
 
 ## Việc không cho làm trước (101) — on Staging and Production 2026-12-29 (migration v1_101_checklist_not_early on both, backup_pre_101_20261229)
 `101-checklist-not-early.draft.sql` (inverse `101-checklist-not-early.rollback.draft.sql`), Owner 2026-12-29. Runs after 98. A task in a template may carry `no_early` (opens when its shift starts) and `open_from` ("16:30", only with `no_early`; an hour after the end of the shift falls back to its start). The hour is written to `checklist_tasks.opens_at` when the day's list is made; until then `v1_cl_finish` refuses the tick for everybody. Tasks without it can be done early as before. SQL first or the app first: without the SQL the app shows nothing new.
+
+## Xóa mẫu checklist không dùng (102) — on Staging and Production 2026-12-29 (migration v1_102_delete_template on both, backup_pre_102_20261229)
+`102-delete-template.draft.sql` (inverse `102-delete-template.rollback.draft.sql`), Owner 2026-12-29. Adds `checklist_templates.deleted_at`, only possible on a template that is switched off. "Mẫu checklist" leaves those rows out; the row, its versions, past runs and tasks stay. **SQL before the app**: the list reads the new column.

@@ -127,6 +127,11 @@ export function TemplateForm({
             />
             Đang dùng mẫu này
           </label>
+          {template?.is_active && (
+            <p className="text-xs text-muted-foreground">
+              Muốn xóa mẫu thì bỏ tick ô này và lưu lại, sau đó nút Xóa mẫu sẽ hiện ngoài danh sách.
+            </p>
+          )}
           {form.items.map((item, index) => (
             <fieldset key={item.id} className="space-y-3 rounded-lg border p-3">
               <legend className="px-1 text-sm">Việc {index + 1}</legend>

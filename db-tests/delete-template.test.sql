@@ -1,0 +1,22 @@
+-- "Xóa mẫu" (SQL 102). Clock: Wednesday 23/12/2026 10:00 (Vietnam). Store 6201: 621 Nhân viên, 623 Quản lý; 624 Quản lý of store 6202.
+select set_config('request.jwt.claim.sub','',false);
+set session_replication_role=replica;
+insert into auth.users(id) select u(g) from unnest(array[621,623,624]) g; insert into profiles(id,full_name) select u(g),'P'||g from unnest(array[621,623,624]) g on conflict do nothing;
+insert into stores(id,store_code,store_name) values(u(6201),'DT','DT'),(u(6202),'DU','DU');
+insert into employees(id,employee_code,full_name,store_id,user_id,employment_type) select u(100+g),'E'||g,'N'||g,u(case g when 624 then 6202 else 6201 end),u(g),'full_time' from unnest(array[621,623,624]) g;
+insert into user_store_access(user_id,store_id,role) values(u(621),u(6201),'staff'),(u(623),u(6201),'manager'),(u(624),u(6202),'manager');
+set session_replication_role=origin;
+create function pg_temp.dt(p int, extra text default '') returns text language plpgsql as $$ declare n int; begin perform public.act(p); set local role authenticated;
+  execute 'update public.checklist_templates set deleted_at=now()'||extra||' where id=public.u(62001)'; get diagnostics n = row_count; reset role; return n::text;
+  exception when others then reset role; return sqlstate; end $$;
+select act(623); insert into checklist_templates(id,store_id,name,kind,slot,items) values(u(62001),u(6201),'Mẫu cũ','shift','morning',jsonb_build_array(jsonb_build_object('id',u(62101),'label','Việc cũ','required',true,'evidence_required',false)));
+select brewsip_checklist_day(u(6201)) is not null; select brewsip_checklist_act((select id from checklist_tasks where store_id=u(6201)),'done');
+select t('one in use cannot be deleted', pg_temp.dt(623)='23514');
+update checklist_templates set is_active=false where id=u(62001);
+select t('staff and a manager of another store cannot', pg_temp.dt(621)='0' and pg_temp.dt(624)='0');
+select t('still there', (select deleted_at is null from checklist_templates where id=u(62001)));
+select t('its manager can', pg_temp.dt(623)='1');
+select t('it is marked, not removed', (select deleted_at is not null from checklist_templates where id=u(62001)));
+select t('and cannot switch a deleted one on', pg_temp.dt(623,',is_active=true')='23514');
+select act(623); select t('the day keeps its work', (select count(*)=1 and min(x->>'status')='completed' from jsonb_array_elements(brewsip_checklist_day(u(6201))->'tasks') x));
+select 'done delete-template';
