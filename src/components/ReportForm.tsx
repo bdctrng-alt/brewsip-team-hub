@@ -122,12 +122,12 @@ export function ReportForm({
             className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2 text-sm"
           >
             Đi muộn, về sớm, bỏ ca
-            <span className="shrink-0 font-medium text-primary">Chấm công ›</span>
+            <span className="shrink-0 font-medium text-primary">Duyệt công ›</span>
           </Link>
           {!!attendance.length && (
             <details className="text-sm">
               <summary className="cursor-pointer py-2 text-muted-foreground">
-                Không ghi được ở Chấm công? Chọn lỗi giờ giấc ở đây
+                Không ghi được ở Duyệt công? Chọn lỗi giờ giấc ở đây
               </summary>
               <div className="space-y-1.5">{attendance.map(choice)}</div>
             </details>

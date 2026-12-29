@@ -700,7 +700,7 @@ function HoursDialog({
           <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm">
             Còn lượt chấm công chờ duyệt nên chưa tự điền:{" "}
             {waiting.map((r) => `${r.full_name} (${r.pending})`).join(", ")}. Duyệt ở Lịch làm →
-            Chấm công rồi mở lại.
+            Duyệt công rồi mở lại.
           </p>
         )}
         <div className="overflow-x-auto">

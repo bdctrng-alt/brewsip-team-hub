@@ -194,7 +194,7 @@ function SchedulePage() {
                 {(d.my_employee_id || d.can_manage) && (
                   <TabsTrigger value="xin-nghi">Xin nghỉ / đổi ca</TabsTrigger>
                 )}
-                {d.can_manage && <TabsTrigger value="cham-cong">Chấm công</TabsTrigger>}
+                {d.can_manage && <TabsTrigger value="cham-cong">Duyệt công</TabsTrigger>}
                 {d.can_manage && <TabsTrigger value="khung-ca">Khung ca</TabsTrigger>}
               </TabsList>
               <TabsContent value="dang-ky">
