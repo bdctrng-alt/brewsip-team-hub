@@ -2,5 +2,6 @@
 export function fail(error: { message?: string } | null, message: string) {
   if (!error) return;
   const own = error.message && /[À-ỹ]/.test(error.message) ? error.message : "";
-  throw new Error(own || message);
+  // The tab was renamed on 2026-12-29; the database text still has its old name.
+  throw new Error((own || message).replace("Lịch làm → Chấm công", "Lịch làm → Duyệt công"));
 }
