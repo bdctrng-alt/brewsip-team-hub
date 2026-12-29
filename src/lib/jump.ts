@@ -44,6 +44,8 @@ export function jumpTo(key: string) {
     const el = document.querySelector(`[data-jump~="${key}"]`);
     if (!el) return;
     if (!found) found = now;
+    const fold = el.closest("details");
+    if (fold && !fold.open) fold.open = true;
     if (el !== marked) {
       clearOutline();
       el.setAttribute("data-jumped", "");

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { SLOTS, slotKeys, type Slot } from "@/lib/checklist";
 import {
@@ -17,11 +17,13 @@ import {
 import { getMistakes, removeMistake, saveMistake } from "@/lib/customer-mistake.functions";
 import { formatDay } from "@/lib/employee-labels";
 import { localDate, vnDateTime } from "@/lib/performance";
+import { monthsOf, periodRange } from "@/lib/period";
 import { addDays } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import { useAuth } from "./AuthProvider";
 import { ConfirmButton } from "./ConfirmButton";
 import { LoadError } from "./LoadError";
+import { PeriodPicker } from "./PeriodPicker";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -51,14 +53,26 @@ export function CustomerMistakes({
   onOpen: (violation: string) => void;
 }) {
   const { access } = useAuth();
-  const [month, setMonth] = useState(localDate().slice(0, 7));
+  const today = localDate();
+  const [range, setRange] = useState(() => periodRange("month", today));
+  const { from, to } = range;
+  // The server answers by month, and a week can lie in two of them.
+  const months = from && to && from <= to ? monthsOf(range).slice(-12) : [];
   const fetch = useServerFn(getMistakes);
-  const q = useQuery({
+  const load = (month: string) => ({
     queryKey: ["v1-mistakes", access?.userId, store, month],
     queryFn: () => fetch({ data: { store, month } }),
-    enabled: !!access && store !== "all" && !!month,
+    enabled: !!access && store !== "all",
     retry: false,
   });
+  // The form counts this month's own reports, whatever the list shows.
+  const now = useQuery(load(today.slice(0, 7)));
+  const lists = useQueries({ queries: months.map(load) });
+  const failed = [now, ...lists].find((q) => q.error);
+  const items = lists
+    .flatMap((q) => q.data?.items ?? [])
+    .filter((m) => m.date >= from && m.date <= to)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
   if (store === "all") return null;
   return (
     <div className="space-y-4">
@@ -67,35 +81,40 @@ export function CustomerMistakes({
         điểm. Để quản lý phát hiện hoặc khách phản ánh thì bị trừ nhiều điểm hơn và mất thưởng của
         ca đó.
       </p>
-      {q.error && <LoadError text={q.error.message} onRetry={() => void q.refetch()} />}
-      {adding && q.data && (
+      {failed?.error && (
+        <LoadError text={failed.error.message} onRetry={() => void failed.refetch()} />
+      )}
+      {adding && now.data && (
         <MistakeForm
           key={store}
           store={store}
-          data={q.data}
-          month={month}
+          data={now.data}
+          month={today.slice(0, 7)}
           onClose={onClose}
-          onMonth={setMonth}
+          onSaved={(d) => {
+            if (d < from || d > to) setRange({ from: d, to: d });
+          }}
         />
       )}
-      <label className="block max-w-52 text-xs text-muted-foreground">
-        Tháng
-        <Input
-          type="month"
-          className="text-foreground"
-          value={month}
-          onChange={(e) => e.target.value && setMonth(e.target.value)}
-        />
-      </label>
-      {q.isPending && <p role="status">Đang tải…</p>}
-      {q.data && !q.data.items.length && (
-        <p className="rounded-xl border p-8 text-center text-muted-foreground">
-          Tháng này chưa ghi lỗi nào với khách.
-        </p>
+      <PeriodPicker today={today} value={range} onChange={setRange} />
+      {lists.some((q) => q.isPending) ? (
+        <p role="status">Đang tải…</p>
+      ) : (
+        !failed &&
+        !items.length && (
+          <p className="rounded-xl border p-8 text-center text-muted-foreground">
+            Thời gian này chưa ghi lỗi nào với khách.
+          </p>
+        )
       )}
       <div className="grid gap-3 lg:grid-cols-2">
-        {q.data?.items.map((m) => (
-          <MistakeCard key={m.id} m={m} canManage={q.data.can_manage} onOpen={onOpen} />
+        {items.map((m) => (
+          <MistakeCard
+            key={m.id}
+            m={m}
+            canManage={!!lists.find((q) => q.data)?.data?.can_manage}
+            onOpen={onOpen}
+          />
         ))}
       </div>
     </div>
@@ -183,13 +202,13 @@ function MistakeForm({
   data,
   month,
   onClose,
-  onMonth,
+  onSaved,
 }: {
   store: string;
   data: MistakesData;
   month: string;
   onClose: () => void;
-  onMonth: (m: string) => void;
+  onSaved: (date: string) => void;
 }) {
   const today = localDate();
   // Below Trưởng ca there is only one thing to write: one's own mistake.
@@ -206,7 +225,7 @@ function MistakeForm({
     (d: MistakeInput) => save({ data: d }),
     KEYS,
     () => {
-      onMonth(date.slice(0, 7));
+      onSaved(date);
       onClose();
     },
   );

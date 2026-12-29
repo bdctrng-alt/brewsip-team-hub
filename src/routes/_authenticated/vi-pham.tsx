@@ -5,16 +5,16 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { approveViolations, listViolations } from "@/lib/performance.functions";
-import { canManageRule, type Rule } from "@/lib/performance";
+import { canManageRule, localDate, type Rule } from "@/lib/performance";
 import { can } from "@/lib/access";
 import { PageHeader } from "@/components/AppShell";
 import { BulkApprove } from "@/components/BulkApprove";
 import { CustomerMistakes } from "@/components/CustomerMistakes";
+import { PeriodPicker } from "@/components/PeriodPicker";
 import { ViolationNotice } from "@/components/ViolationNotice";
 import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ReportForm } from "@/components/ReportForm";
 import { RuleForm, ViolationDetail, RuleHistory } from "@/components/ViolationForms";
@@ -171,7 +171,13 @@ function Violations() {
       {!onRules && !onMistakes && (
         <>
           <PickStoreNotice what="lập biên bản vi phạm" />
-          <div className="mb-4 grid grid-cols-2 items-end gap-2 sm:grid-cols-4">
+          <PeriodPicker
+            all
+            today={localDate()}
+            value={{ from: search.from, to: search.to }}
+            onChange={(r) => navigate({ search: (p) => ({ ...p, ...r, page: 1 }) })}
+          />
+          <div className="mb-4 mt-2 grid max-w-2xl grid-cols-2 gap-2">
             <select
               aria-label="Lọc trạng thái"
               className="h-10 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm"
@@ -180,7 +186,7 @@ function Violations() {
                 navigate({ search: (p) => ({ ...p, status: e.target.value, page: 1 }) })
               }
             >
-              <option value="">Tất cả</option>
+              <option value="">Mọi trạng thái</option>
               {Object.entries(statusLabels).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -202,30 +208,6 @@ function Violations() {
                 </option>
               ))}
             </select>
-            <label className="min-w-0 text-xs text-muted-foreground">
-              Từ ngày
-              <Input
-                aria-label="Vi phạm từ ngày"
-                type="date"
-                className="min-w-0 text-foreground"
-                value={search.from}
-                onChange={(e) =>
-                  navigate({ search: (p) => ({ ...p, from: e.target.value, page: 1 }) })
-                }
-              />
-            </label>
-            <label className="min-w-0 text-xs text-muted-foreground">
-              Đến ngày
-              <Input
-                aria-label="Vi phạm đến ngày"
-                type="date"
-                className="min-w-0 text-foreground"
-                value={search.to}
-                onChange={(e) =>
-                  navigate({ search: (p) => ({ ...p, to: e.target.value, page: 1 }) })
-                }
-              />
-            </label>
           </div>
         </>
       )}
@@ -329,7 +311,9 @@ function Violations() {
                   ))}
               {query.data && (onRules ? !query.data.rules.length : !query.data.records.length) && (
                 <p className="rounded-xl border p-8 text-center text-muted-foreground">
-                  Không có gì để hiện.
+                  {!onRules && (search.from || search.to)
+                    ? "Không có biên bản nào trong thời gian này."
+                    : "Không có gì để hiện."}
                 </p>
               )}
               {!onRules && (

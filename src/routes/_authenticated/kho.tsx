@@ -9,6 +9,7 @@ import { MorningCount } from "@/components/StockMorning";
 import { StockQuick, useStockDay } from "@/components/StockQuick";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
+import { addDays } from "@/lib/schedule";
 import { morningDue } from "@/lib/stock";
 
 export const Route = createFileRoute("/_authenticated/kho")({
@@ -16,6 +17,8 @@ export const Route = createFileRoute("/_authenticated/kho")({
     tab: z.string().optional(),
     date: z.string().optional(),
     bu: z.boolean().optional(),
+    /** The row that opens in Xem kho. */
+    mo: z.string().optional(),
   }),
   head: () => ({
     meta: [
@@ -34,11 +37,7 @@ const DAILY = [
   ["kiem-hang", "Kiểm hàng"],
 ] as const;
 const PARTS = { "nhap-hang": "in", "da-lam": "make", "xuat-hang": "out" } as const;
-/** Quản lý and above, in a row of its own. "Tổng hợp" shows any day, so it is not named "Hôm nay". */
-const MANAGER = [
-  ["hom-nay", "Tổng hợp"],
-  ["danh-sach", "Danh sách món"],
-] as const;
+type Tab = (typeof DAILY)[number][0] | "hom-nay" | "danh-sach";
 
 function Stock() {
   const { store } = useStore();
@@ -47,17 +46,42 @@ function Stock() {
   const q = useStockDay(store);
   const d = q.data;
   const waiting = d?.bills.filter((b) => !b.done).length;
-  const manager = d?.can_manage
-    ? MANAGER.filter(([k]) => k !== "danh-sach" || d.can_edit_items)
-    : [];
-  const tab =
-    [...DAILY, ...manager].find(([k]) => k === search.tab)?.[0] ??
-    (d?.can_manage ? "hom-nay" : morningDue(d) ? "kiem-hang" : "da-lam");
+  // Quản lý and above either look at a day ("hom-nay") or write something down like the shift does.
+  const tab: Tab =
+    DAILY.find(([k]) => k === search.tab)?.[0] ??
+    (search.tab === "danh-sach" && d?.can_edit_items
+      ? "danh-sach"
+      : d?.can_manage
+        ? "hom-nay"
+        : morningDue(d)
+          ? "kiem-hang"
+          : "da-lam");
+  const writing = tab !== "hom-nay" && tab !== "danh-sach";
+  const go = (k: Tab) => void navigate({ search: { tab: k } });
   const part = tab in PARTS ? PARTS[tab as keyof typeof PARTS] : null;
   const date = z.iso.date().safeParse(search.date).success ? search.date : undefined;
   return (
     <>
-      <PageHeader title="Kho hàng" desc="Ghi trong ca, kiểm hàng cuối ngày" />
+      <PageHeader
+        title={tab === "danh-sach" ? "Danh sách món" : "Kho hàng"}
+        desc={
+          tab === "danh-sach"
+            ? "Món nào có trong kho, kiểm thế nào"
+            : "Ghi trong ca, kiểm hàng cuối ngày"
+        }
+        action={
+          store !== "all" &&
+          d?.can_edit_items && (
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={() => go(tab === "danh-sach" ? "hom-nay" : "danh-sach")}
+            >
+              {tab === "danh-sach" ? "Về kho" : "Danh sách món"}
+            </Button>
+          )
+        }
+      />
       <PickStoreNotice what="xem kho" />
       {store !== "all" &&
         (q.error ? (
@@ -66,56 +90,74 @@ function Stock() {
           <p role="status">Đang tải…</p>
         ) : (
           <div className="max-w-2xl">
-            <nav className="mb-4 space-y-2" aria-label="Các mục của kho">
-              {manager.length > 0 && (
-                <div className="flex gap-2">
-                  {manager.map(([k, v]) => (
-                    <Button
-                      key={k}
-                      size="sm"
-                      className="min-h-11 flex-1"
-                      variant={tab === k ? "default" : "outline"}
-                      aria-current={tab === k ? "page" : undefined}
-                      onClick={() => void navigate({ search: { tab: k } })}
-                    >
-                      {v}
-                      {k === "hom-nay" && !!waiting && (
-                        <span className="rounded-full bg-amber-500 px-2 text-xs text-white">
-                          {waiting}
-                        </span>
-                      )}
-                    </Button>
-                  ))}
-                </div>
-              )}
-              <div className="grid grid-cols-4 gap-1.5">
-                {DAILY.map(([k, v]) => (
-                  <Button
-                    key={k}
-                    variant="outline"
-                    className={`relative h-12 rounded-xl px-0 text-[13px] max-[359px]:text-[11px] ${tab === k ? "border-2 border-primary font-semibold text-primary" : ""}`}
-                    aria-current={tab === k ? "page" : undefined}
-                    onClick={() => void navigate({ search: { tab: k } })}
-                  >
-                    {v}
-                    {k === "nhap-hang" && !!waiting && d.can_take_bills && !d.can_manage && (
-                      <span className="absolute -right-1 -top-2 rounded-full bg-amber-500 px-1.5 text-xs text-white">
-                        {waiting}
-                      </span>
-                    )}
-                  </Button>
-                ))}
-              </div>
-            </nav>
+            {tab !== "danh-sach" && (
+              <nav className="mb-4 space-y-3" aria-label="Các mục của kho">
+                {d.can_manage && (
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+                    {(
+                      [
+                        ["hom-nay", "Xem kho", !writing],
+                        ["nhap-hang", "Ghi trong ca", writing],
+                      ] as const
+                    ).map(([k, v, on]) => (
+                      <Button
+                        key={k}
+                        variant="ghost"
+                        className={`h-11 rounded-lg ${on ? "bg-card font-semibold shadow-sm hover:bg-card" : "text-muted-foreground"}`}
+                        aria-current={on ? "page" : undefined}
+                        onClick={() => !on && go(k)}
+                      >
+                        {v}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {writing && (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {DAILY.map(([k, v]) => (
+                      <Button
+                        key={k}
+                        variant="outline"
+                        className={`relative h-12 rounded-xl px-0 text-[13px] max-[359px]:text-[11px] ${tab === k ? "border-2 border-primary font-semibold text-primary" : ""}`}
+                        aria-current={tab === k ? "page" : undefined}
+                        onClick={() => go(k)}
+                      >
+                        {v}
+                        {k === "nhap-hang" && !!waiting && d.can_take_bills && (
+                          <span className="absolute -right-1 -top-2 rounded-full bg-amber-500 px-1.5 text-xs text-white">
+                            {waiting}
+                          </span>
+                        )}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </nav>
+            )}
             {tab === "hom-nay" && (
               <StockToday
                 key={store}
                 store={store}
                 date={date}
+                first={search.mo}
                 onDate={(x) => void navigate({ search: { tab: "hom-nay", date: x } })}
               />
             )}
-            {part && <StockQuick key={store} store={store} d={d} part={part} late={!!search.bu} />}
+            {part && (
+              <StockQuick
+                key={store}
+                store={store}
+                d={d}
+                part={part}
+                late={!!search.bu}
+                {...(d.can_manage && {
+                  onDays: () =>
+                    void navigate({
+                      search: { tab: "hom-nay", mo: "in", date: addDays(d.today, -1) },
+                    }),
+                })}
+              />
+            )}
             {tab === "kiem-hang" && (
               <div className="space-y-5">
                 {d.morning && <MorningCount key={store} store={store} d={d} m={d.morning} />}
