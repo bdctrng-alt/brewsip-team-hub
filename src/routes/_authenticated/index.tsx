@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getPerformance } from "@/lib/performance.functions";
 import { localDate, monthRange } from "@/lib/performance";
 import { Ratio } from "@/components/PerformanceUI";
-import { Input } from "@/components/ui/input";
+import { PeriodPicker } from "@/components/PeriodPicker";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Users, ClipboardCheck, TriangleAlert, Trophy } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
@@ -18,6 +18,7 @@ import { BirthdayNotice } from "@/components/BirthdayNotice";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ViolationNotice } from "@/components/ViolationNotice";
 import { PushPrompt } from "@/components/PushNotices";
+import { NoPayNotice } from "@/components/NoPayNotice";
 import { StoreComparison } from "@/components/StoreComparison";
 import { MyKpiCard } from "@/components/MyKpiCard";
 import { formatVnd } from "@/lib/raise";
@@ -45,7 +46,7 @@ export const Route = createFileRoute("/_authenticated/")({
 });
 
 const STATS = [
-  { label: "Nhân viên đang làm", icon: Users, url: "/nhan-su", key: "employees" },
+  { label: "Tổng số nhân viên", icon: Users, url: "/nhan-su", key: "employees" },
   { label: "Số lượt checklist", icon: ClipboardCheck, url: "/checklist-ca", key: "runs" },
   { label: "Biên bản chờ duyệt", icon: TriangleAlert, url: "/vi-pham", key: "pending" },
   { label: "Bài đào tạo đang dùng", icon: Trophy, url: "/dao-tao", key: "materials" },
@@ -72,6 +73,8 @@ function StoreDashboard() {
     enabled: !!access,
     retry: false,
   });
+  // Owner, Partner and Operating Partner get no row in Xếp lịch: no empty card for them (Owner 2026-12-29).
+  const scheduled = !access?.owner && !!access?.storeRoles.some((r) => r.role === "manager");
   const fetchMyShifts = useServerFn(getMyShifts);
   const todayDate = localDate();
   const myShifts = useQuery({
@@ -145,6 +148,7 @@ function StoreDashboard() {
       />
       <BirthdayNotice />
       <PushPrompt />
+      <NoPayNotice />
       <StoreComparison />
       {!!myPay.data?.length && (
         <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Lương của bạn">
@@ -165,7 +169,7 @@ function StoreDashboard() {
       <ViolationNotice />
       <MyKpiCard />
       <ExtraShiftNotice shifts={(myShifts.data ?? []).filter((x) => x.extra && !x.seen)} />
-      {myShifts.data && (
+      {myShifts.data && (myShifts.data.length > 0 || scheduled) && (
         <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Lịch làm của bạn">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h2 className="font-semibold">Lịch làm của bạn (2 tuần tới)</h2>
@@ -190,19 +194,13 @@ function StoreDashboard() {
           )}
         </section>
       )}
-      <p className="mb-2 text-sm text-muted-foreground">Chọn khoảng ngày muốn xem:</p>
-      <div className="mb-4 grid gap-2 sm:grid-cols-2">
-        <Input
-          aria-label="Từ ngày"
-          type="date"
-          value={search.from || range.from}
-          onChange={(e) => navigate({ search: (p) => ({ ...p, from: e.target.value }) })}
-        />
-        <Input
-          aria-label="Đến ngày"
-          type="date"
-          value={search.to || range.to}
-          onChange={(e) => navigate({ search: (p) => ({ ...p, to: e.target.value }) })}
+      <div className="mb-4 space-y-2">
+        <h2 className="font-semibold">Tình hình cửa hàng</h2>
+        <PeriodPicker
+          quick
+          today={todayDate}
+          value={{ from: search.from || range.from, to: search.to || range.to }}
+          onChange={(r) => void navigate({ search: r, resetScroll: false })}
         />
       </div>
       <section className="mb-5 grid gap-3 sm:grid-cols-3" aria-label="Tóm tắt">

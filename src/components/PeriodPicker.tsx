@@ -8,15 +8,18 @@ export function PeriodPicker({
   value,
   today,
   onChange,
+  quick = false,
 }: {
   value: Range;
   today: string;
   onChange: (r: Range) => void;
+  /** Only Hôm nay, Tuần này, Tháng này, Tháng trước. */
+  quick?: boolean;
 }) {
   const none = !value.from && !value.to;
   const now = none ? undefined : periodOf(value, today);
   const [picking, setPicking] = useState(false);
-  const own = picking || (!none && !now);
+  const own = !quick && (picking || (!none && !now));
   const pick = (r: Range) => {
     setPicking(false);
     onChange(r);
@@ -35,12 +38,14 @@ export function PeriodPicker({
   );
   return (
     <div role="group" aria-label="Thời gian" className="max-w-2xl space-y-2">
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        {chip("Tất cả", none && !own, () => pick({ from: "", to: "" }))}
+      <div
+        className={`grid gap-2 ${quick ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3 sm:grid-cols-6"}`}
+      >
+        {!quick && chip("Tất cả", none && !own, () => pick({ from: "", to: "" }))}
         {(Object.keys(PERIODS) as Period[]).map((p) =>
           chip(PERIODS[p], now === p && !own, () => pick(periodRange(p, today))),
         )}
-        {chip("Chọn ngày", own, () => setPicking(true))}
+        {!quick && chip("Chọn ngày", own, () => setPicking(true))}
       </div>
       {own && (
         <div className="grid grid-cols-2 gap-2">
