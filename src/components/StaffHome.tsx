@@ -14,7 +14,6 @@ import { addDays, dayLabel } from "@/lib/schedule";
 import { getMyShifts } from "@/lib/schedule.functions";
 import { nextPunch, todayLines, type TodayLine } from "@/lib/staff-home";
 import { PageHeader } from "@/components/AppShell";
-import { ApprovalInbox } from "@/components/ApprovalInbox";
 import { useAuth } from "@/components/AuthProvider";
 import { BirthdayNotice } from "@/components/BirthdayNotice";
 import { useChecklistDay } from "@/components/ChecklistDay";
@@ -84,7 +83,6 @@ export function StaffHome() {
         store={store}
         onOpen={() => void navigate({ href: "/lich-lam?tab=xin-nghi" })}
       />
-      <ApprovalInbox />
 
       {failed ? (
         <LoadError

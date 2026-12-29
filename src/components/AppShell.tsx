@@ -1,5 +1,5 @@
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, Ellipsis, Store } from "lucide-react";
 import {
   Sidebar,
@@ -28,6 +28,8 @@ import { StoreProvider, useStore } from "./StoreContext";
 import { useAuth } from "./AuthProvider";
 import { AccountMenu } from "./AccountMenu";
 import { PushLanding } from "./PushNotices";
+import { InboxButton } from "./ApprovalInbox";
+import { usePageRun } from "@/lib/reopen";
 
 /** Fetch the code of the menu's pages while the phone is idle, so tapping one does not wait for it. */
 function usePagesReady() {
@@ -144,6 +146,7 @@ function StoreSwitcher() {
 function PageGate({ children }: { children: ReactNode }) {
   const { access } = useAuth();
   const path = useRouterState({ select: (r) => r.location.pathname });
+  const run = usePageRun();
   const page = NAV_ITEMS.find((i) => i.url === path);
   if (page && !canOpenPage(access, page.url))
     return (
@@ -157,7 +160,7 @@ function PageGate({ children }: { children: ReactNode }) {
         </Link>
       </section>
     );
-  return <>{children}</>;
+  return <Fragment key={run}>{children}</Fragment>;
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -172,6 +175,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <SidebarTrigger />
               <div className="ml-auto flex items-center gap-2">
                 <StoreSwitcher />
+                <InboxButton />
                 <AccountMenu />
               </div>
             </header>

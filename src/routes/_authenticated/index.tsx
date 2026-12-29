@@ -18,7 +18,6 @@ import { BirthdayNotice } from "@/components/BirthdayNotice";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ViolationNotice } from "@/components/ViolationNotice";
 import { PushPrompt } from "@/components/PushNotices";
-import { ApprovalInbox } from "@/components/ApprovalInbox";
 import { StoreComparison } from "@/components/StoreComparison";
 import { MyKpiCard } from "@/components/MyKpiCard";
 import { formatVnd } from "@/lib/raise";
@@ -146,7 +145,6 @@ function StoreDashboard() {
       />
       <BirthdayNotice />
       <PushPrompt />
-      <ApprovalInbox />
       <StoreComparison />
       {!!myPay.data?.length && (
         <section className="mb-5 rounded-xl border bg-card p-5" aria-label="Lương của bạn">

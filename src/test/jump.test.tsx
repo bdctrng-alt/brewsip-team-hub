@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const m = vi.hoisted(() => ({
@@ -23,7 +23,8 @@ vi.mock("@/components/AuthProvider", () => ({ useAuth: () => ({ access: { userId
 vi.mock("@/components/StoreContext", () => ({
   useStore: () => ({ store: "tp", setStore: m.setStore }),
 }));
-import { ApprovalInbox } from "@/components/ApprovalInbox";
+import { InboxButton } from "@/components/ApprovalInbox";
+import { usePageRun } from "@/lib/reopen";
 import { isJumping, jumpTo } from "@/lib/jump";
 import { INBOX, monthsToLook, noCountDate, type InboxKind } from "@/lib/inbox";
 
@@ -84,7 +85,8 @@ describe("jumpTo", () => {
 });
 
 describe("Tổng quan → the thing to handle", () => {
-  const open = async (item: object) => {
+  const open = async (item: { kind: InboxKind; [k: string]: unknown }) => {
+    const LABEL = INBOX[item.kind].label;
     m.call.mockImplementation((f: string, a: { data: { month: string } }) => {
       if (f === "inbox") return Promise.resolve([item]);
       if (f === "pay")
@@ -95,10 +97,11 @@ describe("Tổng quan → the thing to handle", () => {
     });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <ApprovalInbox />
+        <InboxButton />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole("button"));
+    fireEvent.click(await screen.findByRole("button", { name: "Việc cần bạn duyệt: 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(LABEL) }));
     await waitFor(() => expect(m.navigate).toHaveBeenCalled());
   };
   beforeEach(() => {
@@ -122,6 +125,19 @@ describe("Tổng quan → the thing to handle", () => {
     });
     expect(m.navigate).toHaveBeenCalledWith({ href: "/kho?tab=hom-nay&date=2026-12-31" });
     expect(m.setStore).not.toHaveBeenCalled();
+  });
+  it("on the page it is already about, the page starts over; from another page it does not", async () => {
+    const run = renderHook(() => usePageRun());
+    const item = { kind: "violation" as const, store_id: "tp", store_name: "TP", count: 1 };
+    await open(item);
+    await waitFor(() => expect(isJumping("violation")).toBe(true));
+    expect(run.result.current).toBe(0);
+    cleanup();
+    const again = renderHook(() => usePageRun());
+    window.history.pushState({}, "", "/vi-pham?tab=rules");
+    await open(item);
+    await waitFor(() => expect(again.result.current).toBe(1));
+    window.history.pushState({}, "", "/");
   });
   it("no month or date when there is nothing to say", () => {
     expect(noCountDate("Tối nay: Khải ra ca 22:34", "2026-12-26")).toBe("");
