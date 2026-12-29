@@ -7,10 +7,12 @@ import {
   BIRTH_MIN,
   can,
   employeeInput,
+  needsContact,
   needsContract,
   POSITIONS,
   START_MAX,
   START_MIN,
+  validPhone,
   type EmployeeInput,
 } from "@/lib/access";
 import { saveEmployee } from "@/lib/v1.functions";
@@ -74,7 +76,12 @@ export function EmployeeFields({
 }) {
   const { access } = useAuth();
   const [form, setForm] = useState<EmployeeInput>(
-    employee ?? {
+    // Older profiles can have no phone or position in the database.
+    (employee && {
+      ...employee,
+      phone: employee.phone ?? "",
+      position: employee.position ?? "",
+    }) ?? {
       employee_code: "",
       full_name: "",
       phone: "",
@@ -87,6 +94,7 @@ export function EmployeeFields({
     },
   );
   const isNew = !employee;
+  const contactRequired = needsContact(form);
   const [otherPosition, setOtherPosition] = useState(
     !!employee?.position && !POSITIONS.includes(employee.position),
   );
@@ -166,16 +174,16 @@ export function EmployeeFields({
         </div>
       )}
       {field("full_name", "Họ tên", "text", true)}
-      {field("phone", "Số điện thoại", "tel", true)}
+      {field("phone", "Số điện thoại", "tel", contactRequired)}
       {field("date_of_birth", "Ngày sinh", "date")}
       <div className="space-y-1">
         <Label htmlFor="position">
-          Vị trí<span className="text-destructive"> *</span>
+          Vị trí{contactRequired && <span className="text-destructive"> *</span>}
         </Label>
         <select
           id="position"
           className="h-10 w-full rounded-md border bg-background px-3"
-          required
+          required={contactRequired}
           value={otherPosition ? "__other" : form.position}
           onChange={(e) => {
             const other = e.target.value === "__other";
@@ -195,7 +203,7 @@ export function EmployeeFields({
           <Input
             aria-label="Vị trí khác"
             placeholder="Nhập vị trí"
-            required
+            required={contactRequired}
             value={form.position}
             onChange={(e) => setForm({ ...form, position: e.target.value })}
           />
@@ -358,9 +366,9 @@ const showDate = (v: string) => v.split("-").reverse().join("/");
 
 function validationMessage(form: EmployeeInput) {
   if (!form.full_name.trim()) return "Nhập họ tên.";
-  if (!/^\+?[0-9 .-]{9,20}$/.test(form.phone.trim()))
+  if (needsContact(form) && !validPhone(form.phone))
     return "Nhập số điện thoại hợp lệ (ít nhất 9 chữ số).";
-  if (!form.position.trim()) return "Chọn vị trí.";
+  if (needsContact(form) && !form.position.trim()) return "Chọn vị trí.";
   if (!form.store_id) return "Chọn cửa hàng.";
   const dob = form.date_of_birth ?? "";
   if (dob && (dob < BIRTH_MIN || dob > BIRTH_MAX))
