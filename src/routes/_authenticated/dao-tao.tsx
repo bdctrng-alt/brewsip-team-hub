@@ -7,7 +7,13 @@ import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { can } from "@/lib/access";
-import { decideMaterial, listTraining, saveMaterial } from "@/lib/operations.functions";
+import {
+  decideMaterial,
+  listTraining,
+  saveCategory,
+  saveMaterial,
+} from "@/lib/operations.functions";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { PersonName } from "@/components/PersonName";
 import {
   statuses,
@@ -82,6 +88,7 @@ function Training() {
   const [detail, setDetail] = useState<Material | null>(null);
   const active = detail ? (rows.data?.materials.find((m) => m.id === detail.id) ?? detail) : null;
   const materials = rows.data?.materials ?? [];
+  const ownCategories = rows.data?.categories.filter((c) => c.store_id === store) ?? [];
   const first = materials.find(
     (m) => m.status === "review" && canApproveMaterial(access, m, m.store_id),
   );
@@ -149,7 +156,7 @@ function Training() {
               <option value="">Tất cả trạng thái</option>
               {Object.entries(statuses).map(([k, v]) => (
                 <option key={k} value={k}>
-                  {v}
+                  {k === "archived" ? "Ngừng dùng / đã xóa" : v}
                 </option>
               ))}
             </select>
@@ -164,12 +171,14 @@ function Training() {
               }}
             >
               <option value="">Tất cả danh mục</option>
-              {rows.data?.categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.is_archived ? " (ngừng dùng)" : ""}
-                </option>
-              ))}
+              {rows.data?.categories
+                .filter((c) => !c.is_archived || c.id === search.category)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.is_archived ? " (ngừng dùng)" : ""}
+                  </option>
+                ))}
             </select>
           </div>
           {rows.data && (
@@ -239,7 +248,7 @@ function Training() {
                     ? "✓ Bạn đã học xong"
                     : "Bạn chưa học"}
                 </p>
-                <div className="mt-auto flex gap-2">
+                <div className="mt-auto flex flex-wrap gap-2">
                   <Button variant="outline" onClick={() => setDetail(m)}>
                     Đọc tài liệu
                   </Button>
@@ -247,6 +256,9 @@ function Training() {
                     <Button variant="ghost" onClick={() => setEdit(m)}>
                       Chỉnh sửa
                     </Button>
+                  )}
+                  {m.status !== "archived" && can(access, "content.manage", m.store_id) && (
+                    <DeleteMaterial m={m} />
                   )}
                   {m.status === "review" && canApproveMaterial(access, m, m.store_id) && (
                     <Button disabled={approve.isPending} onClick={() => approve.mutate(m)}>
@@ -291,22 +303,25 @@ function Training() {
           {manage && (
             <section className="mt-6 space-y-2">
               <h2 className="font-semibold">Danh mục tài liệu</h2>
-              {rows.data?.categories
-                .filter((c) => c.store_id === store)
+              {ownCategories
+                .filter((c) => !c.is_archived)
                 .map((c) => (
-                  <div
-                    key={c.id}
-                    className="flex items-center justify-between rounded-lg border p-3"
-                  >
-                    <span>
-                      {c.name}
-                      {c.is_archived ? " · Ngừng dùng" : ""}
-                    </span>
-                    <Button variant="ghost" onClick={() => setCategory(c)}>
-                      Sửa danh mục
-                    </Button>
-                  </div>
+                  <CategoryRow key={c.id} c={c} onEdit={() => setCategory(c)} />
                 ))}
+              {ownCategories.some((c) => c.is_archived) && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-muted-foreground">
+                    Danh mục đã xóa ({ownCategories.filter((c) => c.is_archived).length})
+                  </summary>
+                  <div className="mt-2 space-y-2">
+                    {ownCategories
+                      .filter((c) => c.is_archived)
+                      .map((c) => (
+                        <CategoryRow key={c.id} c={c} onEdit={() => setCategory(c)} />
+                      ))}
+                  </div>
+                </details>
+              )}
             </section>
           )}
         </>
@@ -334,6 +349,67 @@ function Training() {
         />
       )}
     </>
+  );
+}
+
+/** Switches the material off, so what people have already learned stays in "Bài đã học". */
+export function DeleteMaterial({ m }: { m: Material }) {
+  const save = useServerFn(saveMaterial);
+  const del = useOperationalWrite((d: Material) =>
+    save({ data: { ...d, status: "archived", expected_revision: d.revision } }),
+  );
+  return (
+    <>
+      <ConfirmButton
+        label="Xóa"
+        title={`Xóa tài liệu “${m.title}”?`}
+        variant="ghost"
+        disabled={del.isPending}
+        onConfirm={() => del.mutate(m)}
+      >
+        <p>Tài liệu sẽ không còn trong danh sách và nhân viên không thấy nữa.</p>
+        <p>
+          Muốn lấy lại: chọn lọc trạng thái “Ngừng dùng / đã xóa”, bấm “Chỉnh sửa” rồi đổi trạng
+          thái.
+        </p>
+      </ConfirmButton>
+      <OperationError error={del.error} />
+    </>
+  );
+}
+
+function CategoryRow({ c, onEdit }: { c: Category; onEdit: () => void }) {
+  const save = useServerFn(saveCategory);
+  const write = useOperationalWrite((is_archived: boolean) =>
+    save({ data: { id: c.id, store_id: c.store_id, name: c.name, is_archived } }),
+  );
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+      <span>{c.name}</span>
+      <div className="flex gap-2">
+        {c.is_archived ? (
+          <Button variant="ghost" disabled={write.isPending} onClick={() => write.mutate(false)}>
+            Dùng lại
+          </Button>
+        ) : (
+          <>
+            <Button variant="ghost" onClick={onEdit}>
+              Sửa danh mục
+            </Button>
+            <ConfirmButton
+              label="Xóa"
+              title={`Xóa danh mục “${c.name}”?`}
+              variant="ghost"
+              disabled={write.isPending}
+              onConfirm={() => write.mutate(true)}
+            >
+              <p>Danh mục sẽ không còn để chọn. Các tài liệu trong danh mục vẫn giữ nguyên.</p>
+            </ConfirmButton>
+          </>
+        )}
+      </div>
+      <OperationError error={write.error} />
+    </div>
   );
 }
 

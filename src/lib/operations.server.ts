@@ -62,7 +62,8 @@ export async function readTraining(input: {
       : query.eq("store_id", input.store);
   }
   if (input.q) query = query.ilike("title", `%${input.q.replace(/[%_]/g, "")}%`);
-  if (input.status) query = query.eq("status", input.status);
+  // Deleting a material switches it off: it leaves the list and shows only under "Ngừng dùng / đã xóa".
+  query = input.status ? query.eq("status", input.status) : query.neq("status", "archived");
   if (input.category) query = query.eq("category_id", input.category);
   let categories = supabase
     .from("training_categories")
