@@ -4,40 +4,108 @@ import { useServerFn } from "@tanstack/react-start";
 import { getStoreOverview } from "@/lib/overview.functions";
 import { overviewTotal, type StoreLine } from "@/lib/overview";
 import { localDate } from "@/lib/performance";
-import { formatVnd } from "@/lib/raise";
+import { dots } from "@/lib/revenue";
 import { useAuth } from "@/components/AuthProvider";
 import { LoadError } from "@/components/LoadError";
 import { Input } from "@/components/ui/input";
 
 const hours = (n: number) => n.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
 
-function Row({ s, total = false }: { s: StoreLine; total?: boolean }) {
+type Line = {
+  label: string;
+  value: (s: StoreLine) => string;
+  note?: (s: StoreLine) => string;
+  /** Fewer is better: the store with the most is marked. */
+  bad?: (s: StoreLine) => number;
+};
+const LINES: Line[] = [
+  { label: "Nhân viên", value: (s) => String(s.staff) },
+  { label: "Giờ làm", value: (s) => hours(s.hours) },
+  { label: "Lương tạm tính (đ)", value: (s) => dots(String(Math.round(s.pay))) },
+  { label: "Chưa nhập lương", value: (s) => String(s.no_pay), bad: (s) => s.no_pay },
+  { label: "Đi muộn", value: (s) => String(s.late), bad: (s) => s.late },
+  {
+    label: "Vi phạm đã duyệt",
+    value: (s) => String(s.violations),
+    note: (s) => (s.points > 0 ? `−${s.points} điểm` : ""),
+    bad: (s) => s.points,
+  },
+  {
+    label: "Checklist đã xong",
+    value: (s) =>
+      s.checklists ? `${Math.round((s.checklists_done / s.checklists) * 100)}%` : "Chưa có",
+    note: (s) => (s.checklists ? `${s.checklists_done}/${s.checklists}` : ""),
+  },
+];
+
+/** Owner 2026-12-29: "So sánh nên dễ nhìn hơn": one line per subject, the stores next to each other, on a phone too. */
+function Lines({ stores }: { stores: StoreLine[] }) {
+  const many = stores.length > 1;
+  const total = many ? overviewTotal(stores) : null;
+  const cell = "py-2.5 whitespace-nowrap pl-1.5 text-right align-top tabular-nums";
   return (
-    <tr className={`border-t ${total ? "font-semibold" : ""}`}>
-      <td className="stack-title py-2 pr-3 font-medium">{s.store_name}</td>
-      <td data-label="Nhân viên" className="px-2 text-right">
-        {s.staff}
-      </td>
-      <td data-label="Giờ làm" className="px-2 text-right">
-        {hours(s.hours)}
-      </td>
-      <td data-label="Lương tạm tính" className="px-2 text-right">
-        {formatVnd(s.pay)}
-      </td>
-      <td data-label="Chưa nhập lương" className="px-2 text-right">
-        <span className={s.no_pay ? "text-amber-700" : ""}>{s.no_pay} người</span>
-      </td>
-      <td data-label="Đi muộn" className="px-2 text-right">
-        {s.late} lần
-      </td>
-      <td data-label="Vi phạm đã duyệt" className="px-2 text-right">
-        {s.violations}
-        {s.points > 0 && ` (−${s.points} điểm)`}
-      </td>
-      <td data-label="Checklist đã xong" className="pl-2 text-right">
-        {s.checklists_done}/{s.checklists}
-      </td>
-    </tr>
+    <table className="w-full text-[13px] sm:text-sm">
+      <thead>
+        <tr>
+          <td />
+          {stores.map((s) => (
+            <th
+              key={s.store_id}
+              scope="col"
+              className="whitespace-nowrap py-2 pl-1.5 text-right font-semibold"
+            >
+              {s.store_name}
+            </th>
+          ))}
+          {total && (
+            <th scope="col" className="py-2 pl-1.5 text-right font-medium text-muted-foreground">
+              Tổng
+            </th>
+          )}
+        </tr>
+      </thead>
+      <tbody>
+        {LINES.map((l) => {
+          const counts = l.bad && many ? stores.map(l.bad) : [];
+          // All the same: nobody stands out.
+          const most = new Set(counts).size > 1 ? Math.max(...counts) : 0;
+          return (
+            <tr key={l.label} className="border-t">
+              <th
+                scope="row"
+                className="py-2.5 text-left align-top font-normal text-muted-foreground"
+              >
+                {l.label}
+              </th>
+              {stores.map((s) => (
+                <td key={s.store_id} className={`${cell} font-semibold`}>
+                  <span
+                    className={
+                      most > 0 && l.bad?.(s) === most
+                        ? "rounded bg-amber-100 px-1.5 py-0.5 text-amber-900"
+                        : ""
+                    }
+                  >
+                    {l.value(s)}
+                  </span>
+                  {l.note?.(s) && (
+                    <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                      {l.note(s)}
+                    </span>
+                  )}
+                </td>
+              ))}
+              {total && (
+                <td className={`${cell} text-muted-foreground`}>
+                  {l.value(total)}
+                  {l.note?.(total) && <span className="mt-0.5 block text-xs">{l.note(total)}</span>}
+                </td>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
@@ -57,7 +125,10 @@ export function StoreComparison() {
   if (!access?.owner) return null;
   const d = q.data;
   return (
-    <section className="mb-5 rounded-xl border bg-card p-5" aria-label="So sánh các cửa hàng">
+    <section
+      className="mb-5 rounded-xl border bg-card p-4 sm:p-5"
+      aria-label="So sánh các cửa hàng"
+    >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">So sánh các cửa hàng</h2>
         <Input
@@ -74,28 +145,10 @@ export function StoreComparison() {
       {d && (
         <>
           <div className="overflow-x-auto">
-            <table className="stack-table w-full text-sm">
-              <thead className="text-xs text-muted-foreground">
-                <tr>
-                  <th className="py-2 pr-3 text-left font-medium">Cửa hàng</th>
-                  <th className="px-2 text-right font-medium">Nhân viên</th>
-                  <th className="px-2 text-right font-medium">Giờ làm</th>
-                  <th className="px-2 text-right font-medium">Lương tạm tính</th>
-                  <th className="px-2 text-right font-medium">Chưa nhập lương</th>
-                  <th className="px-2 text-right font-medium">Đi muộn</th>
-                  <th className="px-2 text-right font-medium">Vi phạm đã duyệt</th>
-                  <th className="pl-2 text-right font-medium">Checklist đã xong</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.stores.map((s) => (
-                  <Row key={s.store_id} s={s} />
-                ))}
-                {d.stores.length > 1 && <Row s={overviewTotal(d.stores)} total />}
-              </tbody>
-            </table>
+            <Lines stores={d.stores} />
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
+            {d.stores.length > 1 && "Ô màu vàng là cửa hàng nhiều nhất ở mục đó. "}
             Tính đến ngày {d.up_to.split("-").reverse().join("/")}. Lương tạm tính gồm lương cứng
             theo ngày, giờ làm và tăng ca đã duyệt; chưa gồm thưởng và tiền ăn. Lượt chấm công chưa
             duyệt chưa được tính.
