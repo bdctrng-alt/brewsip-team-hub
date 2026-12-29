@@ -2,15 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  CalendarDays,
-  ChevronRight,
-  ClipboardCheck,
-  HandHeart,
-  Package,
-  QrCode,
-  Wallet,
-} from "lucide-react";
+import { CalendarDays, ChevronRight, ClipboardCheck, Package, QrCode, Wallet } from "lucide-react";
 import { getMyAttendance } from "@/lib/attendance.functions";
 import { vnTime } from "@/lib/attendance";
 import { isOpen, SLOTS, staffLists } from "@/lib/checklist";
@@ -171,15 +163,6 @@ export function StaffHome() {
         <span className="text-sm font-normal text-muted-foreground">nhập, xuất, đồ vừa làm</span>
         <ChevronRight className="ml-auto size-5" />
       </Link>
-      <section className="mb-4 flex items-center gap-3 rounded-xl border bg-card p-4">
-        <HandHeart className="size-5 shrink-0" />
-        <p>
-          <span className="block font-semibold">Lỡ thiếu món, làm sai cho khách?</span>
-          <span className="block text-sm text-muted-foreground">
-            Nhắn ngay nhóm Zalo và xin số khách để ship bù. Tự báo thì không trừ điểm.
-          </span>
-        </p>
-      </section>
       <PaySoFar month={today.slice(0, 7)} />
       <MyShiftBonusCard />
       <MyKpiCard compact />
