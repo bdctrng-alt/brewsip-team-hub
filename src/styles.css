@@ -328,7 +328,82 @@ html[data-splash] .splash {
     visibility: hidden;
   }
 }
+/*
+ * Waiting screen on opening or reloading (components/AppLoading.tsx): the "b" of the opening
+ * animation, large and in the middle, on the same blue. Only transform and opacity move.
+ */
+.app-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: oklch(0.3922 0.1497 261.92); /* as .splash */
+  color: white;
+}
+.app-loading-b {
+  position: absolute;
+  inset: 0;
+  transform-origin: 8.25% 30.5%;
+  transform: translate(41.75%, 19.5%) scale(2.6); /* where splash-b starts */
+}
+.app-loading-stem {
+  background-image: url("./assets/splash/stem.webp?inline");
+  animation: app-loading-stem 0.7s ease-in-out infinite alternate;
+}
+.app-loading-bean {
+  background-image: url("./assets/splash/bean.webp?inline");
+  animation: app-loading-bean 0.7s ease-in-out infinite alternate;
+}
+.app-loading-bar {
+  width: 96px;
+  height: 4px;
+  margin: 56px auto 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.25);
+}
+.app-loading-bar i {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: white;
+  animation: app-loading-bar 1.4s ease-in-out infinite;
+}
+.app-loading-slow {
+  position: absolute;
+  inset: auto 1.5rem 18%;
+  text-align: center;
+  font-size: 0.875rem;
+  animation: app-loading-slow 0.3s ease-out 5s backwards;
+}
+@keyframes app-loading-stem {
+  to {
+    transform: translateX(-1%);
+  }
+}
+@keyframes app-loading-bean {
+  to {
+    transform: translateX(1%);
+  }
+}
+@keyframes app-loading-bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@keyframes app-loading-slow {
+  from {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .app-loading-mark i,
   .splash-logo,
   .splash-logo * {
     animation: none !important;

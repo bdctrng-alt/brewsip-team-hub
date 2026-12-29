@@ -1,17 +1,13 @@
 import type { ReactNode } from "react";
 import { AccountMenu } from "./AccountMenu";
+import { AppLoading } from "./AppLoading";
 import { useAuth } from "./AuthProvider";
 import { Button } from "./ui/button";
 import { ShieldCheck } from "lucide-react";
 
 export function AccessGuard({ children }: { children: ReactNode }) {
   const { access, accessLoading, accessError, refreshAccess } = useAuth();
-  if (accessLoading)
-    return (
-      <p role="status" className="p-8 text-center">
-        Đang tải quyền truy cập…
-      </p>
-    );
+  if (accessLoading) return <AppLoading />;
   if (!access || accessError)
     return (
       <section className="mx-auto max-w-xl rounded-xl border bg-card p-6">
