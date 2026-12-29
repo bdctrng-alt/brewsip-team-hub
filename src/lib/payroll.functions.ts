@@ -7,6 +7,7 @@ import {
   advanceRequestInput,
   advanceSettingsInput,
   advanceStoreInput,
+  mealDaysInput,
   myPayInput,
   payDecideInput,
   payMonthInput,
@@ -20,6 +21,10 @@ export const getPayrollMonth = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(payMonthInput)
   .handler(async ({ data }) => (await load()).readMonth(data));
+export const getMealDays = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(mealDaysInput)
+  .handler(async ({ data }) => (await load()).mealDays(data));
 export const savePayroll = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(paySaveInput)

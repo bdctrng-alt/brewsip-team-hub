@@ -27,6 +27,13 @@ export type PayLine = {
   store_name?: string;
 };
 export type PaySettings = { meal_allowance: number; meal_min_hours: number; ot_multiplier: number };
+/** One stretch of work that earned meals (SQL 103). */
+export type MealDay = { date: string; from: string; to: string; meals: number };
+export const mealDaysInput = z.object({
+  store: z.uuid(),
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  employee: z.uuid(),
+});
 export type PaySheet = {
   id: string;
   status: "draft" | "submitted" | "approved" | "changes_requested";

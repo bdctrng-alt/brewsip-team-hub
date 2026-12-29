@@ -26,6 +26,15 @@ select t('refused = 0', meals('2026-10-16')=0);
 select t('exactly 7 hours = 1', meals('2026-10-17')=1);
 select t('4h + 3h10, 10 minutes apart = 1', meals('2026-10-18')=1);
 select t('payroll: 4 meals = '||meal_pay, meal_count=4 and meal_pay=100000) from private.v1_payroll_rows(u(901),'2026-10') where employee_id=u(111);
+-- 103: the days behind the payroll number
+create function days(e int, s int default 901) returns jsonb language sql as $$select public.brewsip_payroll_meals(u(s),'2026-10',u(e))$$;
+select act(1);
+select t('the days add up to the payroll: '||(select string_agg((x->>'date')||'='||(x->>'meals'),' ') from jsonb_array_elements(days(111)) x),
+ (select sum((x->>'meals')::int) from jsonb_array_elements(days(111)) x)=4 and jsonb_array_length(days(111))=3);
+select act(11); select t('own days', jsonb_array_length(days(111))=3);
+select act(9); select t('staff cannot see a colleague: '||e, e like '%Không có quyền%') from err('select days(111)') e;
+select act(5); select t('manager without Xem lương cannot: '||e, e like '%Không có quyền%') from err('select days(111)') e;
+select act(4); select t('manager with Xem lương can', jsonb_array_length(days(111))=3);
 select act(1);
 select t('day list says 2 meals', (select (x->>'meals')::int from jsonb_array_elements(brewsip_attendance_day(u(901),'2026-10-12')->'unscheduled') x)=2);
 select t('day list: not approved says 0', (select (x->>'meals')::int from jsonb_array_elements(brewsip_attendance_day(u(901),'2026-10-14')->'unscheduled') x)=0);
