@@ -60,19 +60,6 @@ export const TABLES: Record<string, string> = {
   training_material_stores: "cửa hàng dùng tài liệu",
 };
 
-export function describeActivity(action: string, table: string) {
-  const a = ACTIONS[action] ?? action;
-  const t = TABLES[table] ?? table;
-  // Account actions already name the thing they act on.
-  if (
-    ["account_locked", "account_reactivated", "BOOTSTRAP_OWNER", "store_role_changed"].includes(
-      action,
-    )
-  )
-    return a;
-  return `${a} ${t}`;
-}
-
 /** Field names in "Lịch sử thay đổi" → "Xem chi tiết". */
 const FIELDS: Record<string, string> = {
   full_name: "Họ tên",

@@ -189,7 +189,7 @@ export async function readMyPay() {
   }));
 }
 export async function readDashboard(store?: string) {
-  const { supabase, access } = await v1Caller();
+  const { supabase } = await v1Caller();
   const employee = supabase
     .from("employees")
     .select("id", { count: "exact", head: true })
@@ -207,20 +207,10 @@ export async function readDashboard(store?: string) {
     [employee, runs, pending, materials].map((q) => (store ? q.eq("store_id", store) : q)),
   );
   if (results.some((r) => r.error)) throw new Error("Không tải được số liệu vận hành.");
-  const activity = access.owner
-    ? await supabase
-        .from("audit_logs")
-        .select("id,action,table_name,created_at")
-        .order("created_at", { ascending: false })
-        .limit(15)
-    : null;
-  if (activity?.error) throw new Error("Không tải được lịch sử hoạt động.");
   return {
     employees: results[0]?.count ?? 0,
     runs: results[1]?.count ?? 0,
     pending: results[2]?.count ?? 0,
     materials: results[3]?.count ?? 0,
-    activity: activity?.data ?? [],
-    owner: access.owner,
   };
 }

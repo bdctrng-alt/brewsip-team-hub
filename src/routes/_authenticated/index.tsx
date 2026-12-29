@@ -4,7 +4,7 @@ import { localDate, monthRange } from "@/lib/performance";
 import { Ratio } from "@/components/PerformanceUI";
 import { Input } from "@/components/ui/input";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Users, ClipboardCheck, TriangleAlert, Trophy, Inbox } from "lucide-react";
+import { Users, ClipboardCheck, TriangleAlert, Trophy } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
 import { useStore } from "@/components/StoreContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,7 +26,6 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
 import { StaffHome } from "@/components/StaffHome";
 import { isFrontline } from "@/lib/access";
-import { describeActivity } from "@/lib/activity-labels";
 
 export const Route = createFileRoute("/_authenticated/")({
   validateSearch: z.object({
@@ -52,15 +51,6 @@ const STATS = [
   { label: "Biên bản chờ duyệt", icon: TriangleAlert, url: "/vi-pham", key: "pending" },
   { label: "Bài đào tạo đang dùng", icon: Trophy, url: "/dao-tao", key: "materials" },
 ] as const;
-
-function Empty({ text }: { text: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-10 text-center text-sm text-muted-foreground">
-      <Inbox className="mb-2 size-6" />
-      {text}
-    </div>
-  );
-}
 
 function Dashboard() {
   const { access } = useAuth();
@@ -336,30 +326,6 @@ function StoreDashboard() {
             </Link>
           </CardContent>
         </Card>
-        {access?.owner && (
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-base">Thay đổi gần đây</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {metrics.data?.activity.length ? (
-                <ul className="space-y-3">
-                  {metrics.data.activity.map((a) => (
-                    <li
-                      key={a.id}
-                      className="flex flex-wrap justify-between gap-2 border-b pb-2 text-sm"
-                    >
-                      <span>{describeActivity(a.action, a.table_name)}</span>
-                      <time>{new Date(a.created_at).toLocaleString("vi-VN")}</time>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Empty text="Chưa có thay đổi nào." />
-              )}
-            </CardContent>
-          </Card>
-        )}
       </section>
     </>
   );
