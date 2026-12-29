@@ -2,9 +2,14 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getStoreOverview } from "@/lib/overview.functions";
-import { overviewTotal, type StoreLine } from "@/lib/overview";
+import {
+  moneyTotal,
+  overviewTotal,
+  shortMoney,
+  type OverviewLine,
+  type StoreMoney,
+} from "@/lib/overview";
 import { localDate } from "@/lib/performance";
-import { dots } from "@/lib/revenue";
 import { useAuth } from "@/components/AuthProvider";
 import { LoadError } from "@/components/LoadError";
 import { Input } from "@/components/ui/input";
@@ -13,17 +18,27 @@ const hours = (n: number) => n.toLocaleString("vi-VN", { maximumFractionDigits: 
 
 type Line = {
   label: string;
-  value: (s: StoreLine) => string;
-  note?: (s: StoreLine) => string;
+  value: (s: OverviewLine) => string;
+  note?: (s: OverviewLine) => string;
   /** Fewer is better: the store with the most is marked. */
-  bad?: (s: StoreLine) => number;
+  bad?: (s: OverviewLine) => number;
 };
+/** "—" when the figures of revenue and bonus could not be read. */
+const of = (f: (m: StoreMoney) => string) => (s: OverviewLine) => (s.money ? f(s.money) : "—");
+// Owner 2026-12-29: revenue, hours, pay, violations, shifts that reached the target and the two bonuses come first.
 const LINES: Line[] = [
-  { label: "Nhân viên", value: (s) => String(s.staff) },
+  {
+    label: "Doanh thu",
+    value: of((m) => (m.revenue === null ? "Chưa nhập" : shortMoney(m.revenue))),
+    note: (s) =>
+      s.money?.revenue && s.money.target
+        ? `${Math.floor((s.money.revenue / s.money.target) * 100)}% mục tiêu`
+        : s.money?.partial && s.money.revenue
+          ? "chưa đủ"
+          : "",
+  },
   { label: "Giờ làm", value: (s) => hours(s.hours) },
-  { label: "Lương tạm tính (đ)", value: (s) => dots(String(Math.round(s.pay))) },
-  { label: "Chưa nhập lương", value: (s) => String(s.no_pay), bad: (s) => s.no_pay },
-  { label: "Đi muộn", value: (s) => String(s.late), bad: (s) => s.late },
+  { label: "Lương tạm tính", value: (s) => shortMoney(s.pay) },
   {
     label: "Vi phạm đã duyệt",
     value: (s) => String(s.violations),
@@ -31,17 +46,25 @@ const LINES: Line[] = [
     bad: (s) => s.points,
   },
   {
+    label: "Ca đạt mục tiêu",
+    value: of((m) => (m.shifts_typed ? `${m.shifts_reached}/${m.shifts_typed}` : "Chưa nhập")),
+  },
+  { label: "Thưởng ca", value: of((m) => shortMoney(m.shift_bonus)) },
+  { label: "Thưởng doanh thu tháng", value: of((m) => shortMoney(m.revenue_bonus)) },
+  { label: "Đi muộn", value: (s) => String(s.late), bad: (s) => s.late },
+  {
     label: "Checklist đã xong",
     value: (s) =>
       s.checklists ? `${Math.round((s.checklists_done / s.checklists) * 100)}%` : "Chưa có",
     note: (s) => (s.checklists ? `${s.checklists_done}/${s.checklists}` : ""),
   },
+  { label: "Nhân viên", value: (s) => String(s.staff) },
 ];
 
 /** Owner 2026-12-29: "So sánh nên dễ nhìn hơn": one line per subject, the stores next to each other, on a phone too. */
-function Lines({ stores }: { stores: StoreLine[] }) {
+function Lines({ stores }: { stores: OverviewLine[] }) {
   const many = stores.length > 1;
-  const total = many ? overviewTotal(stores) : null;
+  const total = many ? { ...overviewTotal(stores), money: moneyTotal(stores) } : null;
   const cell = "py-2.5 whitespace-nowrap border-l px-1 text-right align-top sm:px-3 tabular-nums";
   return (
     <table className="w-full text-[13px] sm:text-sm">
@@ -152,9 +175,10 @@ export function StoreComparison() {
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {d.stores.length > 1 && "Ô màu vàng là cửa hàng nhiều nhất ở mục đó. "}
-            Tính đến ngày {d.up_to.split("-").reverse().join("/")}. Lương tạm tính gồm lương cứng
-            theo ngày, giờ làm và tăng ca đã duyệt; chưa gồm thưởng và tiền ăn. Lượt chấm công chưa
-            duyệt chưa được tính.
+            tr = triệu đồng. Tính đến ngày {d.up_to.split("-").reverse().join("/")}. Lương tạm tính
+            gồm lương cứng theo ngày, giờ làm và tăng ca đã duyệt; chưa gồm thưởng và tiền ăn. Lượt
+            chấm công chưa duyệt chưa được tính. Ca đạt mục tiêu tính trên các ca đã nhập doanh thu.
+            Tiền thưởng là số tạm tính cho tới khi bảng thưởng được duyệt.
           </p>
         </>
       )}
