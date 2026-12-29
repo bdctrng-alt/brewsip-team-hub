@@ -920,7 +920,11 @@ function TaskDialog({
             <h3 className="font-medium">Dành cho Quản lý</h3>
             <Textarea
               aria-label="Lý do của quản lý"
-              placeholder="Lý do (bắt buộc)"
+              placeholder={
+                isDone(t) && falseTick
+                  ? "Lý do (chỉ cần ghi khi làm rồi nhưng chưa đạt)"
+                  : "Lý do (bắt buộc)"
+              }
               maxLength={1000}
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -932,8 +936,16 @@ function TaskDialog({
                     <Button
                       variant="destructive"
                       className="h-auto min-h-11 w-full whitespace-normal py-2"
-                      disabled={pending || !note.trim()}
-                      onClick={() => act({ task: t.id, action: "reject", note, report: true })}
+                      disabled={pending}
+                      onClick={() =>
+                        // Owner 2026-12-29: "Chưa làm" is the reason, so nothing has to be typed.
+                        act({
+                          task: t.id,
+                          action: "reject",
+                          note: note.trim() || "Chưa làm",
+                          report: true,
+                        })
+                      }
                     >
                       Chưa làm: trừ {t.done_name} {falseTick} điểm
                     </Button>
