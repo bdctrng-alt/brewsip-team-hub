@@ -450,3 +450,6 @@ Staging (gives back 360e946b…). Production: 2026-12-28, v1_84_94_release.
 
 ## Các ngày được phụ cấp ăn (103) — on Staging and Production 2026-12-29 (migration v1_103_meal_days on both, backup_pre_103_20261229)
 `103-meal-days.draft.sql` (inverse `103-meal-days.rollback.draft.sql`), Owner 2026-12-29. One read-only function, `brewsip_payroll_meals(store, month, person)`: the days, hours and meals that the payroll adds up, from the same `private.v1_meal_blocks`. For whoever sees that person's pay line, and the person. **SQL before the app**: the button on Bảng lương calls it.
+
+## Lương thử việc (104) — on Staging 2026-12-30 (migration v1_104_trial_pay); Production not yet
+`104-trial-pay.draft.sql` (inverse `104-trial-pay.rollback.draft.sql`), Owner 2026-12-29. Table `private.employee_trials`: the first N buổi (default 10) of a person are paid at a fixed đồng/giờ or a percent of their own hourly pay. 1 buổi = 1 day with paid hours, over all stores; the normal rate starts the day after the last one by itself. `private.v1_pay_days` applies it, so Bảng lương, "Lương của bạn" and Ứng lương agree. Set by Owner / OP / Partner; a Quản lý only together with the first salary (62). SQL first or the app first: without the SQL the app shows nothing new.

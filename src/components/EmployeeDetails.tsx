@@ -11,6 +11,7 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { can, needsContract, type EmployeeInput } from "@/lib/access";
 import { EmployeeFields } from "./EmployeeForm";
+import { TrialFields, TrialSection, useTrialFields } from "./TrialPay";
 import { StoreLinksSection } from "./StoreLinksSection";
 import { RehireSection } from "./RehireSection";
 import { formatDay, historyText, statusLabel } from "@/lib/employee-labels";
@@ -199,7 +200,16 @@ function SalarySection({ employeeId }: { employeeId: string }) {
           employeeId={employeeId}
           current={c.current}
           firstOnly={!!c.first_only}
+          askTrial={!c.current && c.can_trial !== undefined}
           onDone={() => setEditing(false)}
+        />
+      )}
+      {c.current && (
+        <TrialSection
+          employeeId={employeeId}
+          trial={c.trial ?? null}
+          hourly={c.current.hourly_rate}
+          canEdit={!!c.can_trial}
         />
       )}
       {c.by_proposal && c.current && (
@@ -246,11 +256,13 @@ function SalaryForm({
   employeeId,
   current,
   firstOnly,
+  askTrial,
   onDone,
 }: {
   employeeId: string;
   current: { base_salary: number | null; hourly_rate: number | null } | null;
   firstOnly: boolean;
+  askTrial: boolean;
   onDone: () => void;
 }) {
   const save = useServerFn(saveCompensation);
@@ -264,6 +276,8 @@ function SalaryForm({
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [onTrial, setOnTrial] = useState(false);
+  const trial = useTrialFields();
   const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/\D/g, "")));
   const m = useMutation({
     mutationFn: async () => {
@@ -275,6 +289,7 @@ function SalaryForm({
             base_salary: num(base),
             effective_date: date,
             note,
+            trial: onTrial ? trial.values : undefined,
           },
         });
         return "";
@@ -343,6 +358,26 @@ function SalaryForm({
         Bảng lương tính mức mới từ ngày áp dụng, các ngày trước đó giữ mức cũ. Người mới thì nhập
         đúng ngày bắt đầu làm.
       </p>
+      {askTrial && (
+        <div className="space-y-3 rounded-lg border p-3">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={onTrial}
+              onChange={(e) => setOnTrial(e.target.checked)}
+            />
+            Nhân viên thử việc
+          </label>
+          {onTrial && (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Ô “Lương theo giờ” ở trên nhập mức chính thức, sau khi hết thử việc.
+              </p>
+              <TrialFields id={employeeId} f={trial} hourly={num(hourly)} />
+            </>
+          )}
+        </div>
+      )}
       {firstOnly && (
         <p className="text-sm font-medium">
           Kiểm tra kỹ trước khi lưu: lưu xong bạn không tự sửa được nữa, muốn đổi phải gửi đề xuất ở
@@ -351,7 +386,14 @@ function SalaryForm({
       )}
       {error && <p role="alert">{error}</p>}
       <div className="flex gap-2">
-        <Button type="submit" disabled={m.isPending || (!hourly.trim() && !base.trim())}>
+        <Button
+          type="submit"
+          disabled={
+            m.isPending ||
+            (!hourly.trim() && !base.trim()) ||
+            (onTrial && (!hourly.trim() || !trial.values.sessions || !trial.values.amount))
+          }
+        >
           Lưu lương
         </Button>
         <Button type="button" variant="ghost" onClick={onDone}>
