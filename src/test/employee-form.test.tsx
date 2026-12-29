@@ -113,6 +113,30 @@ describe("Employee create form", () => {
   });
 });
 
+describe("Phone and position of someone not at work", () => {
+  const bare = { ...existing, phone: "", position: "" };
+  it.each(["inactive", "resigned"])(
+    "saves %s without a phone number or position",
+    async (status) => {
+      save.mockResolvedValue({ id: "saved" });
+      const onSaved = open(bare);
+      fireEvent.change(screen.getByLabelText("Trạng thái"), { target: { value: status } });
+      expect(screen.getByLabelText(/Số điện thoại/)).not.toBeRequired();
+      expect(screen.getByLabelText(/^Vị trí/)).not.toBeRequired();
+      fireEvent.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
+      if (status === "resigned") fireEvent.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
+      await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+      expect(save.mock.calls[0]?.[0].data).toMatchObject({ status, phone: "", position: "" });
+    },
+  );
+  it("still asks for the phone number while the person is working", async () => {
+    open(bare);
+    fireEvent.submit(screen.getByRole("button", { name: "Lưu hồ sơ" }).closest("form")!);
+    await screen.findByText(/số điện thoại hợp lệ/);
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
 describe("Employee date boxes", () => {
   it("an empty birthday stays empty (no date of today is saved)", async () => {
     save.mockResolvedValue({ id: "saved" });

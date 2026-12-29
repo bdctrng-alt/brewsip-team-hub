@@ -113,24 +113,35 @@ export const START_MIN = "1990-01-01";
 export const START_MAX = "2100-12-31";
 const inRange = (min: string, max: string) => (v: string | undefined) =>
   !v || (v >= min && v <= max);
-export const employeeInput = z.object({
-  id: z.uuid().optional(),
-  // Blank on create: the database assigns the next NV0001-style code.
-  employee_code: z.string().trim().max(50),
-  full_name: z.string().trim().min(1).max(200),
-  phone: z
-    .string()
-    .trim()
-    .regex(/^\+?[0-9 .-]{9,20}$/, "Số điện thoại không hợp lệ."),
-  position: z.string().trim().min(1).max(100),
-  employment_type: z.enum(["part_time", "full_time"]),
-  store_id: z.uuid(),
-  start_date: optionalDate.refine(inRange(START_MIN, START_MAX), "Ngày bắt đầu làm không hợp lệ."),
-  date_of_birth: optionalDate
-    .optional()
-    .refine(inRange(BIRTH_MIN, BIRTH_MAX), "Năm sinh phải từ 1940 đến 2015."),
-  status: z.enum(["active", "inactive", "resigned"]),
-});
+/** Phone and position matter only for people at work: "Tạm ngừng" and "Đã nghỉ việc" save without them. */
+export const needsContact = (e: { id?: string | undefined; status: string }) =>
+  !e.id || e.status === "active";
+export const validPhone = (v: string) => /^\+?[0-9 .-]{9,20}$/.test(v.trim());
+export const employeeInput = z
+  .object({
+    id: z.uuid().optional(),
+    // Blank on create: the database assigns the next NV0001-style code.
+    employee_code: z.string().trim().max(50),
+    full_name: z.string().trim().min(1).max(200),
+    phone: z.string().trim().max(50),
+    position: z.string().trim().max(100),
+    employment_type: z.enum(["part_time", "full_time"]),
+    store_id: z.uuid(),
+    start_date: optionalDate.refine(
+      inRange(START_MIN, START_MAX),
+      "Ngày bắt đầu làm không hợp lệ.",
+    ),
+    date_of_birth: optionalDate
+      .optional()
+      .refine(inRange(BIRTH_MIN, BIRTH_MAX), "Năm sinh phải từ 1940 đến 2015."),
+    status: z.enum(["active", "inactive", "resigned"]),
+  })
+  .superRefine((e, ctx) => {
+    if (!needsContact(e)) return;
+    if (!validPhone(e.phone))
+      ctx.addIssue({ code: "custom", path: ["phone"], message: "Số điện thoại không hợp lệ." });
+    if (!e.position) ctx.addIssue({ code: "custom", path: ["position"], message: "Chọn vị trí." });
+  });
 export type EmployeeInput = z.infer<typeof employeeInput>;
 export type Employee = EmployeeInput & {
   id: string;
