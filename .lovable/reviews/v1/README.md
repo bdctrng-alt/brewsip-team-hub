@@ -448,5 +448,5 @@ Staging (gives back 360e946b…). Production: 2026-12-28, v1_84_94_release.
 ## Xóa mẫu checklist không dùng (102) — on Staging and Production 2026-12-29 (migration v1_102_delete_template on both, backup_pre_102_20261229)
 `102-delete-template.draft.sql` (inverse `102-delete-template.rollback.draft.sql`), Owner 2026-12-29. Adds `checklist_templates.deleted_at`, only possible on a template that is switched off. "Mẫu checklist" leaves those rows out; the row, its versions, past runs and tasks stay. **SQL before the app**: the list reads the new column.
 
-## Các ngày được phụ cấp ăn (103) — on Staging 2026-12-29 (migration v1_103_meal_days)
+## Các ngày được phụ cấp ăn (103) — on Staging and Production 2026-12-29 (migration v1_103_meal_days on both, backup_pre_103_20261229)
 `103-meal-days.draft.sql` (inverse `103-meal-days.rollback.draft.sql`), Owner 2026-12-29. One read-only function, `brewsip_payroll_meals(store, month, person)`: the days, hours and meals that the payroll adds up, from the same `private.v1_meal_blocks`. For whoever sees that person's pay line, and the person. **SQL before the app**: the button on Bảng lương calls it.
