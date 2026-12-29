@@ -10,6 +10,7 @@ import { openScan } from "@/lib/attendance.functions";
 import { saveTicket } from "@/lib/attendance";
 import { mustChangePassword, safeNext } from "@/lib/phone-login";
 import { AccessGuard } from "@/components/AccessGuard";
+import { AppLoading } from "@/components/AppLoading";
 import { AppShell } from "@/components/AppShell";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -41,11 +42,7 @@ export const Route = createFileRoute("/_authenticated")({
     // A manager-issued temporary password must be replaced before using the app (SQL 22).
     if (mustChangePassword(user)) throw redirect({ to: "/doi-mat-khau", replace: true });
   },
-  pendingComponent: () => (
-    <p role="status" className="p-8 text-center">
-      Đang kiểm tra phiên đăng nhập…
-    </p>
-  ),
+  pendingComponent: AppLoading,
   component: () => (
     <AccessGuard>
       <AppShell>
