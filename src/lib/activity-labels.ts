@@ -22,6 +22,7 @@ export const TABLES: Record<string, string> = {
   initiative_points: "điểm chủ động",
   checklist_categories: "danh mục checklist",
   employee_compensation: "lương nhân viên",
+  employee_trials: "lương thử việc",
   employees: "hồ sơ nhân viên",
   monthly_bonus_lines: "dòng bảng thưởng tháng",
   monthly_bonus_sheets: "bảng thưởng tháng",
@@ -86,6 +87,8 @@ const FIELDS: Record<string, string> = {
   note: "Ghi chú",
   reason: "Lý do",
   effective_date: "Áp dụng từ ngày",
+  sessions: "Số buổi",
+  ended_on: "Kết thúc từ ngày",
 };
 const VALUES: Record<string, string> = {
   true: "có",

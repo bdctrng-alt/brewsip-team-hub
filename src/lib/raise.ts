@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { can, type Access } from "./access";
 import type { Suggestion } from "./raise-suggest";
+import type { Trial } from "./trial";
 
 // Xét tăng lương: a Manager / Partner / Operating Partner proposes; the Owner, or a Partner of the
 // store (Owner decision 2026-12-11), approves. Nobody approves their own proposal except the Owner.
@@ -73,6 +74,9 @@ export type Compensation = {
   by_proposal?: boolean;
   current: { base_salary: number | null; hourly_rate: number | null; updated_at: string } | null;
   history: CompensationHistory[];
+  /** Lương thử việc; both absent before SQL 104. */
+  can_trial?: boolean;
+  trial?: Trial | null;
 } | null;
 export const SOURCE_LABEL: Record<CompensationHistory["source"], string> = {
   initial: "Lương khởi điểm",

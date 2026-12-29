@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { attachSession } from "./v1.functions";
 import { addInput, raiseSettingsInput } from "./raise-suggest";
+import { trialSaveInput, trialValues } from "./trial";
 import { compensationInput, decideInput, proposeInput, raiseFilter, resubmitInput } from "./raise";
 
 export const listRaiseCandidates = createServerFn({ method: "GET" })
@@ -34,8 +35,12 @@ export const getCompensation = createServerFn({ method: "GET" })
   .handler(async ({ data }) => (await import("./raise.server")).readCompensation(data.employee_id));
 export const saveCompensation = createServerFn({ method: "POST" })
   .middleware([attachSession])
-  .inputValidator(compensationInput)
+  .inputValidator(compensationInput.and(z.object({ trial: trialValues.optional() })))
   .handler(async ({ data }) => (await import("./raise.server")).setCompensation(data));
+export const saveTrial = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(trialSaveInput)
+  .handler(async ({ data }) => (await import("./raise.server")).setTrial(data));
 export const listRaiseSuggestions = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(z.object({ store: z.uuid().optional() }))

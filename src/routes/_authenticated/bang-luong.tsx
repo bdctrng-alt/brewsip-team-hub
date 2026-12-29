@@ -486,7 +486,11 @@ function MyPay({ month }: { month: string }) {
             <>
               <dt className="text-muted-foreground">Theo giờ</dt>
               <dd>
-                {r.hours} giờ × {vnd(r.hourly_rate)} = {vnd(r.hour_pay)}
+                {/* Two rates in one month (thử việc, a raise): no single "giờ × mức", the note below explains. */}
+                {r.hours} giờ
+                {Math.abs(r.hours * r.hourly_rate - r.hour_pay) <= 1 &&
+                  ` × ${vnd(r.hourly_rate)}`}{" "}
+                = {vnd(r.hour_pay)}
               </dd>
             </>
           )}

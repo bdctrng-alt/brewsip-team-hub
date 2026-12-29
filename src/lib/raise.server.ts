@@ -12,6 +12,7 @@ import {
   type RaiseProposal,
   type resubmitInput,
 } from "./raise";
+import type { TrialValues, trialSaveInput } from "./trial";
 import { fail } from "./db-error";
 
 async function caller() {
@@ -92,16 +93,41 @@ export async function readCompensation(employeeId: string) {
   fail(r.error, "Không tải được thông tin lương.");
   return (r.data ?? null) as Compensation;
 }
-export async function setCompensation(input: z.infer<typeof compensationInput>) {
+export async function setCompensation(
+  input: z.infer<typeof compensationInput> & { trial?: TrialValues | undefined },
+) {
   const { supabase } = await caller();
-  const r = await supabase.rpc("brewsip_set_compensation", {
+  const pay = {
     _employee: input.employee_id,
     _base: input.base_salary,
     _hourly: input.hourly_rate,
     _effective: input.effective_date || null,
     _note: input.note,
-  });
+  };
+  // First salary of someone on trial: both are saved, or neither.
+  const r = input.trial
+    ? await supabase.rpc("brewsip_first_pay_with_trial", {
+        ...pay,
+        _sessions: input.trial.sessions,
+        _mode: input.trial.mode,
+        _amount: input.trial.amount,
+      })
+    : await supabase.rpc("brewsip_set_compensation", pay);
   fail(r.error, "Không lưu được lương.");
+  return { ok: true };
+}
+export async function setTrial(input: z.infer<typeof trialSaveInput>) {
+  const { supabase } = await caller();
+  const set = input.action === "set" ? input : null;
+  const r = await supabase.rpc("brewsip_trial_save", {
+    _employee: input.employee_id,
+    _action: input.action,
+    _sessions: set?.trial.sessions ?? null,
+    _mode: set?.trial.mode ?? null,
+    _amount: set?.trial.amount ?? null,
+    _from: set?.from_date || null,
+  });
+  fail(r.error, "Không lưu được lương thử việc.");
   return { ok: true };
 }
 /** Labels, numbers and thresholds; the database returns only people the caller may propose for. */
