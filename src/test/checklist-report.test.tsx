@@ -77,10 +77,9 @@ const open = (t: Task, d: ChecklistDay) => {
   fireEvent.click(screen.getByRole("button", { name: `Chi tiết: ${t.label}` }));
 };
 
-it("ticked but not done: one button with the name and the points, after a reason", async () => {
+it("ticked but not done: one button with the name and the points, a typed reason is kept", async () => {
   open(task, day());
   const cut = screen.getByRole("button", { name: "Chưa làm: trừ Lan 5 điểm" });
-  expect(cut).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Lý do của quản lý"), { target: { value: "Còn nước" } });
   fireEvent.click(cut);
   await waitFor(() =>
@@ -88,6 +87,19 @@ it("ticked but not done: one button with the name and the points, after a reason
       task: "t1",
       action: "reject",
       note: "Còn nước",
+      report: true,
+    }),
+  );
+});
+it("ticked but not done: no reason to type, but done badly still needs one", async () => {
+  open(task, day());
+  expect(screen.getByRole("button", { name: /Làm rồi nhưng chưa đạt/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Chưa làm: trừ Lan 5 điểm" }));
+  await waitFor(() =>
+    expect(call).toHaveBeenCalledWith("act", {
+      task: "t1",
+      action: "reject",
+      note: "Chưa làm",
       report: true,
     }),
   );
