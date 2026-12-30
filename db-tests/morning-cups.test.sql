@@ -24,17 +24,17 @@ insert into stock_moves(id,store_id,item_id,action,work_date,actor_id,qty,sub,un
 set role authenticated;
 select t('99 no numbers, halves, below zero', mor(6,991,'994:5') like '%Chưa nhập%' and mor(6,991,'991:2.5') like '%số nguyên%' and mor(6,991,'991:-1') like '%không hợp lệ%' and jsonb_typeof(dm(6)->'sent')='null');
 select t('99 not in another store', p(6,'select brewsip_stock_morning(n(991),u(902),''{}'')') like '%không có quyền%');
-reset role; create temp table first_in as select id,check_in_at from attendance_records where store_id=u(901) and work_date='2026-12-23'; update attendance_records set check_in_at=now()-interval '31 minutes' where id in (select id from first_in); set role authenticated;
-select t('109 closed 31 minutes after the first Vào ca', not (dm(6)->>'open')::boolean and mor(6,991,'991:30') like '%30 phút%' and mor(4,991,'991:30') like '%30 phút%');
-reset role; update attendance_records set check_in_at=now()-interval '29 minutes' where id in (select id from first_in); set role authenticated;
-select t('109 open at 29 minutes', (dm(6)->>'open')::boolean);
+reset role; create temp table first_in as select id,check_in_at from attendance_records where store_id=u(901) and work_date='2026-12-23'; update attendance_records set check_in_at=now()-interval '61 minutes' where id in (select id from first_in); set role authenticated;
+select t('109 closed 61 minutes after the first Vào ca', not (dm(6)->>'open')::boolean and mor(6,991,'991:30') like '%60 phút%' and mor(4,991,'991:30') like '%60 phút%');
+reset role; update attendance_records set check_in_at=now()-interval '59 minutes' where id in (select id from first_in); set role authenticated;
+select t('109 open at 59 minutes', (dm(6)->>'open')::boolean);
 select t('99 sent, twice the same is once', mor(6,991,'991:30|992:15')='OK' and mor(6,991,'991:30|992:15')='OK');
 select t('99 3 thrown away in between, a delivery of dây changes nothing: 7 short; L the same', rl(991)='30/40/3/-7' and rl(992)='15/15/0/0' and rl(995) is null);
 select t('99 both names and times', rm()->>'by'='N6' and rm()->>'evening_by'='N7' and rm()->>'evening_at' is not null);
 select t('99 the sender sees own numbers only, never the evening', dm(6)->'sent'->'mine'=jsonb_build_object(n(991),30,n(992),15) and (dm(6)->'sent'->>'redo')::boolean and dm(6)::text not like '%evening%');
 select t('99 a colleague sees no number and cannot send again', jsonb_typeof(dm(7)->'sent'->'mine')='null' and not (dm(7)->'sent'->>'redo')::boolean and mor(7,992,'991:37') like '%đã đếm cốc rồi%');
 select t('99 staff have no report', p(6,'select brewsip_stock_report(u(901))') like '%Chỉ Quản lý%');
-reset role; update attendance_records set check_in_at=now()-interval '35 minutes' where id in (select id from first_in); set role authenticated; -- sent in time, a slip is still corrected
+reset role; update attendance_records set check_in_at=now()-interval '65 minutes' where id in (select id from first_in); set role authenticated; -- sent in time, a slip is still corrected
 select t('99 no notice while a slip can be corrected', cup(4) is null);
 select t('99 corrected', mor(6,993,'991:37|992:12')='OK' and rl(991)='37/40/3/0' and rl(992)='12/15/0/-3');
 reset role; select t('99 the first one is kept', voided_at is not null) from stock_mornings where id=n(991); update stock_mornings set at=now()-interval '11 minutes' where id=n(993); set role authenticated;

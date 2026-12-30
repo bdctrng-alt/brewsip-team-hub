@@ -138,7 +138,7 @@ export type StockDay = {
   morning?: Morning | null;
 };
 export type Morning = {
-  /** From 05:00 until 30 minutes after the first Vào ca of the day (SQL 109). */
+  /** From 05:00 until 60 minutes after the first Vào ca of the day (SQL 109). */
   open: boolean;
   items: string[];
   sent: {
