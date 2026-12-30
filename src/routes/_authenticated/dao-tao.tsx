@@ -7,14 +7,16 @@ import { PageHeader } from "@/components/AppShell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
-import { can } from "@/lib/access";
+import { can, isFrontline } from "@/lib/access";
 import {
   decideMaterial,
+  getReaders,
   listTraining,
   saveCategory,
   saveMaterial,
 } from "@/lib/operations.functions";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { LoadError } from "@/components/LoadError";
 import { PersonName } from "@/components/PersonName";
 import {
   statuses,
@@ -23,6 +25,7 @@ import {
   type Material,
   type Category,
 } from "@/lib/operations";
+import { ReadersButton } from "@/components/TrainingQuiz";
 import { MaterialForm, CategoryForm, MaterialDetails } from "@/components/TrainingForms";
 import {
   OperationError,
@@ -79,6 +82,13 @@ function Training() {
     enabled: !!access,
     retry: false,
   });
+  const readersFn = useServerFn(getReaders);
+  const readers = useQuery({
+    queryKey: ["v1-training", "readers", access?.userId, store],
+    queryFn: () => readersFn({ data: store && store !== "all" ? { store } : {} }),
+    enabled: !!access && !isFrontline(access),
+    retry: false,
+  });
   const manage = store !== "all" && can(access, "content.manage", store);
   // Nhân viên only ever get what is in use, a status filter would do nothing for them.
   const sees = !!access?.owner || !!access?.stores.some((s) => can(access, "content.manage", s.id));
@@ -98,6 +108,10 @@ function Training() {
   const done = materials.filter(
     (m) => m.status === "published" && currentCompletion(m, rows.data?.completions ?? []),
   ).length;
+  const learned = (m: Material) => currentCompletion(m, rows.data?.completions ?? []);
+  // The Owner writes and approves the rules, so nothing is asked of them.
+  const mine = (m: Material) => m.status === "published" && !access?.owner;
+  const readersOf = (m: Material) => readers.data?.find((r) => r.material_id === m.id)?.people;
   const published = materials.filter((m) => m.status === "published").length;
   return (
     <>
@@ -174,7 +188,10 @@ function Training() {
                 ))}
             </select>
           </div>
-          {rows.data && (
+          {readers.error && (
+            <LoadError text={readers.error.message} onRetry={() => void readers.refetch()} />
+          )}
+          {rows.data && !access?.owner && (
             <p className="mb-3 text-sm">
               Bạn đã học{" "}
               <b>
@@ -233,16 +250,18 @@ function Training() {
                 <div className="flex items-start justify-between gap-3">
                   <h2 className="font-semibold">{m.title}</h2>
                   {/* In use is the normal case and needs no mark. */}
-                  {m.status === "published" ? (
+                  {mine(m) ? (
                     <span
-                      className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${currentCompletion(m, rows.data?.completions ?? []) ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-900"}`}
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${learned(m) ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-900"}`}
                     >
-                      {currentCompletion(m, rows.data?.completions ?? []) ? "Đã học" : "Chưa học"}
+                      {learned(m) ? "Đã học" : "Chưa học"}
                     </span>
                   ) : (
-                    <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
-                      {statuses[m.status]}
-                    </span>
+                    m.status !== "published" && (
+                      <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
+                        {statuses[m.status]}
+                      </span>
+                    )
                   )}
                 </div>
                 {m.description && <p className="text-sm text-muted-foreground">{m.description}</p>}
@@ -256,9 +275,13 @@ function Training() {
                     .join(" · ")}
                 </p>
                 <div className="mt-auto flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => setDetail(m)}>
+                  <Button
+                    variant={mine(m) && !learned(m) ? "default" : "outline"}
+                    onClick={() => setDetail(m)}
+                  >
                     Đọc tài liệu
                   </Button>
+                  {readersOf(m) && <ReadersButton title={m.title} people={readersOf(m)!} />}
                   {can(access, "content.manage", m.store_id) && (
                     <Button variant="ghost" onClick={() => setEdit(m)}>
                       Chỉnh sửa

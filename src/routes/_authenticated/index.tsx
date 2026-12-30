@@ -9,13 +9,13 @@ import { PageHeader } from "@/components/AppShell";
 import { useStore } from "@/components/StoreContext";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getOperationalProgress } from "@/lib/operations.functions";
 import { getDashboard, getMyPay } from "@/lib/v1.functions";
 import { getMyShifts } from "@/lib/schedule.functions";
 import { addDays, dayLabel } from "@/lib/schedule";
 import { BirthdayNotice } from "@/components/BirthdayNotice";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ViolationNotice } from "@/components/ViolationNotice";
+import { StaffHome, TrainingLeft } from "@/components/StaffHome";
 import { PushPrompt } from "@/components/PushNotices";
 import { NoPayNotice } from "@/components/NoPayNotice";
 import { StoreComparison } from "@/components/StoreComparison";
@@ -23,7 +23,6 @@ import { MyKpiCard } from "@/components/MyKpiCard";
 import { formatVnd } from "@/lib/raise";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
-import { StaffHome } from "@/components/StaffHome";
 import { isFrontline } from "@/lib/access";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -115,13 +114,6 @@ function StoreDashboard() {
     enabled: !!access && !!store,
     retry: false,
   });
-  const fetchProgress = useServerFn(getOperationalProgress);
-  const progress = useQuery({
-    queryKey: ["v1-progress", access?.userId, store],
-    queryFn: () => fetchProgress({ data: store === "all" ? {} : { store } }),
-    enabled: !!access && !!store,
-    retry: false,
-  });
   const overview = useQuery({
     queryKey: ["v1-performance", "overview", access?.userId, store, search],
     queryFn: () =>
@@ -174,6 +166,7 @@ function StoreDashboard() {
       />
       <BirthdayNotice />
       <PushPrompt />
+      {!access?.owner && <TrainingLeft />}
       <NoPayNotice />
       <StoreComparison />
       {!!myPay.data?.length && (
@@ -336,20 +329,6 @@ function StoreDashboard() {
             Thử lại
           </Button>
         </div>
-      )}
-      {(progress.error || !!progress.data?.assigned) && (
-        <Link
-          to="/dao-tao"
-          aria-label="Đào tạo của bạn"
-          className="flex min-h-12 items-center justify-between gap-3 rounded-xl border bg-card p-4 text-sm hover:bg-accent"
-        >
-          <span>
-            {progress.data
-              ? `Bạn đã học xong ${progress.data.learned}/${progress.data.assigned} bài đào tạo`
-              : progress.error?.message}
-          </span>
-          <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        </Link>
       )}
     </>
   );

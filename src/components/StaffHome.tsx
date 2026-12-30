@@ -76,6 +76,7 @@ export function StaffHome() {
       <PageHeader title="Tổng quan" desc={`Hôm nay, ${dayLabel(today)}`} />
       <BirthdayNotice />
       <PushPrompt />
+      <TrainingLeft />
       <RegisterReminder today={today} />
       <ViolationNotice />
       <ExtraShiftNotice shifts={(shifts.data ?? []).filter((x) => x.extra && !x.seen)} />
@@ -158,13 +159,14 @@ export function StaffHome() {
         className="mb-4 flex min-h-14 items-center gap-2 rounded-xl border bg-card p-4 font-semibold"
       >
         <Package className="size-5" /> Kho hàng
-        <span className="text-sm font-normal text-muted-foreground">nhập, xuất, đồ vừa làm</span>
+        <span className="text-sm font-normal text-muted-foreground">
+          nhập, xuất, nguyên liệu đã làm
+        </span>
         <ChevronRight className="ml-auto size-5" />
       </Link>
       <PaySoFar month={today.slice(0, 7)} />
       <MyShiftBonusCard />
       <MyKpiCard compact />
-      <TrainingLeft />
     </>
   );
 }
@@ -260,8 +262,8 @@ function PaySoFar({ month }: { month: string }) {
   );
 }
 
-/** Only shown while there is something left to learn. */
-function TrainingLeft() {
+/** Near the top while there is something left to learn (new rules from 01/01/2027), then gone. */
+export function TrainingLeft() {
   const { access } = useAuth();
   const { store } = useStore();
   const fetch = useServerFn(getOperationalProgress);
@@ -276,12 +278,13 @@ function TrainingLeft() {
   return (
     <Link
       to="/dao-tao"
-      className="mb-4 flex min-h-12 items-center justify-between gap-3 rounded-xl border bg-card p-4 text-sm hover:bg-accent"
+      className="mb-4 flex min-h-14 items-center gap-2 rounded-xl border border-amber-400 bg-amber-50 p-4 text-amber-950"
     >
       <span>
-        Bạn còn <b>{left} bài đào tạo</b> chưa học
+        <span className="block font-semibold">Bạn còn {left} bài phải đọc</span>
+        <span className="block text-sm">Bấm vào đây để đọc</span>
       </span>
-      <ChevronRight className="size-4 text-muted-foreground" />
+      <ChevronRight className="ml-auto size-5 shrink-0" />
     </Link>
   );
 }

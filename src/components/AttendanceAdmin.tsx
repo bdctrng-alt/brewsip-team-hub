@@ -108,7 +108,7 @@ export function AttendanceTab({
             <ul className="list-disc space-y-1 pl-4">
               <li>
                 Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính). Chọn mức theo lúc
-                bạn đó nhắn xin trên Zalo, app tự trừ đúng số điểm.
+                bạn đó nhắn nhóm để xin, app tự trừ đúng số điểm.
               </li>
               <li>Giờ công chỉ tính trong giờ ca.</li>
               <li>
