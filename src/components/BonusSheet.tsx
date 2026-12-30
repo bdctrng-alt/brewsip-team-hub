@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
 import { useStore as useStoreCtx } from "./StoreContext";
+import { FoldCard, Help } from "./Help";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -242,7 +243,7 @@ function StoreSheet({
       </div>
       <Err text={save.error} />
       {settings && (
-        <div className="mb-3 grid gap-2 text-sm sm:grid-cols-4">
+        <div className="mb-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
           <Fact label="Tổng giờ cả cửa hàng" value={`${hrs(totals.hours)} giờ`} />
           <Fact
             label={merged ? "Quỹ hiệu suất và chuyên cần" : "Quỹ thưởng hiệu suất"}
@@ -261,22 +262,33 @@ function StoreSheet({
           )}
         </div>
       )}
-      <p className="text-sm text-muted-foreground">
-        Tổng điểm (KPI) = Điểm checklist (tạm tính 100 nếu chưa được giao việc) − Điểm trừ vi phạm
-        đã duyệt + Điểm chủ động, thấp nhất là 0, có thể vượt 100. Tiền thưởng chỉ tính khi đã nhập
-        giờ làm.
-        {levels &&
-          ` Điểm checklist = 100 trừ điểm của các việc bị tính lỗi: việc nhẹ ${levels[0]}, vừa ${levels[1]}, nặng ${levels[2]}.`}
+      <Help title="Điểm và tiền thưởng tính thế nào?">
+        <p>
+          <b>Tổng điểm (KPI)</b> = Điểm checklist − Điểm trừ vi phạm đã duyệt + Điểm chủ động. Thấp
+          nhất là 0, có thể vượt 100. Chưa được giao việc thì điểm checklist tạm tính 100.
+        </p>
+        {levels && (
+          <p>
+            <b>Điểm checklist</b> = 100 trừ điểm của các việc bị tính lỗi: việc nhẹ {levels[0]}, vừa{" "}
+            {levels[1]}, nặng {levels[2]}.
+          </p>
+        )}
+        <p>Tiền thưởng chỉ tính khi đã nhập giờ làm.</p>
+        <p>
+          Quản lý, Partner, Operating Partner không được chia các quỹ thưởng này. Quỹ không tăng khi
+          có người hệ số trên 1: phần thêm lấy từ tiền quỹ còn dư, thiếu thì mọi người giảm đều theo
+          tỷ lệ.
+        </p>
+      </Help>
+      <p className="mb-2 text-sm text-muted-foreground">
+        Bấm vào một người để xem chi tiết và cách tính từng khoản.
       </p>
-      <div className="overflow-x-auto rounded-xl border">
-        <Table className="stack-table">
+      <div className="overflow-x-auto rounded-xl border bg-card">
+        <Table className="stack-table stack-fold">
           <TableHeader>
             <TableRow>
               <TableHead>Nhân viên</TableHead>
-              <TableHead>Loại</TableHead>
               <TableHead className="text-right">Giờ làm</TableHead>
-              <TableHead className="text-right">Checklist giao</TableHead>
-              <TableHead className="text-right">Hoàn thành</TableHead>
               <TableHead className="text-right">Điểm checklist</TableHead>
               <TableHead className="text-right">Số lần vi phạm</TableHead>
               <TableHead className="text-right">Điểm trừ VP</TableHead>
@@ -302,23 +314,24 @@ function StoreSheet({
                 onClick={() => setOpen(p)}
                 aria-label={`Xem chi tiết ${p.full_name}`}
               >
-                <TableCell className="font-medium underline-offset-2 hover:underline">
+                <TableCell className="stack-title font-medium md:min-w-40 underline-offset-2 hover:underline">
                   {p.full_name}
+                  <span className="block text-sm font-normal text-muted-foreground">
+                    {kindLabel[p.kind]}
+                    <span className="md:hidden">
+                      {" "}
+                      · {hrs(p.hours)} giờ
+                      {p.checklist_score !== null && ` · ${pct(p.kpi_score)} điểm`}
+                    </span>
+                  </span>
                   {!p.eligible && p.ineligible_reason && (
                     <span className="block text-xs text-muted-foreground">
                       {p.ineligible_reason}
                     </span>
                   )}
                 </TableCell>
-                <TableCell data-label="Loại">{kindLabel[p.kind]}</TableCell>
                 <TableCell data-label="Giờ làm" className="text-right">
                   {hrs(p.hours)}
-                </TableCell>
-                <TableCell data-label="Checklist giao" className="text-right">
-                  {p.tasks_assigned}
-                </TableCell>
-                <TableCell data-label="Hoàn thành" className="text-right">
-                  {p.tasks_done}
                 </TableCell>
                 <TableCell data-label="Điểm checklist" className="text-right">
                   {p.checklist_score === null ? (
@@ -335,10 +348,7 @@ function StoreSheet({
                 </TableCell>
                 <TableCell data-label="Tổng điểm (KPI)" className="text-right">
                   {p.checklist_score === null ? (
-                    <span className="text-xs text-muted-foreground">
-                      chưa đủ dữ liệu
-                      <span className="block">hệ số tạm tính theo vi phạm</span>
-                    </span>
+                    <span className="text-xs text-muted-foreground">chưa có</span>
                   ) : (
                     <>
                       <b>{pct(p.kpi_score)}</b>
@@ -363,26 +373,41 @@ function StoreSheet({
                       ? "Đủ"
                       : `Không đủ${p.attendance_reason ? ` · ${p.attendance_reason}` : ""}`}
                 </TableCell>
-                <TableCell data-label="Thưởng hiệu suất" className="text-right">
+                <TableCell data-label="Thưởng hiệu suất" className="text-right whitespace-nowrap">
                   {vnd(p.performance_bonus)}
                 </TableCell>
-                <TableCell data-label="Thưởng doanh thu tháng" className="text-right">
+                <TableCell
+                  data-label="Thưởng doanh thu tháng"
+                  className="text-right whitespace-nowrap"
+                >
                   {vnd(p.revenue_bonus)}
                 </TableCell>
-                <TableCell data-label="Thưởng doanh thu ca" className="text-right">
+                <TableCell
+                  data-label="Thưởng doanh thu ca"
+                  className="text-right whitespace-nowrap"
+                >
                   {vnd(p.shift_bonus)}
                 </TableCell>
-                <TableCell data-label="Chuyên cần + sinh nhật" className="text-right">
+                <TableCell
+                  data-label="Chuyên cần + sinh nhật"
+                  className="text-right whitespace-nowrap"
+                >
                   {vnd(p.attendance_bonus + p.birthday_bonus)}
                 </TableCell>
-                <TableCell data-label="Tổng thưởng" className="text-right font-semibold">
+                <TableCell
+                  data-label="Tổng thưởng"
+                  className="stack-key whitespace-nowrap text-right font-semibold"
+                >
                   {vnd(p.total)}
                 </TableCell>
               </TableRow>
             ))}
             {!shown.length && (
               <TableRow>
-                <TableCell colSpan={16} className="p-6 text-center text-muted-foreground">
+                <TableCell
+                  colSpan={12}
+                  className="stack-title p-6 text-center text-muted-foreground"
+                >
                   Chưa có nhân viên phù hợp bộ lọc.
                 </TableCell>
               </TableRow>
@@ -391,24 +416,36 @@ function StoreSheet({
           {shown.length > 0 && (
             <TableFooter>
               <TableRow>
-                <TableCell colSpan={2}>Tổng cửa hàng</TableCell>
+                <TableCell className="stack-title">Tổng cửa hàng</TableCell>
                 <TableCell data-label="Giờ làm" className="text-right">
                   {hrs(totals.hours)}
                 </TableCell>
-                <TableCell colSpan={8} />
-                <TableCell data-label="Thưởng hiệu suất" className="text-right">
+                <TableCell colSpan={6} />
+                <TableCell data-label="Thưởng hiệu suất" className="text-right whitespace-nowrap">
                   {vnd(totals.perf)}
                 </TableCell>
-                <TableCell data-label="Thưởng doanh thu tháng" className="text-right">
+                <TableCell
+                  data-label="Thưởng doanh thu tháng"
+                  className="text-right whitespace-nowrap"
+                >
                   {vnd(totals.rev)}
                 </TableCell>
-                <TableCell data-label="Thưởng doanh thu ca" className="text-right">
+                <TableCell
+                  data-label="Thưởng doanh thu ca"
+                  className="text-right whitespace-nowrap"
+                >
                   {vnd(totals.shift)}
                 </TableCell>
-                <TableCell data-label="Chuyên cần + sinh nhật" className="text-right">
+                <TableCell
+                  data-label="Chuyên cần + sinh nhật"
+                  className="text-right whitespace-nowrap"
+                >
                   {vnd(totals.att + people.reduce((t, p) => t + p.birthday_bonus, 0))}
                 </TableCell>
-                <TableCell data-label="Tổng thưởng" className="text-right font-semibold">
+                <TableCell
+                  data-label="Tổng thưởng"
+                  className="stack-key whitespace-nowrap text-right font-semibold"
+                >
                   {vnd(totals.total)}
                 </TableCell>
               </TableRow>
@@ -416,12 +453,6 @@ function StoreSheet({
           )}
         </Table>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        Bấm vào tên nhân viên để xem chi tiết checklist, vi phạm và cách tính từng khoản thưởng.
-        Quản lý, Partner, Operating Partner không được chia các quỹ thưởng này. Quỹ không tăng khi
-        có người hệ số trên 1: phần thêm lấy từ tiền quỹ còn dư, thiếu thì mọi người giảm đều theo
-        tỷ lệ.
-      </p>
       {open && settings && (
         <PersonDetail p={open} settings={settings} onClose={() => setOpen(null)} />
       )}
@@ -442,7 +473,7 @@ function StoreSheet({
 function Fact({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="rounded-lg border bg-card p-3">
-      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-[13px] text-muted-foreground">{label}</p>
       <p className="font-semibold">{value}</p>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
@@ -871,8 +902,7 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
     ["shift_target_evening", "Mốc doanh thu ca tối"],
   ];
   return (
-    <section className="mb-6 rounded-xl border bg-card p-4" aria-label="Cài đặt thưởng">
-      <h2 className="mb-3 font-semibold">Cài đặt thưởng (Owner)</h2>
+    <FoldCard title="Cài đặt thưởng (Owner)" note="Quỹ thưởng, mốc doanh thu ca, thang điểm">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {money.map(([k, l]) => (
           <div key={k}>
@@ -1010,7 +1040,7 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
       >
         Lưu cài đặt
       </Button>
-    </section>
+    </FoldCard>
   );
 }
 
@@ -1061,7 +1091,7 @@ export function BonusTab({
   return (
     <>
       {full && (
-        <div className="mb-4 grid gap-3 sm:grid-cols-2">
+        <div className="mb-4 grid grid-cols-2 gap-2 sm:gap-3">
           <select
             aria-label="Nhân viên"
             className={select}
@@ -1090,10 +1120,12 @@ export function BonusTab({
           </select>
         </div>
       )}
-      {access?.owner && cfg.data && (
-        <BonusSettingsCard key={JSON.stringify(cfg.data)} settings={cfg.data} />
-      )}
       <BonusSheetView month={month} store={store} filters={{ employee, kind }} />
+      {access?.owner && cfg.data && (
+        <div className="mt-6">
+          <BonusSettingsCard key={JSON.stringify(cfg.data)} settings={cfg.data} />
+        </div>
+      )}
     </>
   );
 }

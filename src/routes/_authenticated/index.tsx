@@ -1,13 +1,12 @@
 import { z } from "zod";
 import { getPerformance } from "@/lib/performance.functions";
-import { localDate, monthRange } from "@/lib/performance";
-import { Ratio } from "@/components/PerformanceUI";
+import { localDate, monthRange, percentage } from "@/lib/performance";
 import { PeriodPicker } from "@/components/PeriodPicker";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Users, ClipboardCheck, TriangleAlert, Trophy } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 import { PageHeader } from "@/components/AppShell";
 import { useStore } from "@/components/StoreContext";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getOperationalProgress } from "@/lib/operations.functions";
@@ -45,12 +44,39 @@ export const Route = createFileRoute("/_authenticated/")({
   component: Dashboard,
 });
 
-const STATS = [
-  { label: "Tổng số nhân viên", icon: Users, url: "/nhan-su", key: "employees" },
-  { label: "Số lượt checklist", icon: ClipboardCheck, url: "/checklist-ca", key: "runs" },
-  { label: "Biên bản chờ duyệt", icon: TriangleAlert, url: "/vi-pham", key: "pending" },
-  { label: "Bài đào tạo đang dùng", icon: Trophy, url: "/dao-tao", key: "materials" },
-] as const;
+const percentText = (done: number, total: number) => {
+  const p = percentage(done, total);
+  return p === null ? "" : `${p}%`;
+};
+
+function StatTile({
+  to,
+  label,
+  value,
+  note = "",
+  alert = false,
+}: {
+  to: "/vi-pham" | "/checklist-ca" | "/dao-tao" | "/nhan-su";
+  label: string;
+  value: ReactNode;
+  note?: string;
+  alert?: boolean;
+}) {
+  return (
+    <Link
+      to={to}
+      className="flex min-h-24 flex-col rounded-xl border bg-card p-3 transition-colors hover:border-primary/40 sm:p-4"
+    >
+      <span className="text-sm text-muted-foreground">{label}</span>
+      <span className="mt-auto flex flex-wrap items-baseline gap-x-2">
+        <span className={`text-2xl font-bold tabular-nums ${alert ? "text-amber-700" : ""}`}>
+          {value}
+        </span>
+        {note && <span className="text-sm text-muted-foreground">{note}</span>}
+      </span>
+    </Link>
+  );
+}
 
 function Dashboard() {
   const { access } = useAuth();
@@ -203,26 +229,43 @@ function StoreDashboard() {
           onChange={(r) => void navigate({ search: r, resetScroll: false })}
         />
       </div>
-      <section className="mb-5 grid gap-3 sm:grid-cols-3" aria-label="Tóm tắt">
-        <Card>
-          <CardContent className="pt-5">
-            <p className="text-sm text-muted-foreground">Vi phạm đã duyệt</p>
-            <p className="text-2xl font-bold">{totals?.approved ?? "—"}</p>
-            <p className="text-sm">{totals?.points ?? "—"} điểm trừ</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-5">
-            <p className="text-sm text-muted-foreground">Checklist hôm nay đã xong</p>
-            {totals ? <Ratio done={totals.todayDone} total={totals.today} /> : <p>Đang tải…</p>}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-5">
-            <p className="text-sm text-muted-foreground">Bài đào tạo cả cửa hàng đã học xong</p>
-            {totals ? <Ratio done={totals.learned} total={totals.training} /> : <p>Đang tải…</p>}
-          </CardContent>
-        </Card>
+      {/* Each figure once, and each one opens the page behind it. */}
+      <section className="mb-5 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3" aria-label="Tóm tắt">
+        <StatTile
+          to="/vi-pham"
+          label="Vi phạm đã duyệt"
+          value={totals?.approved ?? "—"}
+          note={totals ? `trừ ${totals.points} điểm` : ""}
+        />
+        <StatTile
+          to="/vi-pham"
+          label="Biên bản chờ duyệt"
+          value={totals?.pending ?? "—"}
+          alert={!!totals?.pending}
+        />
+        <StatTile
+          to="/checklist-ca"
+          label="Checklist hôm nay đã xong"
+          value={totals ? `${totals.todayDone}/${totals.today}` : "—"}
+          note={totals ? percentText(totals.todayDone, totals.today) : ""}
+        />
+        <StatTile
+          to="/checklist-ca"
+          label="Checklist cả kỳ đã xong"
+          value={totals ? `${totals.done}/${totals.runs}` : "—"}
+          note={totals ? percentText(totals.done, totals.runs) : ""}
+        />
+        <StatTile
+          to="/dao-tao"
+          label="Bài đào tạo đã học xong"
+          value={totals ? `${totals.learned}/${totals.training}` : "—"}
+          note={totals ? percentText(totals.learned, totals.training) : ""}
+        />
+        <StatTile
+          to="/nhan-su"
+          label="Tổng số nhân viên"
+          value={metrics.isPending ? "…" : (metrics.data?.employees ?? "—")}
+        />
       </section>
       {overview.error && (
         <div role="alert" className="mb-4 rounded-lg border p-4">
@@ -247,13 +290,33 @@ function StoreDashboard() {
         className="mb-5 rounded-xl border bg-card p-5"
         aria-label="Ai đang có biên bản vi phạm"
       >
-        <h2 className="mb-3 font-semibold">Ai đang có biên bản vi phạm</h2>
+        <h2 className="mb-1 font-semibold">Ai đang có biên bản vi phạm</h2>
         {overview.data?.watchlist?.map((v) => (
-          <p key={v.employee_id} className="border-b py-2 text-sm">
-            {v.full_name}
-            {v.pending ? ` · ${v.pending} chờ duyệt` : ""}
-            {v.approved ? ` · ${v.approved} đã duyệt (trừ ${v.points} điểm)` : ""}
-          </p>
+          <Link
+            key={v.employee_id}
+            to="/vi-pham"
+            search={{
+              tab: "records",
+              status: "",
+              employee: v.employee_id,
+              from: search.from || range.from,
+              to: search.to || range.to,
+              page: 1,
+              id: "",
+            }}
+            className="flex min-h-12 items-center gap-3 border-t py-2 text-sm first-of-type:border-0 hover:bg-accent"
+          >
+            <span className="min-w-0 flex-1 font-medium">{v.full_name}</span>
+            <span className="shrink-0 text-right">
+              {v.pending > 0 && <span className="block text-amber-700">{v.pending} chờ duyệt</span>}
+              {v.approved > 0 && (
+                <span className="block text-red-700">
+                  {v.approved} đã duyệt, trừ {v.points} điểm
+                </span>
+              )}
+            </span>
+            <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          </Link>
         ))}
         {overview.data && !overview.data.watchlist?.length && (
           <p className="text-sm text-muted-foreground">
@@ -274,55 +337,20 @@ function StoreDashboard() {
           </Button>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        {STATS.map((s) => (
-          <Link
-            key={s.label}
-            to={s.url}
-            className="group rounded-xl border bg-card p-4 transition-colors hover:border-primary/40"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground sm:text-sm">
-                {s.label}
-              </span>
-              <s.icon className="size-4 shrink-0 text-primary" />
-            </div>
-            <div className="mt-3 text-2xl font-bold sm:text-3xl">
-              {s.key === "pending"
-                ? (totals?.pending ?? "—")
-                : s.key === "runs"
-                  ? (totals?.runs ?? "—")
-                  : metrics.isPending
-                    ? "…"
-                    : metrics.data
-                      ? metrics.data[s.key]
-                      : "—"}
-            </div>
-          </Link>
-        ))}
-      </div>
-
-      <section className="mt-6 grid gap-4 lg:grid-cols-3" aria-label="Việc của bạn">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Đào tạo của bạn</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p>
-              {progress.data
-                ? progress.data.assigned
-                  ? `Bạn đã học xong ${progress.data.learned}/${progress.data.assigned} bài`
-                  : "Bạn chưa có bài nào cần học."
-                : progress.error
-                  ? progress.error.message
-                  : "Đang tải…"}
-            </p>
-            <Link to="/dao-tao" className="mt-2 inline-block text-sm text-primary">
-              Mở trang Đào tạo
-            </Link>
-          </CardContent>
-        </Card>
-      </section>
+      {(progress.error || !!progress.data?.assigned) && (
+        <Link
+          to="/dao-tao"
+          aria-label="Đào tạo của bạn"
+          className="flex min-h-12 items-center justify-between gap-3 rounded-xl border bg-card p-4 text-sm hover:bg-accent"
+        >
+          <span>
+            {progress.data
+              ? `Bạn đã học xong ${progress.data.learned}/${progress.data.assigned} bài đào tạo`
+              : progress.error?.message}
+          </span>
+          <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        </Link>
+      )}
     </>
   );
 }

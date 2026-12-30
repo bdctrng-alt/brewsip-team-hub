@@ -144,7 +144,7 @@ export function CountLeft({
 }
 
 /** 0.05 is what still shows as 0,1; of cups even a single one shows. */
-const usedLines = (r: StockReport) =>
+export const usedLines = (r: StockReport) =>
   r.lines.filter((l) => (pieces(l, l.used) ?? (l.used ?? 0) / 0.05) >= 1);
 
 /** What is gone since the count before: amounts only, nothing is judged, as the app does not know the cups sold (Owner 2026-12-25). */

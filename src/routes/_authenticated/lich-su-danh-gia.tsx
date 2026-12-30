@@ -174,7 +174,7 @@ function Reviews() {
       )}
       <section className="space-y-4">
         {q.data?.reviews.map((r) => (
-          <article key={r.id} className="rounded-xl border bg-card p-5">
+          <article key={r.id} className="rounded-xl border bg-card p-4">
             <h2 className="font-semibold">
               {r.employee_name ?? r.employee_id} · Tháng {r.month.split("-").reverse().join("/")}
               {r.revision > 1 ? ` · đã sửa ${r.revision - 1} lần` : ""}
@@ -212,7 +212,7 @@ function Reviews() {
           </p>
         )}
       </section>
-      <div className="mt-4 flex items-center gap-3">
+      <div className="mt-4 flex items-center justify-between gap-3">
         <Button
           variant="outline"
           disabled={s.page <= 1}
@@ -220,7 +220,7 @@ function Reviews() {
         >
           Trang trước
         </Button>
-        <span className="text-sm">
+        <span className="text-center text-sm">
           Trang {s.page} · {q.data?.count ?? 0} đánh giá
         </span>
         <Button

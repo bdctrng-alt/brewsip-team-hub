@@ -74,6 +74,8 @@
 }
 
 :root {
+  /* Height of the bar at the bottom of a phone; bars that stick to the bottom stand on it. */
+  --bottom-bar: calc(3.75rem + env(safe-area-inset-bottom));
   --radius: 0.75rem;
   --background: oklch(0.975 0.004 250);
   --foreground: oklch(0.22 0.03 255);
@@ -145,6 +147,12 @@
   --sidebar-ring: oklch(0.551 0.027 264.364);
 }
 
+@media (min-width: 768px) {
+  :root {
+    --bottom-bar: 0px;
+  }
+}
+
 @layer base {
   * {
     border-color: var(--color-border);
@@ -181,8 +189,11 @@
   }
 }
 
-/* Wide tables on a phone: each row becomes a card, each cell "label … value" (data-label). */
-@media (max-width: 639px) {
+/*
+ * Wide tables on a phone or an open foldable: each row becomes a card, each cell "label … value"
+ * (data-label). Pairs with md: in the tables that use it.
+ */
+@media (max-width: 767px) {
   .stack-table,
   .stack-table tbody,
   .stack-table tfoot,
@@ -230,6 +241,34 @@
   }
   .stack-table td > .stack-fields {
     width: 11rem;
+  }
+  /*
+   * stack-fold: a long list of people. Each row is one line, the name and the figure that counts
+   * (stack-key); the rest comes with data-open on the row, or in the dialog the row opens.
+   */
+  .stack-fold tr:not([data-open]) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 3.5rem;
+    padding-block: 0.5rem;
+  }
+  .stack-fold tr:not([data-open]) td {
+    display: none;
+  }
+  .stack-fold tr:not([data-open]) td.stack-title {
+    display: block;
+    flex: 1;
+    min-width: 0;
+  }
+  .stack-fold tr:not([data-open]) td.stack-key {
+    display: block;
+    flex-shrink: 0;
+    width: auto;
+  }
+  .stack-fold tr:not([data-open]) td.stack-key::before {
+    display: none;
   }
 }
 

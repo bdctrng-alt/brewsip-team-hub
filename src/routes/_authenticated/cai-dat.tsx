@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { PageHeader } from "@/components/AppShell";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/components/AuthProvider";
 import { getAdmin, getAdminAudit, getAuditChanges } from "@/lib/admin.functions";
 import {
@@ -66,7 +67,7 @@ const TABS = [
   { key: "kiosk", label: "Máy chấm công" },
   { key: "audit", label: "Lịch sử thay đổi" },
 ] as const;
-const select = "h-9 rounded-md border bg-background px-3 text-sm";
+const select = "h-10 min-w-0 rounded-md border bg-background px-3 text-sm";
 
 function Settings() {
   const { access } = useAuth();
@@ -98,20 +99,15 @@ function Settings() {
   return (
     <>
       <PageHeader title="Cài đặt" desc="Cửa hàng, tài khoản và quyền của từng người" />
-      <div role="tablist" className="mb-4 flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <Button
-            key={t.key}
-            role="tab"
-            aria-selected={tab === t.key}
-            size="sm"
-            variant={tab === t.key ? "default" : "outline"}
-            onClick={() => set({ tab: t.key, page: undefined })}
-          >
-            {t.label}
-          </Button>
-        ))}
-      </div>
+      <Tabs value={tab} onValueChange={(k) => set({ tab: k, page: undefined })}>
+        <TabsList className="mb-4">
+          {TABS.map((t) => (
+            <TabsTrigger key={t.key} value={t.key}>
+              {t.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
       <OperationError error={admin.error instanceof Error ? admin.error.message : ""} />
       {admin.isPending && <p className="text-sm text-muted-foreground">Đang tải…</p>}
       {admin.data && tab === "stores" && (
@@ -165,11 +161,11 @@ function StoresTab({
   );
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <Input
           aria-label="Tìm cửa hàng"
           placeholder="Tìm mã hoặc tên"
-          className="max-w-xs"
+          className="col-span-2 sm:max-w-xs"
           defaultValue={q}
           onChange={(e) => set({ q: e.target.value || undefined })}
         />
@@ -185,50 +181,54 @@ function StoresTab({
         </select>
         <Button onClick={() => setEdit("new")}>Thêm cửa hàng</Button>
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Mã</TableHead>
-            <TableHead>Tên</TableHead>
-            <TableHead>Nhân viên</TableHead>
-            <TableHead>Quản lý</TableHead>
-            <TableHead>Partner</TableHead>
-            <TableHead>Trạng thái</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((s) => (
-            <TableRow key={s.id}>
-              <TableCell className="font-medium">{s.store_code}</TableCell>
-              <TableCell>{s.store_name}</TableCell>
-              <TableCell>{s.employee_count}</TableCell>
-              <TableCell>{s.managers.join(", ") || "—"}</TableCell>
-              <TableCell>{s.partners.join(", ") || "—"}</TableCell>
-              <TableCell>
-                <Badge variant={s.is_active ? "secondary" : "outline"}>
-                  {s.is_active ? "Đang hoạt động" : "Ngừng hoạt động"}
-                </Badge>
-              </TableCell>
-              <TableCell className="space-x-2 whitespace-nowrap">
-                <Button size="sm" variant="outline" onClick={() => setEdit(s)}>
-                  Sửa
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setScope(s)}>
-                  Tài liệu dùng chung
-                </Button>
-              </TableCell>
-            </TableRow>
-          ))}
-          {rows.length === 0 && (
+      <div className="rounded-xl border bg-card">
+        <Table className="stack-table">
+          <TableHeader>
             <TableRow>
-              <TableCell colSpan={7} className="text-muted-foreground">
-                Không có cửa hàng phù hợp.
-              </TableCell>
+              <TableHead>Mã</TableHead>
+              <TableHead>Tên</TableHead>
+              <TableHead>Nhân viên</TableHead>
+              <TableHead>Quản lý</TableHead>
+              <TableHead>Partner</TableHead>
+              <TableHead>Trạng thái</TableHead>
+              <TableHead />
             </TableRow>
-          )}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {rows.map((s) => (
+              <TableRow key={s.id}>
+                <TableCell data-label="Mã" className="font-medium">
+                  {s.store_code}
+                </TableCell>
+                <TableCell className="stack-title font-medium">{s.store_name}</TableCell>
+                <TableCell data-label="Nhân viên">{s.employee_count}</TableCell>
+                <TableCell data-label="Quản lý">{s.managers.join(", ") || "—"}</TableCell>
+                <TableCell data-label="Partner">{s.partners.join(", ") || "—"}</TableCell>
+                <TableCell data-label="Trạng thái">
+                  <Badge variant={s.is_active ? "secondary" : "outline"}>
+                    {s.is_active ? "Đang hoạt động" : "Ngừng hoạt động"}
+                  </Badge>
+                </TableCell>
+                <TableCell className="space-x-2 whitespace-nowrap">
+                  <Button size="sm" variant="outline" onClick={() => setEdit(s)}>
+                    Sửa
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setScope(s)}>
+                    Tài liệu dùng chung
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+            {rows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={7} className="text-muted-foreground">
+                  Không có cửa hàng phù hợp.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
       {edit && <StoreForm store={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
       {scope && <StoreScope store={scope} onClose={() => setScope(null)} />}
     </section>
@@ -271,11 +271,11 @@ function AccountsTab({
   const storeName = (id: string | null) => stores.find((s) => s.id === id)?.store_name ?? "—";
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <Input
           aria-label="Tìm tài khoản"
           placeholder="Tìm tên hoặc email"
-          className="max-w-xs"
+          className="col-span-2 sm:max-w-xs"
           defaultValue={q}
           onChange={(e) => set({ q: e.target.value || undefined })}
         />
@@ -320,67 +320,82 @@ function AccountsTab({
           ))}
         </select>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         Muốn thêm người mới: tạo hồ sơ ở trang Nhân sự trước, rồi quay lại đây để mời họ đăng nhập.
       </p>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Nhân viên</TableHead>
-            <TableHead>Email</TableHead>
-            {mode === "accounts" ? (
-              <>
-                <TableHead>Cửa hàng</TableHead>
-                <TableHead>Trạng thái</TableHead>
-              </>
-            ) : (
-              <TableHead>Vai trò</TableHead>
-            )}
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((a) => (
-            <TableRow key={key(a)}>
-              <TableCell className="font-medium">{a.full_name}</TableCell>
-              <TableCell>{displayLogin(a.email) || "—"}</TableCell>
+      <div className="rounded-xl border bg-card">
+        <Table className={`stack-table ${mode === "accounts" ? "stack-fold" : ""}`}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Nhân viên</TableHead>
+              <TableHead>Đăng nhập bằng</TableHead>
               {mode === "accounts" ? (
                 <>
-                  <TableCell>{storeName(a.employee_store_id)}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{ACCOUNT_STATE_LABEL[accountState(a)]}</Badge>
-                  </TableCell>
+                  <TableHead>Cửa hàng</TableHead>
+                  <TableHead>Trạng thái</TableHead>
                 </>
               ) : (
-                <TableCell className="text-xs">
-                  {[
-                    a.owner ? "Owner (tất cả cửa hàng)" : "",
-                    ...a.roles.map(
-                      (r) =>
-                        `${ROLE_LABEL[r.role]} tại ${storeName(r.store_id)}${r.can_view_compensation ? " (xem lương)" : ""}${r.can_approve ? " (được duyệt thay Owner)" : ""}`,
-                    ),
-                    ...(a.stock_stores ?? []).map((id) => `Chỉ Kho hàng tại ${storeName(id)}`),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "Chưa có quyền"}
-                </TableCell>
+                <TableHead>Vai trò</TableHead>
               )}
-              <TableCell>
-                <Button size="sm" variant="outline" onClick={() => setOpen(key(a))}>
-                  Chi tiết
-                </Button>
-              </TableCell>
+              <TableHead />
             </TableRow>
-          ))}
-          {rows.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={5} className="text-muted-foreground">
-                Không có tài khoản phù hợp.
-              </TableCell>
-            </TableRow>
-          )}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {rows.map((a) => (
+              <TableRow key={key(a)}>
+                <TableCell className="stack-title font-medium">
+                  {a.full_name}
+                  {mode === "accounts" && (
+                    <span className="block text-sm font-normal text-muted-foreground md:hidden">
+                      <span className="block break-all">{displayLogin(a.email)}</span>
+                      {[
+                        a.employee_store_id && storeName(a.employee_store_id),
+                        ACCOUNT_STATE_LABEL[accountState(a)],
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell data-label="Đăng nhập bằng">{displayLogin(a.email) || "—"}</TableCell>
+                {mode === "accounts" ? (
+                  <>
+                    <TableCell data-label="Cửa hàng">{storeName(a.employee_store_id)}</TableCell>
+                    <TableCell data-label="Trạng thái">
+                      <Badge variant="secondary">{ACCOUNT_STATE_LABEL[accountState(a)]}</Badge>
+                    </TableCell>
+                  </>
+                ) : (
+                  <TableCell className="text-sm">
+                    {[
+                      a.owner ? "Owner (tất cả cửa hàng)" : "",
+                      ...a.roles.map(
+                        (r) =>
+                          `${ROLE_LABEL[r.role]} tại ${storeName(r.store_id)}${r.can_view_compensation ? " (xem lương)" : ""}${r.can_approve ? " (được duyệt thay Owner)" : ""}`,
+                      ),
+                      ...(a.stock_stores ?? []).map((id) => `Chỉ Kho hàng tại ${storeName(id)}`),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "Chưa có quyền"}
+                  </TableCell>
+                )}
+                <TableCell>
+                  <Button size="sm" variant="outline" onClick={() => setOpen(key(a))}>
+                    Chi tiết
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+            {rows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={5} className="stack-title text-muted-foreground">
+                  Không có tài khoản phù hợp.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
       {current && (
         <AccountDetail
           account={current}
@@ -416,7 +431,11 @@ function AuditChanges({ id }: { id: string }) {
   });
   if (!open)
     return (
-      <button type="button" className="block text-xs underline" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="block min-h-9 text-sm text-primary underline underline-offset-2"
+        onClick={() => setOpen(true)}
+      >
         Xem chi tiết
       </button>
     );
@@ -454,11 +473,11 @@ function AuditTab({
   });
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <Input
           aria-label="Tìm nhật ký"
           placeholder="Tìm theo tên người"
-          className="max-w-xs"
+          className="col-span-2 sm:max-w-xs"
           defaultValue={q}
           onChange={(e) => set({ q: e.target.value || undefined, page: undefined })}
         />
@@ -476,33 +495,35 @@ function AuditTab({
         </select>
       </div>
       <OperationError error={audit.error instanceof Error ? audit.error.message : ""} />
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Thời gian</TableHead>
-            <TableHead>Người thực hiện</TableHead>
-            <TableHead>Việc đã làm</TableHead>
-            <TableHead>Thay đổi gì</TableHead>
-            <TableHead>Lý do</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {(audit.data?.rows ?? []).map((r) => (
-            <TableRow key={r.id}>
-              <TableCell className="whitespace-nowrap">
-                {new Date(r.created_at).toLocaleString("vi-VN")}
-              </TableCell>
-              <TableCell>{r.actor_name ?? "Hệ thống"}</TableCell>
-              <TableCell>{ACTIONS[r.action] ?? r.action}</TableCell>
-              <TableCell>
-                {TABLES[r.table_name] ?? r.table_name}
-                <AuditChanges id={r.id} />
-              </TableCell>
-              <TableCell>{r.reason ?? "—"}</TableCell>
+      <div className="rounded-xl border bg-card">
+        <Table className="stack-table">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Thời gian</TableHead>
+              <TableHead>Người thực hiện</TableHead>
+              <TableHead>Việc đã làm</TableHead>
+              <TableHead>Thay đổi gì</TableHead>
+              <TableHead>Lý do</TableHead>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {(audit.data?.rows ?? []).map((r) => (
+              <TableRow key={r.id}>
+                <TableCell data-label="Thời gian" className="whitespace-nowrap">
+                  {new Date(r.created_at).toLocaleString("vi-VN")}
+                </TableCell>
+                <TableCell data-label="Người thực hiện">{r.actor_name ?? "Hệ thống"}</TableCell>
+                <TableCell className="stack-title">{ACTIONS[r.action] ?? r.action}</TableCell>
+                <TableCell>
+                  {TABLES[r.table_name] ?? r.table_name}
+                  <AuditChanges id={r.id} />
+                </TableCell>
+                <TableCell data-label="Lý do">{r.reason ?? "—"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
       <div className="flex gap-2">
         <Button
           size="sm"

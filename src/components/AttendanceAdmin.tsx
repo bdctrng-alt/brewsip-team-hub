@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -35,6 +36,9 @@ import {
 import { addDays, dayLabel } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
 import { isJumping, jumpTo } from "@/lib/jump";
+import { DayNav } from "@/components/StockDayNav";
+import { FoldCard, Help } from "@/components/Help";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PersonName } from "@/components/PersonName";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -83,58 +87,15 @@ export function AttendanceTab({
   };
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          variant={view === "month" ? "default" : "outline"}
-          onClick={() => setView("month")}
-        >
-          Bảng cả tháng
-        </Button>
-        <Button
-          size="sm"
-          variant={view === "day" ? "default" : "outline"}
-          onClick={() => setView("day")}
-        >
-          Xem từng ngày
-        </Button>
-      </div>
+      <Tabs value={view} onValueChange={(v) => setView(v as "day" | "month")}>
+        <TabsList aria-label="Cách xem">
+          <TabsTrigger value="day">Xem từng ngày</TabsTrigger>
+          <TabsTrigger value="month">Bảng cả tháng</TabsTrigger>
+        </TabsList>
+      </Tabs>
       {view === "month" && <AttendanceMonth store={store} today={today} onPick={pick} />}
       {view === "day" && (
         <>
-          <div className="flex flex-wrap items-end gap-2">
-            <Button variant="outline" size="sm" onClick={() => setDate(addDays(date, -1))}>
-              Hôm trước
-            </Button>
-            <div>
-              <Label htmlFor="att-date">Ngày</Label>
-              <Input
-                id="att-date"
-                type="date"
-                value={date}
-                onChange={(e) => e.target.value && setDate(e.target.value)}
-              />
-            </div>
-            <Button variant="outline" size="sm" onClick={() => setDate(addDays(date, 1))}>
-              Hôm sau
-            </Button>
-            <Button
-              variant={date === today ? "default" : "outline"}
-              size="sm"
-              onClick={() => setDate(today)}
-            >
-              Hôm nay
-            </Button>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); chọn
-            mức theo lúc bạn đó nhắn xin trên Zalo, app tự trừ đúng số điểm. Giờ công chỉ tính trong
-            giờ ca; quên Ra ca hoặc chấm công ngoài lịch thì chưa tính giờ cho tới khi quản lý duyệt
-            (không ai tự duyệt cho mình, trừ Owner); làm ngoài giờ ca không quá 10 phút được tự
-            duyệt tăng ca, quá 10 phút thì quản lý duyệt. Làm liền nhiều ca thì chỉ cần Vào ca đầu
-            và Ra ca cuối, app tự nối ca (ghi "nối ca"). Sửa chấm công phải ghi lý do, mọi lần sửa
-            đều được lưu lại.
-          </p>
           <PendingList
             store={store}
             today={today}
@@ -142,6 +103,29 @@ export function AttendanceTab({
             onPick={setDate}
             onSchedule={onSchedule}
           />
+          <DayNav date={date} today={today} future onDate={setDate} />
+          <Help title="Giờ công và đi muộn được tính thế nào?">
+            <ul className="list-disc space-y-1 pl-4">
+              <li>
+                Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính). Chọn mức theo lúc
+                bạn đó nhắn xin trên Zalo, app tự trừ đúng số điểm.
+              </li>
+              <li>Giờ công chỉ tính trong giờ ca.</li>
+              <li>
+                Quên Ra ca hoặc chấm công ngoài lịch thì chưa tính giờ cho tới khi quản lý duyệt.
+                Không ai tự duyệt cho mình, trừ Owner.
+              </li>
+              <li>
+                Làm ngoài giờ ca không quá 10 phút được tự duyệt tăng ca, quá 10 phút thì quản lý
+                duyệt.
+              </li>
+              <li>
+                Làm liền nhiều ca thì chỉ cần Vào ca đầu và Ra ca cuối, app tự nối ca (ghi "nối
+                ca").
+              </li>
+              <li>Sửa chấm công phải ghi lý do, mọi lần sửa đều được lưu lại.</li>
+            </ul>
+          </Help>
           {q.isLoading && <p className="text-sm">Đang tải…</p>}
           {q.error && <p role="alert">{q.error.message}</p>}
           {q.data && (
@@ -154,9 +138,8 @@ export function AttendanceTab({
                   <ShiftRow key={s.assignment_id} s={s} store={store} date={date} />
                 ))}
               </ul>
-              <h3 className="pt-2 font-semibold">Chấm công ngoài lịch</h3>
-              {q.data.unscheduled.length === 0 && (
-                <p className="text-sm text-muted-foreground">Không có.</p>
+              {q.data.unscheduled.length > 0 && (
+                <h3 className="pt-2 font-semibold">Chấm công ngoài lịch</h3>
               )}
               <ul className="space-y-2">
                 {q.data.unscheduled.map((r) => (
@@ -190,6 +173,8 @@ export function AttendanceTab({
 }
 
 const PENDING_DAYS = 31;
+/** Lines shown before "Xem thêm", so the day below stays within reach. */
+const FIRST = 5;
 const MAKE_UP_HOW =
   "Khi xếp, chọn đủ các ca người đó đã làm rồi Lưu lịch (tuần còn là bản nháp thì bấm thêm Công bố lịch). App tự gắn giờ vào ca, không cộng tiền ăn hai lần.";
 
@@ -209,6 +194,7 @@ function PendingList({
 }) {
   const q = useAttendanceDays(store, addDays(today, 1 - PENDING_DAYS), today);
   const loading = q.isLoading;
+  const [all, setAll] = useState(false);
   // Newest day first.
   const items = [...(q.data ?? [])].reverse().flatMap(pendingOf);
   // From Tổng quan with a single thing left: straight to its card, no second tap.
@@ -246,12 +232,12 @@ function PendingList({
         <p className="text-green-700">Không còn việc nào cần xử lý.</p>
       )}
       {items.length > 0 && (
-        <ul className="mt-2 space-y-1">
-          {items.map((it, i) => (
+        <ul className="mt-2 divide-y">
+          {(all ? items : items.slice(0, FIRST)).map((it, i) => (
             <li key={i}>
               <button
                 type="button"
-                className={`w-full rounded-lg px-2 py-1 text-left hover:bg-muted ${
+                className={`flex min-h-12 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-muted ${
                   it.date === current ? "bg-muted" : ""
                 }`}
                 onClick={() => {
@@ -259,12 +245,27 @@ function PendingList({
                   jumpTo(it.id);
                 }}
               >
-                <span className="font-medium">{dayLabel(it.date)}</span> · <b>{it.name}</b> ·{" "}
-                <span className="text-amber-700">{it.what}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{it.name}</span>
+                  <span className="block text-amber-700">{it.what}</span>
+                </span>
+                <span className="shrink-0 text-right text-muted-foreground">
+                  {dayLabel(it.date)}
+                </span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               </button>
             </li>
           ))}
         </ul>
+      )}
+      {items.length > FIRST && (
+        <Button
+          variant="ghost"
+          className="min-h-11 w-full text-primary"
+          onClick={() => setAll(!all)}
+        >
+          {all ? "Thu gọn" : `Xem thêm ${items.length - FIRST} việc`}
+        </Button>
       )}
       <BulkApprove
         what="lượt ngoài lịch"
@@ -288,9 +289,6 @@ function PendingList({
         }
         keys={["v1-attendance-day", "v1-my-attendance", "v1-inbox"]}
       />
-      <p className="mt-1 text-xs text-muted-foreground">
-        Bấm vào một dòng để tới đúng thẻ cần xử lý.
-      </p>
       {makeUp.length > 0 && (
         <div className="mt-3 border-t pt-3" data-jump="make_up">
           <h4 className="font-semibold">Cần xếp lịch bù ({makeUp.length})</h4>
@@ -1118,19 +1116,70 @@ export function KioskSettings({
   );
   const mr = useSave((id: string) => revoke({ data: { id } }), ["v1-kiosks"]);
   const mu = useSave((id: string) => unbind({ data: { id } }), ["v1-kiosks"]);
+  const running = q.data?.filter((x) => !x.revoked_at) ?? [];
+  const ended = q.data?.filter((x) => x.revoked_at) ?? [];
+  const row = (k: NonNullable<typeof q.data>[number]) => (
+    <li
+      key={k.id}
+      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3 text-sm ${k.revoked_at ? "opacity-60" : ""}`}
+    >
+      <div>
+        <b>{k.store_name}</b> · {k.name}
+        <div className="text-muted-foreground">
+          Tạo {new Date(k.created_at).toLocaleDateString("vi-VN")}
+          {k.last_seen_at &&
+            ` · mở gần nhất ${new Date(k.last_seen_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`}
+          {k.revoked_at && ` · đã thu hồi ${new Date(k.revoked_at).toLocaleDateString("vi-VN")}`}
+        </div>
+        {!k.revoked_at && (
+          <div className="text-muted-foreground">
+            {k.bound_at
+              ? `Đã gắn với máy quầy lúc ${new Date(k.bound_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`
+              : "Chưa gắn máy: máy đầu tiên mở link sẽ thành máy quầy"}
+          </div>
+        )}
+      </div>
+      {!k.revoked_at && k.bound_at && (
+        <Button size="sm" variant="outline" disabled={mu.isPending} onClick={() => mu.mutate(k.id)}>
+          Mở khóa máy
+        </Button>
+      )}
+      {!k.revoked_at && (
+        <ConfirmButton
+          size="sm"
+          variant="outline"
+          label="Thu hồi"
+          title={`Thu hồi máy quầy “${k.name}”?`}
+          disabled={mr.isPending}
+          onConfirm={() => mr.mutate(k.id)}
+        >
+          <p>Máy này ngừng hiện mã QR ngay, nhân viên không quét được nữa.</p>
+          <p>Không khôi phục được link cũ, muốn dùng lại phải tạo link mới.</p>
+        </ConfirmButton>
+      )}
+    </li>
+  );
   return (
     <section className="space-y-4">
-      <div className="rounded-xl border bg-card p-4 text-sm">
-        <p>
-          Tạo một <b>link máy quầy</b> cho mỗi cửa hàng, mở link đó trên điện thoại hoặc máy tính
-          bảng đặt ở quầy. Màn hình chỉ hiện mã QR chấm công (đổi mỗi 30 giây), không cần đăng nhập,
-          không lộ dữ liệu. Mất máy hoặc lộ link thì bấm <b>Thu hồi</b>, rồi tạo link mới.
-        </p>
-        <p className="mt-2">
-          Link chỉ chạy trên <b>máy đầu tiên mở nó</b>. Máy khác mở cùng link sẽ không hiện mã. Khi
-          đổi máy quầy, bấm <b>Mở khóa máy</b> rồi mở lại link trên máy mới ngay.
-        </p>
-      </div>
+      <Help title="Cách dùng máy chấm công ở quầy">
+        <ol className="list-decimal space-y-1 pl-4">
+          <li>
+            Tạo một <b>link máy quầy</b> cho mỗi cửa hàng, mở link đó trên điện thoại hoặc máy tính
+            bảng đặt ở quầy.
+          </li>
+          <li>
+            Màn hình chỉ hiện mã QR chấm công (đổi mỗi 30 giây), không cần đăng nhập, không lộ dữ
+            liệu.
+          </li>
+          <li>
+            Link chỉ chạy trên <b>máy đầu tiên mở nó</b>. Khi đổi máy quầy, bấm <b>Mở khóa máy</b>{" "}
+            rồi mở lại link trên máy mới ngay.
+          </li>
+          <li>
+            Mất máy hoặc lộ link thì bấm <b>Thu hồi</b>, rồi tạo link mới.
+          </li>
+        </ol>
+      </Help>
       <form
         className="grid items-end gap-2 rounded-xl border bg-card p-4 sm:grid-cols-[1fr_1fr_auto]"
         onSubmit={(e) => {
@@ -1183,55 +1232,12 @@ export function KioskSettings({
         </div>
       )}
       {q.error && <p role="alert">{q.error.message}</p>}
-      <ul className="space-y-2">
-        {q.data?.map((k) => (
-          <li
-            key={k.id}
-            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3 text-sm ${k.revoked_at ? "opacity-60" : ""}`}
-          >
-            <div>
-              <b>{k.store_name}</b> · {k.name}
-              <div className="text-muted-foreground">
-                Tạo {new Date(k.created_at).toLocaleDateString("vi-VN")}
-                {k.last_seen_at &&
-                  ` · mở gần nhất ${new Date(k.last_seen_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`}
-                {k.revoked_at &&
-                  ` · đã thu hồi ${new Date(k.revoked_at).toLocaleDateString("vi-VN")}`}
-              </div>
-              {!k.revoked_at && (
-                <div className="text-muted-foreground">
-                  {k.bound_at
-                    ? `Đã gắn với máy quầy lúc ${new Date(k.bound_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`
-                    : "Chưa gắn máy: máy đầu tiên mở link sẽ thành máy quầy"}
-                </div>
-              )}
-            </div>
-            {!k.revoked_at && k.bound_at && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={mu.isPending}
-                onClick={() => mu.mutate(k.id)}
-              >
-                Mở khóa máy
-              </Button>
-            )}
-            {!k.revoked_at && (
-              <ConfirmButton
-                size="sm"
-                variant="outline"
-                label="Thu hồi"
-                title={`Thu hồi máy quầy “${k.name}”?`}
-                disabled={mr.isPending}
-                onConfirm={() => mr.mutate(k.id)}
-              >
-                <p>Máy này ngừng hiện mã QR ngay, nhân viên không quét được nữa.</p>
-                <p>Không khôi phục được link cũ, muốn dùng lại phải tạo link mới.</p>
-              </ConfirmButton>
-            )}
-          </li>
-        ))}
-      </ul>
+      <ul className="space-y-2">{running.map(row)}</ul>
+      {ended.length > 0 && (
+        <FoldCard title={`Link đã thu hồi (${ended.length})`}>
+          <ul className="space-y-2">{ended.map(row)}</ul>
+        </FoldCard>
+      )}
       {mr.error && <p role="alert">{mr.error}</p>}
       {mu.error && <p role="alert">{mu.error}</p>}
     </section>

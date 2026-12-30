@@ -45,7 +45,7 @@ export function BulkApprove({
   if (items.length < 2 && !message) return null;
   return (
     <section
-      className="rounded-xl border border-amber-400 bg-card p-3 text-sm"
+      className={open || message ? "rounded-xl border border-amber-400 bg-card p-3 text-sm" : ""}
       aria-label={`Duyệt nhiều ${what}`}
     >
       {items.length > 1 && (

@@ -31,7 +31,7 @@ export const INBOX: Record<InboxKind, { label: string; href: string }> = {
   // SQL 82: the last one out chose "Vẫn ra ca". First, because it can still be counted tonight.
   no_count: { label: "Chưa kiểm hàng cuối ngày", href: "/kho?tab=hom-nay" },
   // SQL 99: loose cups on the bar shelf. Note = "Cốc nhựa M thiếu 7 (tối: …, sáng: …)".
-  cup_diff: { label: "Cốc ca sáng đếm lệch với ca tối", href: "/kho?tab=hom-nay" },
+  cup_diff: { label: "Cốc ca sáng đếm lệch với ca tối", href: "/kho?tab=hom-nay&mo=cups" },
   violation: { label: "Biên bản vi phạm chờ duyệt", href: "/vi-pham?status=pending" },
   shift_request: { label: "Xin nghỉ / đổi ca chờ duyệt", href: "/lich-lam?tab=xin-nghi" },
   attendance: { label: "Chấm công cần xử lý", href: "/lich-lam?tab=cham-cong" },

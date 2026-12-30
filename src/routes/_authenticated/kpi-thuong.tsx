@@ -128,7 +128,7 @@ function Performance() {
           <p className="mb-3 text-sm text-muted-foreground">
             Chỉ để tham khảo. Tiền thưởng chính thức xem ở tab “Bảng thưởng tháng”.
           </p>
-          <div className="mb-5 grid gap-3 sm:grid-cols-3">
+          <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 [&>:last-child]:col-span-2 sm:[&>:last-child]:col-span-1">
             <Input
               aria-label="Từ ngày"
               type="date"
@@ -177,8 +177,8 @@ function Performance() {
           </section>
           <section className="space-y-3" aria-label="KPI nhân viên">
             {query.data?.rows.map((m) => (
-              <article key={m.employee_id} className="rounded-xl border bg-card p-4">
-                <h2 className="mb-3 font-semibold">{m.full_name}</h2>
+              <article key={m.employee_id} className="rounded-xl border bg-card px-4 py-3">
+                <h2 className="font-semibold sm:mb-3">{m.full_name}</h2>
                 <MetricCards
                   m={m}
                   violations={{
@@ -195,7 +195,7 @@ function Performance() {
               </p>
             )}
           </section>
-          <div className="mt-4 flex items-center gap-3">
+          <div className="mt-4 flex items-center justify-between gap-3">
             <Button
               variant="outline"
               disabled={s.page <= 1}
@@ -203,7 +203,7 @@ function Performance() {
             >
               Trang trước
             </Button>
-            <span className="text-sm">
+            <span className="text-center text-sm">
               Trang {s.page} · {query.data?.count ?? 0} nhân viên
             </span>
             <Button

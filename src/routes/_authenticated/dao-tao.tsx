@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { z } from "zod";
 import { PageHeader } from "@/components/AppShell";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { can } from "@/lib/access";
@@ -79,6 +80,8 @@ function Training() {
     retry: false,
   });
   const manage = store !== "all" && can(access, "content.manage", store);
+  // Nhân viên only ever get what is in use, a status filter would do nothing for them.
+  const sees = !!access?.owner || !!access?.stores.some((s) => can(access, "content.manage", s.id));
   const [edit, setEdit] = useState<Material | null | undefined>();
   const save = useServerFn(saveMaterial);
   const approve = useOperationalWrite((m: Material) =>
@@ -101,40 +104,26 @@ function Training() {
       <PageHeader
         title="Đào tạo"
         desc="Tài liệu nhân viên cần đọc và học"
-        action={
-          manage && (
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => setCategory(null)}>
-                Thêm danh mục
-              </Button>
-              <Button onClick={() => setEdit(null)}>Thêm tài liệu</Button>
-            </div>
-          )
-        }
+        action={manage && <Button onClick={() => setEdit(null)}>Thêm tài liệu</Button>}
       />
       <PickStoreNotice what="thêm tài liệu và danh mục đào tạo" />
-      <div className="mb-4 flex flex-wrap gap-2">
-        <Button
-          variant={search.tab !== "history" ? "default" : "outline"}
-          onClick={() => {
-            void navigate({ search: (prev) => ({ ...prev, tab: "library" }) });
-          }}
-        >
-          Tài liệu
-        </Button>
-        <Button
-          variant={search.tab === "history" ? "default" : "outline"}
-          onClick={() => {
-            void navigate({ search: (prev) => ({ ...prev, tab: "history" }) });
-          }}
-        >
-          Bài đã học
-        </Button>
-      </div>
+      <Tabs
+        activationMode="manual"
+        value={search.tab === "history" ? "history" : "library"}
+        onValueChange={(tab) => void navigate({ search: (prev) => ({ ...prev, tab }) })}
+      >
+        <TabsList className="mb-4">
+          <TabsTrigger value="library">Tài liệu</TabsTrigger>
+          <TabsTrigger value="history">Bài đã học</TabsTrigger>
+        </TabsList>
+      </Tabs>
       {search.tab !== "history" && (
         <>
-          <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <div
+            className={`mb-4 grid gap-2 sm:gap-3 ${sees ? "grid-cols-2 sm:grid-cols-3" : "sm:grid-cols-2"}`}
+          >
             <Input
+              className={sees ? "col-span-2 sm:col-span-1" : ""}
               aria-label="Tìm tài liệu"
               placeholder="Tìm tài liệu…"
               value={search.q ?? ""}
@@ -145,21 +134,25 @@ function Training() {
                 });
               }}
             />
-            <select
-              aria-label="Lọc trạng thái tài liệu"
-              className="h-10 rounded-md border bg-background px-3"
-              value={search.status ?? ""}
-              onChange={(e) => {
-                void navigate({ search: (prev) => ({ ...prev, status: e.target.value, page: 1 }) });
-              }}
-            >
-              <option value="">Tất cả trạng thái</option>
-              {Object.entries(statuses).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {k === "archived" ? "Ngừng dùng / đã xóa" : v}
-                </option>
-              ))}
-            </select>
+            {sees && (
+              <select
+                aria-label="Lọc trạng thái tài liệu"
+                className="h-10 rounded-md border bg-background px-3"
+                value={search.status ?? ""}
+                onChange={(e) => {
+                  void navigate({
+                    search: (prev) => ({ ...prev, status: e.target.value, page: 1 }),
+                  });
+                }}
+              >
+                <option value="">Tất cả trạng thái</option>
+                {Object.entries(statuses).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {k === "archived" ? "Ngừng dùng / đã xóa" : v}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               aria-label="Lọc danh mục"
               className="h-10 rounded-md border bg-background px-3"
@@ -182,8 +175,12 @@ function Training() {
             </select>
           </div>
           {rows.data && (
-            <p className="mb-4 rounded-lg bg-muted p-3 text-sm">
-              Bạn đã học {done}/{published} tài liệu.
+            <p className="mb-3 text-sm">
+              Bạn đã học{" "}
+              <b>
+                {done}/{published}
+              </b>{" "}
+              tài liệu.
             </p>
           )}
         </>
@@ -230,23 +227,33 @@ function Training() {
             {materials.map((m) => (
               <article
                 key={m.id}
-                className="flex flex-col gap-3 rounded-xl border bg-card p-5"
+                className="flex flex-col gap-2 rounded-xl border bg-card p-4"
                 data-jump={m === first ? "training" : undefined}
               >
-                <div className="flex justify-between gap-2 text-xs">
-                  <span className="rounded-full bg-muted px-2 py-1">{statuses[m.status]}</span>
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="font-semibold">{m.title}</h2>
+                  {/* In use is the normal case and needs no mark. */}
+                  {m.status === "published" ? (
+                    <span
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${currentCompletion(m, rows.data?.completions ?? []) ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-900"}`}
+                    >
+                      {currentCompletion(m, rows.data?.completions ?? []) ? "Đã học" : "Chưa học"}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
+                      {statuses[m.status]}
+                    </span>
+                  )}
                 </div>
-                <h2 className="font-semibold">{m.title}</h2>
-                <p className="text-sm text-muted-foreground">{m.description}</p>
-                <p className="text-xs text-muted-foreground">
-                  {access?.stores.find((s) => s.id === m.store_id)?.store_name} ·{" "}
-                  {rows.data?.categories.find((c) => c.id === m.category_id)?.name ??
-                    "Chưa phân loại"}
-                </p>
-                <p className="text-xs">
-                  {currentCompletion(m, rows.data?.completions ?? [])
-                    ? "✓ Bạn đã học xong"
-                    : "Bạn chưa học"}
+                {m.description && <p className="text-sm text-muted-foreground">{m.description}</p>}
+                <p className="text-sm text-muted-foreground">
+                  {[
+                    store === "all" && access?.stores.find((s) => s.id === m.store_id)?.store_name,
+                    rows.data?.categories.find((c) => c.id === m.category_id)?.name ??
+                      "Chưa phân loại",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
                 <div className="mt-auto flex flex-wrap gap-2">
                   <Button variant="outline" onClick={() => setDetail(m)}>
@@ -302,7 +309,12 @@ function Training() {
           />
           {manage && (
             <section className="mt-6 space-y-2">
-              <h2 className="font-semibold">Danh mục tài liệu</h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-semibold">Danh mục tài liệu</h2>
+                <Button variant="outline" onClick={() => setCategory(null)}>
+                  Thêm danh mục
+                </Button>
+              </div>
               {ownCategories
                 .filter((c) => !c.is_archived)
                 .map((c) => (

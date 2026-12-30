@@ -41,8 +41,8 @@ export function ViolationNotice() {
       {mine.length > 0 && (
         <div className="space-y-1">
           <p className="flex items-center gap-2 font-semibold">
-            <TriangleAlert className="size-4" /> Bạn có {mine.length} biên bản vi phạm mới. Bấm vào
-            để xem và giải trình.
+            <TriangleAlert className="size-4 shrink-0" /> Bạn có {mine.length} biên bản vi phạm mới.
+            Bấm vào để xem và giải trình.
           </p>
           <ul className="space-y-1">
             {mine.map((v) => (
@@ -73,8 +73,8 @@ export function ViolationNotice() {
       {review.length > 0 && (
         <div className="space-y-1">
           <p className="flex items-center gap-2 font-semibold">
-            <TriangleAlert className="size-4" /> {review.length} biên bản đã duyệt có giải trình
-            mới. Xem và quyết định có hủy trừ điểm không.
+            <TriangleAlert className="size-4 shrink-0" /> {review.length} biên bản đã duyệt có giải
+            trình mới. Xem và quyết định có hủy trừ điểm không.
           </p>
           <ul className="space-y-1">
             {review.map((v) => (

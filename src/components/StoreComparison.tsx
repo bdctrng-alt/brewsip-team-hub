@@ -11,6 +11,7 @@ import {
 } from "@/lib/overview";
 import { localDate } from "@/lib/performance";
 import { useAuth } from "@/components/AuthProvider";
+import { Help } from "@/components/Help";
 import { LoadError } from "@/components/LoadError";
 import { Input } from "@/components/ui/input";
 
@@ -173,13 +174,20 @@ export function StoreComparison() {
           <div className="overflow-x-auto">
             <Lines stores={d.stores} />
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {d.stores.length > 1 && "Ô màu vàng là cửa hàng nhiều nhất ở mục đó. "}
-            tr = triệu đồng. Tính đến ngày {d.up_to.split("-").reverse().join("/")}. Lương tạm tính
-            gồm lương cứng theo ngày, giờ làm và tăng ca đã duyệt; chưa gồm thưởng và tiền ăn. Lượt
-            chấm công chưa duyệt chưa được tính. Ca đạt mục tiêu tính trên các ca đã nhập doanh thu.
-            Tiền thưởng là số tạm tính cho tới khi bảng thưởng được duyệt.
+          <p className="mt-2 text-sm text-muted-foreground">
+            Tính đến ngày {d.up_to.split("-").reverse().join("/")}. tr = triệu đồng.
+            {d.stores.length > 1 && " Ô màu vàng là cửa hàng nhiều nhất ở mục đó."}
           </p>
+          <Help title="Các số này tính thế nào?">
+            <p>
+              Lương tạm tính gồm lương cứng theo ngày, giờ làm và tăng ca đã duyệt; chưa gồm thưởng
+              và tiền ăn. Lượt chấm công chưa duyệt chưa được tính.
+            </p>
+            <p>
+              Ca đạt mục tiêu tính trên các ca đã nhập doanh thu. Tiền thưởng là số tạm tính cho tới
+              khi bảng thưởng được duyệt.
+            </p>
+          </Help>
         </>
       )}
     </section>

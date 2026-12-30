@@ -73,35 +73,37 @@ export function MetricCards({
   /** When set, the "Vi phạm" tile opens the Vi phạm page filtered to this person and period. */
   violations?: { employee: string; from: string; to: string };
 }) {
-  const tile = (
-    <>
-      <p className="font-medium">Vi phạm</p>
-      <p>{violationText(m.approved, m.points, m.pending)}</p>
-    </>
-  );
+  // One line per subject on a phone (a box each made three screens out of eleven people).
+  const box =
+    "flex min-h-10 items-center justify-between gap-3 py-1.5 sm:block sm:rounded-lg sm:bg-muted sm:p-3";
+  const label = "text-muted-foreground sm:font-medium sm:text-foreground";
+  const text = violationText(m.approved, m.points, m.pending);
+  const none = text === "Không có";
   return (
-    <div className="grid gap-3 sm:grid-cols-3 text-sm">
-      <div className="rounded-lg bg-muted p-3">
-        <p className="font-medium">Việc checklist đã làm</p>
+    <div className="grid divide-y text-sm sm:grid-cols-3 sm:gap-3 sm:divide-y-0">
+      <div className={box}>
+        <p className={label}>Việc checklist đã làm</p>
         <Ratio done={m.checklist_completed_contributions} total={m.checklist_contributions} />
       </div>
-      <div className="rounded-lg bg-muted p-3">
-        <p className="font-medium">Bài đào tạo đã học xong</p>
+      <div className={box}>
+        <p className={label}>Bài đào tạo đã học xong</p>
         <Ratio done={m.training_completed} total={m.training_assigned} />
       </div>
-      {violations ? (
-        <Link
-          to="/vi-pham"
-          search={{ tab: "records", status: "", page: 1, ...violations }}
-          className="block rounded-lg bg-muted p-3 transition-colors hover:bg-accent focus-visible:outline-2"
-          aria-label={`Xem biên bản vi phạm của ${m.full_name} trong kỳ`}
-        >
-          {tile}
-          <p className="mt-1 text-xs text-primary underline">Xem biên bản →</p>
-        </Link>
-      ) : (
-        <div className="rounded-lg bg-muted p-3">{tile}</div>
-      )}
+      <div className={box}>
+        <p className={label}>Vi phạm</p>
+        {violations && !none ? (
+          <Link
+            to="/vi-pham"
+            search={{ tab: "records", status: "", page: 1, ...violations }}
+            className="inline-block py-1.5 text-right font-medium text-primary underline underline-offset-2 sm:py-0 sm:text-left"
+            aria-label={`Xem biên bản vi phạm của ${m.full_name} trong kỳ`}
+          >
+            {text}
+          </Link>
+        ) : (
+          <p className="text-right sm:text-left">{text}</p>
+        )}
+      </div>
     </div>
   );
 }

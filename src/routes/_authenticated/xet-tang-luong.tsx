@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { dots } from "@/lib/revenue";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,7 +27,7 @@ import {
   type RaiseProposal,
 } from "@/lib/raise";
 import { suggestedPay, suggestedReason, type Suggestion } from "@/lib/raise-suggest";
-import { RaiseSettingsCard, SuggestionBox } from "@/components/RaiseSuggestion";
+import { RaiseSettingsCard, SuggestionBox, SuggestionLine } from "@/components/RaiseSuggestion";
 import { PageHeader } from "@/components/AppShell";
 import { PersonName } from "@/components/PersonName";
 import { useStore } from "@/components/StoreContext";
@@ -89,7 +90,7 @@ function useRaiseWrite<T>(action: (d: T) => Promise<unknown>, onSaved?: () => vo
 
 export function Facts({ f }: { f: RaiseFacts }) {
   return (
-    <dl className="grid gap-2 text-sm sm:grid-cols-2">
+    <dl className="grid gap-1.5 text-sm sm:grid-cols-2 sm:gap-2 [&>div]:flex [&>div]:justify-between [&>div]:gap-3 sm:[&>div]:block">
       <div>
         <dt className="text-muted-foreground">Thâm niên</dt>
         <dd>{f.months_worked === null ? "Chưa có ngày vào làm" : `${f.months_worked} tháng`}</dd>
@@ -110,7 +111,7 @@ export function Facts({ f }: { f: RaiseFacts }) {
         <dt className="text-muted-foreground">Việc checklist đã làm (3 tháng qua)</dt>
         <dd>{f.checklist_contributions_90d ?? 0}</dd>
       </div>
-      <div className="sm:col-span-2">
+      <div className="!block sm:col-span-2">
         <dt className="text-muted-foreground">Đánh giá tháng gần nhất</dt>
         <dd className="whitespace-pre-wrap">
           {f.latest_review ? `${f.latest_review.month}: ${f.latest_review.note}` : "Chưa có"}
@@ -416,6 +417,26 @@ function ResubmitForm({ p, onDone }: { p: RaiseProposal; onDone: () => void }) {
   );
 }
 
+const STATUS_TONE: Record<string, string> = {
+  pending: "bg-amber-100 text-amber-900",
+  changes_requested: "bg-amber-100 text-amber-900",
+  approved: "bg-green-100 text-green-900",
+  rejected: "bg-red-100 text-red-900",
+};
+
+/** The figures behind a decision: one tap away, so that the list stays a list. */
+function Figures({ children }: { children: ReactNode }) {
+  return (
+    <details className="group">
+      <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm text-primary [&::-webkit-details-marker]:hidden">
+        Xem số liệu
+        <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-3">{children}</div>
+    </details>
+  );
+}
+
 function Raises() {
   const { access } = useAuth();
   const { store } = useStore();
@@ -488,20 +509,17 @@ function Raises() {
             : "Đề xuất tăng lương cho nhân viên. Owner hoặc Partner sẽ duyệt."
         }
       />
-      <p className="mb-4 rounded-lg bg-muted p-3 text-sm">
-        App chỉ gợi ý dựa trên điểm KPI, giờ làm và vi phạm. Người đề xuất và người duyệt mới là
-        người quyết định.
+      <p className="mb-4 text-sm text-muted-foreground">
+        App chỉ gợi ý. Người đề xuất và người duyệt mới là người quyết định.
       </p>
 
-      {owner && suggestions.data && <RaiseSettingsCard settings={suggestions.data.settings} />}
-
       <h2 className="mb-2 text-lg font-semibold">Các đề xuất</h2>
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="mb-3 grid grid-cols-3 gap-2 sm:flex">
         {(["", "pending", "changes_requested", "approved", "rejected", "cancelled"] as const).map(
           (st) => (
             <Button
               key={st || "all"}
-              size="sm"
+              className="min-h-11 px-2 sm:px-4"
               variant={s.status === st ? "default" : "outline"}
               onClick={() => navigate({ search: { status: st, page: 1 } })}
             >
@@ -525,12 +543,24 @@ function Raises() {
           return (
             <article
               key={p.id}
-              className="rounded-xl border bg-card p-5"
+              className="rounded-xl border bg-card p-4"
               data-jump={p === first ? "raise" : undefined}
             >
-              <h3 className="font-semibold">
-                {p.employee_name} · {storeName(p.store_id)} · {RAISE_STATUS[p.status]}
-              </h3>
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="font-semibold">
+                  {p.employee_name}
+                  {store === "all" && (
+                    <span className="block text-sm font-normal text-muted-foreground">
+                      {storeName(p.store_id)}
+                    </span>
+                  )}
+                </h3>
+                <span
+                  className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${STATUS_TONE[p.status] ?? "bg-muted"}`}
+                >
+                  {RAISE_STATUS[p.status]}
+                </span>
+              </div>
               <p className="my-1 text-sm">
                 Đề xuất:{" "}
                 {p.facts.add && (
@@ -559,10 +589,15 @@ function Raises() {
                 {new Date(p.created_at).toLocaleString("vi-VN")}
               </p>
               <p className="mb-3 whitespace-pre-wrap text-sm">{p.reason}</p>
-              <Facts f={p.facts} />
-              {p.facts.suggestion && (
-                <SuggestionBox s={p.facts.suggestion} count={p.facts.suggestion.months_used ?? 4} />
-              )}
+              <Figures>
+                <Facts f={p.facts} />
+                {p.facts.suggestion && (
+                  <SuggestionBox
+                    s={p.facts.suggestion}
+                    count={p.facts.suggestion.months_used ?? 4}
+                  />
+                )}
+              </Figures>
               {p.status !== "pending" && p.decided_at && (
                 <p className="mt-3 text-xs text-muted-foreground">
                   {RAISE_STATUS[p.status]} bởi{" "}
@@ -680,25 +715,43 @@ function Raises() {
       {candidates.error && <p role="alert">{candidates.error.message}</p>}
       <section className="space-y-3">
         {sorted.map((c) => (
-          <article key={c.employee_id} className="rounded-xl border bg-card p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold">
-                {c.full_name} · {c.employee_code} · {storeName(c.store_id)}
-              </h3>
+          <article key={c.employee_id} className="rounded-xl border bg-card p-4">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="font-semibold">{c.full_name}</h3>
+                <p className="text-sm text-muted-foreground">
+                  {[c.employee_code, store === "all" && storeName(c.store_id)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
               {c.pending_id ? (
-                <span className="text-sm text-muted-foreground">Đang có đề xuất chờ duyệt</span>
+                <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-900">
+                  Chờ duyệt
+                </span>
               ) : (
                 proposing !== c.employee_id && (
-                  <Button size="sm" onClick={() => setProposing(c.employee_id)}>
-                    Đề xuất tăng lương
+                  <Button
+                    className="shrink-0"
+                    // Only the people the app suggests stand out; ten blue buttons point at nobody.
+                    variant={
+                      (people[c.employee_id]?.level ?? "none") === "none" ? "outline" : "default"
+                    }
+                    aria-label={`Đề xuất tăng lương cho ${c.full_name}`}
+                    onClick={() => setProposing(c.employee_id)}
+                  >
+                    Đề xuất
                   </Button>
                 )
               )}
             </div>
-            {people[c.employee_id] && <SuggestionBox s={people[c.employee_id]!} count={count} />}
-            <div className="mt-3">
+            {people[c.employee_id] && <SuggestionLine s={people[c.employee_id]!} />}
+            <Figures>
+              {people[c.employee_id] && (
+                <SuggestionBox bare s={people[c.employee_id]!} count={count} />
+              )}
               <Facts f={c.facts} />
-            </div>
+            </Figures>
             {proposing === c.employee_id &&
               (c.pay_visible ? (
                 <ProposeForm c={c} s={people[c.employee_id]} onDone={() => setProposing("")} />
@@ -717,6 +770,11 @@ function Raises() {
           </p>
         )}
       </section>
+      {owner && suggestions.data && (
+        <div className="mt-6">
+          <RaiseSettingsCard settings={suggestions.data.settings} />
+        </div>
+      )}
     </>
   );
 }

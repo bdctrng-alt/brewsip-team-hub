@@ -95,7 +95,7 @@ function StoreCard({
   const canEditTarget = s.can_set && !locked && (!k || k.target_status !== "approved" || owner);
   return (
     <article
-      className="space-y-4 rounded-xl border bg-card p-5"
+      className="space-y-4 rounded-xl border bg-card p-4 sm:p-5"
       data-jump={k?.target_status === "pending" ? "kpi_target" : undefined}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -196,12 +196,12 @@ function TierTable({
   reached: Tier | null;
 }) {
   return (
-    <table className="w-full max-w-md text-sm">
+    <table className="w-full max-w-md text-sm [&_td:not(:first-child)]:text-right [&_th:not(:first-child)]:text-right">
       <thead>
         <tr className="text-left text-muted-foreground">
-          <th className="py-1">Mốc</th>
-          <th>Doanh thu cần đạt</th>
-          <th>Tiền thưởng cả cửa hàng</th>
+          <th className="py-1 font-medium">Mốc</th>
+          <th className="font-medium">Doanh thu cần đạt</th>
+          <th className="font-medium">Thưởng cả cửa hàng</th>
         </tr>
       </thead>
       <tbody>

@@ -243,7 +243,7 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
           </ul>
         </section>
       ))}
-      <div className="sticky bottom-0 -mx-4 space-y-2 border-t bg-background p-4">
+      <div className="sticky bottom-[var(--bottom-bar)] -mx-4 space-y-2 border-t bg-background p-4">
         <OperationError error={save.data?.error ?? ""} />
         {check.length > 0 && (
           <p role="alert" className="text-sm text-amber-800">

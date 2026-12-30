@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -30,6 +31,7 @@ import {
 } from "@/lib/payroll";
 import { dots, vnd } from "@/lib/revenue";
 import { localDate } from "@/lib/performance";
+import { FoldCard, Help } from "@/components/Help";
 import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
@@ -92,17 +94,14 @@ function Payroll() {
   const d = data.data;
   return (
     <>
-      <PageHeader
-        title="Bảng lương"
-        desc="Thực nhận = lương cứng + giờ làm × lương giờ + tăng ca + thưởng tháng + phụ cấp ăn − đã ứng ± cộng/trừ khác"
-      />
+      <PageHeader title="Bảng lương" desc="Lương từng tháng, ứng lương và phiếu lương" />
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <div>
           <Label htmlFor="pay-month">Tháng</Label>
           <Input
             id="pay-month"
             type="month"
-            className="w-44"
+            className="w-56"
             value={month}
             onChange={(e) => void navigate({ search: { month: e.target.value } })}
           />
@@ -166,6 +165,7 @@ function Sheet({ d }: { d: PayMonth }) {
   const decide = useWrite(useServerFn(decidePayroll));
   const reopen = useWrite(useServerFn(reopenPayroll));
   const [note, setNote] = useState("");
+  const [open, setOpen] = useState("");
   const lines = d.lines.map((l) => {
     const a = editable ? parseMoney(adj[l.employee_id]?.adjust ?? "") : l.adjust;
     return { ...l, adjust: a, total: lineTotal({ ...l, adjust: a }) };
@@ -195,19 +195,14 @@ function Sheet({ d }: { d: PayMonth }) {
             Bảng lương tháng {d.month.split("-").reverse().join("/")} ·{" "}
             {sheet ? PAY_STATUS[sheet.status] : "Chưa lưu (số liệu xem trước)"}
           </h2>
-          <p className="text-muted-foreground">
-            Giờ làm tự lấy từ chấm công QR (nếu đã bấm "Lưu giờ làm" ở KPI & Thưởng thì dùng số đã
-            lưu). Thưởng tháng:{" "}
-            {d.bonus_status
-              ? `bảng thưởng ${BONUS_STATUS[d.bonus_status] ?? d.bonus_status}`
-              : "chưa có bảng thưởng"}
-            {d.bonus_status !== "approved" &&
-              " → chưa cộng thưởng (chỉ cộng khi bảng thưởng đã duyệt)"}
-            . Phụ cấp ăn {vnd(d.settings.meal_allowance)} cho mỗi {d.settings.meal_min_hours} tiếng
-            làm liền (các ca nối liền nhau được cộng giờ; giờ ngoài lịch được tính khi quản lý đã
-            duyệt). Tăng ca tính{" "}
-            {d.settings.ot_multiplier === 1 ? "như giờ thường" : `× ${d.settings.ot_multiplier}`}.
-          </p>
+          {d.bonus_status !== "approved" && (
+            <p className="text-amber-700">
+              {d.bonus_status
+                ? `Bảng thưởng ${BONUS_STATUS[d.bonus_status] ?? d.bonus_status}`
+                : "Chưa có bảng thưởng"}
+              , chưa cộng thưởng.
+            </p>
+          )}
           {sheet?.prepared_by_name && (
             <p>
               Người lập: {sheet.prepared_by_name} ·{" "}
@@ -219,8 +214,30 @@ function Sheet({ d }: { d: PayMonth }) {
         </div>
         <p className="text-lg font-semibold">Tổng: {vnd(sum)}</p>
       </div>
+      <Help title="Lương tính thế nào?">
+        <p>
+          <b>Thực nhận</b> = lương cứng + giờ làm × lương giờ + tăng ca + thưởng tháng + phụ cấp ăn
+          − đã ứng ± cộng/trừ khác.
+        </p>
+        <ul className="list-disc space-y-1 pl-4">
+          <li>
+            Giờ làm tự lấy từ chấm công QR (nếu đã bấm "Lưu giờ làm" ở KPI & Thưởng thì dùng số đã
+            lưu).
+          </li>
+          <li>Thưởng tháng chỉ cộng khi bảng thưởng đã duyệt.</li>
+          <li>
+            Phụ cấp ăn {vnd(d.settings.meal_allowance)} cho mỗi {d.settings.meal_min_hours} tiếng
+            làm liền. Các ca nối liền nhau được cộng giờ; giờ ngoài lịch được tính khi quản lý đã
+            duyệt.
+          </li>
+          <li>
+            Tăng ca tính{" "}
+            {d.settings.ot_multiplier === 1 ? "như giờ thường" : `× ${d.settings.ot_multiplier}`}.
+          </li>
+        </ul>
+      </Help>
       <div className="overflow-x-auto">
-        <table className="stack-table w-full text-sm">
+        <table className="stack-table stack-fold w-full text-sm">
           <thead className="text-left text-muted-foreground">
             <tr>
               <th className="p-2">Nhân viên</th>
@@ -237,8 +254,34 @@ function Sheet({ d }: { d: PayMonth }) {
           </thead>
           <tbody>
             {lines.map((l) => (
-              <tr key={l.employee_id} className="border-t align-top">
-                <td className="p-2 font-medium">{l.full_name}</td>
+              <tr
+                key={l.employee_id}
+                className="border-t align-top"
+                data-open={open === l.employee_id ? "" : undefined}
+              >
+                <td className="stack-title p-2 font-medium">
+                  <span className="hidden md:inline">{l.full_name}</span>
+                  {/* Phones: name and Thực nhận on one line, a tap opens the rest of that person. */}
+                  <button
+                    type="button"
+                    aria-expanded={open === l.employee_id}
+                    className="flex min-h-11 w-full items-center gap-2 text-left md:hidden"
+                    onClick={() => setOpen(open === l.employee_id ? "" : l.employee_id)}
+                  >
+                    <ChevronDown
+                      aria-hidden
+                      className={`size-4 shrink-0 text-muted-foreground transition-transform ${open === l.employee_id ? "rotate-180" : ""}`}
+                    />
+                    <span className="min-w-0">
+                      {l.full_name}
+                      <span
+                        className={`block text-sm font-normal ${l.pay_type === "none" ? "text-amber-700" : "text-muted-foreground"}`}
+                      >
+                        {l.pay_type === "none" ? PAY_TYPE.none : `${l.hours} giờ`}
+                      </span>
+                    </span>
+                  </button>
+                </td>
                 <td className="p-2" data-label="Cách tính">
                   {PAY_TYPE[l.pay_type]}
                   <div className="text-xs text-muted-foreground">
@@ -261,20 +304,20 @@ function Sheet({ d }: { d: PayMonth }) {
                     <div className="text-xs text-muted-foreground">+{l.ot_hours} giờ tăng ca</div>
                   )}
                 </td>
-                <td className="p-2 text-right" data-label="Lương chính">
+                <td className="whitespace-nowrap p-2 text-right" data-label="Lương chính">
                   {vnd(l.base_pay)}
                 </td>
-                <td className="p-2 text-right" data-label="Tăng ca">
+                <td className="whitespace-nowrap p-2 text-right" data-label="Tăng ca">
                   {vnd(l.ot_pay)}
                 </td>
-                <td className="p-2 text-right" data-label="Phụ cấp ăn">
+                <td className="whitespace-nowrap p-2 text-right" data-label="Phụ cấp ăn">
                   {vnd(l.meal_pay)}
                   <MealDays l={l} store={d.store_id} month={d.month} />
                 </td>
-                <td className="p-2 text-right" data-label="Thưởng">
+                <td className="whitespace-nowrap p-2 text-right" data-label="Thưởng">
                   {vnd(l.bonus)}
                 </td>
-                <td className="p-2 text-right" data-label="Đã ứng">
+                <td className="whitespace-nowrap p-2 text-right" data-label="Đã ứng">
                   {l.advance ? `−${vnd(l.advance)}` : "—"}
                 </td>
                 <td className="p-2" data-label="Cộng/trừ khác">
@@ -321,7 +364,10 @@ function Sheet({ d }: { d: PayMonth }) {
                     </>
                   )}
                 </td>
-                <td className="p-2 text-right font-semibold" data-label="Thực nhận">
+                <td
+                  className="stack-key whitespace-nowrap p-2 text-right font-semibold"
+                  data-label="Thực nhận"
+                >
                   {vnd(l.total)}
                 </td>
               </tr>
@@ -583,8 +629,7 @@ function SettingsForm({
   const w = useWrite(useServerFn(savePayrollSettings));
   const num = (v: string) => Number(v.replace(",", "."));
   return (
-    <section className="mb-6 rounded-xl border bg-card p-4">
-      <h2 className="mb-2 font-semibold">Cài đặt tính lương (chỉ Owner sửa)</h2>
+    <FoldCard title="Cài đặt tính lương (Owner)" note="Phụ cấp ăn, tăng ca, ứng lương">
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
           <Label htmlFor="pay-meal">Phụ cấp ăn mỗi bữa (đ)</Label>
@@ -667,7 +712,7 @@ function SettingsForm({
           </Button>
         </>
       )}
-    </section>
+    </FoldCard>
   );
 }
 

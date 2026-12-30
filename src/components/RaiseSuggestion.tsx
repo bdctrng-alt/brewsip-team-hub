@@ -11,6 +11,7 @@ import {
   type RaiseSettings,
   type Suggestion,
 } from "@/lib/raise-suggest";
+import { FoldCard } from "@/components/Help";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -23,31 +24,47 @@ const TONE = {
 } as const;
 const day = (d: string) => d.split("-").reverse().join("/");
 
+/** What the app suggests, in one line. */
+export function SuggestionLine({ s }: { s: Suggestion }) {
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-muted-foreground">App gợi ý:</span>
+      <span
+        className={`rounded-full px-2.5 py-0.5 font-semibold ${s.no_show ? "bg-red-100 text-red-800" : TONE[s.level]}`}
+      >
+        {s.no_show
+          ? "Tạm ngừng gợi ý"
+          : s.level === "none"
+            ? "Chưa đủ để tăng"
+            : LEVEL_LABEL[s.level]}
+      </span>
+      {addText(s) && <b>{addText(s)}</b>}
+      {s.months_used && (
+        <span className="text-muted-foreground">(xét {s.months_used} tháng gần nhất)</span>
+      )}
+      {s.level !== "none" && s.pay_kind === "none" && (
+        <span className="text-muted-foreground">Chưa nhập lương nên chưa có mức tăng</span>
+      )}
+    </p>
+  );
+}
+
 /** Label + numbers the label comes from. `count` = how many finished months to show. */
-export function SuggestionBox({ s, count }: { s: Suggestion; count: number }) {
+export function SuggestionBox({
+  s,
+  count,
+  bare = false,
+}: {
+  s: Suggestion;
+  count: number;
+  /** The label already stands above. */
+  bare?: boolean;
+}) {
   const r = summarize(s, count);
   const now = s.months.find((m) => !m.done);
   return (
     <div className="mt-2 rounded-lg border p-3 text-sm">
-      <p className="flex flex-wrap items-center gap-2">
-        <span className="text-muted-foreground">App gợi ý:</span>
-        <span
-          className={`rounded-full px-2.5 py-0.5 font-semibold ${s.no_show ? "bg-red-100 text-red-800" : TONE[s.level]}`}
-        >
-          {s.no_show
-            ? "Tạm ngừng gợi ý"
-            : s.level === "none"
-              ? "Chưa đủ để tăng"
-              : LEVEL_LABEL[s.level]}
-        </span>
-        {addText(s) && <b>{addText(s)}</b>}
-        {s.months_used && (
-          <span className="text-muted-foreground">(xét {s.months_used} tháng gần nhất)</span>
-        )}
-        {s.level !== "none" && s.pay_kind === "none" && (
-          <span className="text-muted-foreground">Chưa nhập lương nên chưa có mức tăng</span>
-        )}
-      </p>
+      {!bare && <SuggestionLine s={s} />}
       {s.level === "none" && s.missing.length > 0 && (
         <ul
           className={`mt-2 list-disc pl-5 ${s.no_show ? "text-red-800" : "text-muted-foreground"}`}
@@ -159,10 +176,9 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
     ["base_pct", "Tăng lương tháng (%)"],
   ];
   return (
-    <details className="mb-6 rounded-xl border bg-card p-4">
-      <summary className="cursor-pointer font-semibold">Cài đặt xét tăng lương (Owner)</summary>
+    <FoldCard title="Cài đặt xét tăng lương (Owner)" note="Mức điểm, giờ làm và số tiền tăng">
       <form
-        className="mt-4 space-y-5"
+        className="space-y-5"
         onSubmit={(e) => {
           e.preventDefault();
           setMsg(null);
@@ -249,6 +265,6 @@ export function RaiseSettingsCard({ settings }: { settings: RaiseSettings }) {
         )}
         <Button disabled={m.isPending}>Lưu cài đặt</Button>
       </form>
-    </details>
+    </FoldCard>
   );
 }

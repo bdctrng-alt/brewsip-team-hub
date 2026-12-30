@@ -18,67 +18,113 @@ import {
 import type { Access } from "./access";
 import { can, isFrontline } from "./access";
 
-export type NavItem = { title: string; url: string; icon: LucideIcon; desc: string };
+/** The headings of the menu for Quản lý and above, in this order. */
+export const NAV_GROUPS = {
+  day: "Hằng ngày",
+  people: "Nhân viên",
+  money: "Lương và thưởng",
+  system: "Hệ thống",
+} as const;
+export type NavItem = {
+  title: string;
+  url: string;
+  icon: LucideIcon;
+  desc: string;
+  group: keyof typeof NAV_GROUPS;
+};
 
 export const NAV_ITEMS = [
-  { title: "Tổng quan", url: "/", icon: LayoutDashboard, desc: "Tình hình chung của cửa hàng" },
-  { title: "Nhân sự", url: "/nhan-su", icon: Users, desc: "Hồ sơ nhân viên theo cửa hàng" },
-  { title: "Đào tạo", url: "/dao-tao", icon: BookOpen, desc: "Thư viện và tiến độ đào tạo" },
+  {
+    title: "Tổng quan",
+    url: "/",
+    icon: LayoutDashboard,
+    desc: "Tình hình chung của cửa hàng",
+    group: "day",
+  },
+  {
+    title: "Nhân sự",
+    url: "/nhan-su",
+    icon: Users,
+    desc: "Hồ sơ nhân viên theo cửa hàng",
+    group: "people",
+  },
+  {
+    title: "Đào tạo",
+    url: "/dao-tao",
+    icon: BookOpen,
+    desc: "Thư viện và tiến độ đào tạo",
+    group: "people",
+  },
   {
     title: "Lịch làm",
     url: "/lich-lam",
     icon: CalendarDays,
     desc: "Đăng ký ca, xếp lịch và xem lịch làm",
+    group: "day",
   },
   {
     title: "Chấm công",
     url: "/cham-cong",
     icon: QrCode,
     desc: "Vào ca / Ra ca bằng mã QR ở quầy",
+    group: "day",
   },
   {
     title: "Checklist ca",
     url: "/checklist-ca",
     icon: ClipboardCheck,
     desc: "Việc của ca sáng, chiều, tối và việc tồn đọng",
+    group: "day",
   },
   {
     title: "Kho hàng",
     url: "/kho",
     icon: Package,
     desc: "Nhập hàng, xuất hàng và kiểm hàng cuối ngày",
+    group: "day",
   },
   {
     title: "Vi phạm",
     url: "/vi-pham",
     icon: TriangleAlert,
     desc: "Biên bản vi phạm và giải trình",
+    group: "people",
   },
   {
     title: "KPI & Thưởng",
     url: "/kpi-thuong",
     icon: Trophy,
     desc: "Chỉ số KPI và thưởng hàng tháng",
+    group: "money",
   },
   {
     title: "Bảng lương",
     url: "/bang-luong",
     icon: Wallet,
     desc: "Bảng lương tháng và phiếu lương",
+    group: "money",
   },
   {
     title: "Lịch sử đánh giá",
     url: "/lich-su-danh-gia",
     icon: History,
     desc: "Các kỳ đánh giá đã thực hiện",
+    group: "people",
   },
   {
     title: "Xét tăng lương",
     url: "/xet-tang-luong",
     icon: TrendingUp,
     desc: "Đề xuất và phê duyệt tăng lương",
+    group: "money",
   },
-  { title: "Cài đặt", url: "/cai-dat", icon: Settings, desc: "Cửa hàng, vai trò và phân quyền" },
+  {
+    title: "Cài đặt",
+    url: "/cai-dat",
+    icon: Settings,
+    desc: "Cửa hàng, vai trò và phân quyền",
+    group: "system",
+  },
 ] as const satisfies readonly NavItem[];
 
 /** Pages Nhân viên / Trưởng ca use every day; the rest of their menu sits under "Thêm". */
@@ -90,6 +136,18 @@ export function navFor(access: Access | null) {
     main: items.filter((i) => DAILY.includes(i.url)),
     more: items.filter((i) => !DAILY.includes(i.url)),
   };
+}
+
+/** Bottom of the screen on a phone, within reach of the thumb; the rest is behind "Menu". */
+const BAR = {
+  frontline: ["/", "/cham-cong", "/checklist-ca", "/kho"],
+  manager: ["/", "/lich-lam", "/checklist-ca", "/kho"],
+};
+export function barFor(access: Access | null) {
+  const { main } = navFor(access);
+  return BAR[isFrontline(access) ? "frontline" : "manager"].flatMap(
+    (url) => main.find((i) => i.url === url) ?? [],
+  );
 }
 
 export const ROLES = [

@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -13,6 +14,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { useStore } from "@/components/StoreContext";
 import { EmployeeForm } from "@/components/EmployeeForm";
 import { PageHeader } from "@/components/AppShell";
+import { Help } from "@/components/Help";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -112,6 +114,14 @@ function Employees() {
   }, [text, search.q, navigate]);
   const [adding, setAdding] = useState(false);
   const [detail, setDetail] = useState<EmployeeInput | null>(null);
+  const openDetail = (e: NonNullable<typeof rows.data>["employees"][number]) =>
+    setDetail({
+      ...e,
+      phone: e.phone ?? "",
+      position: e.position ?? "",
+      start_date: e.start_date ?? "",
+      date_of_birth: e.date_of_birth ?? "",
+    });
   const [success, setSuccess] = useState("");
   const [inviteName, setInviteName] = useState("");
   const writable = access?.stores.filter((s) => can(access, "employees.manage", s.id)) ?? [];
@@ -146,8 +156,9 @@ function Employees() {
           )}
         </p>
       )}
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
         <Input
+          className="col-span-2 sm:col-span-1"
           aria-label="Tìm nhân viên"
           placeholder="Tìm theo tên, mã nhân viên, số điện thoại…"
           value={text}
@@ -202,13 +213,31 @@ function Employees() {
       ) : (
         <div className="rounded-xl border bg-card">
           {seesScores && (
-            <p className="border-b p-3 text-sm text-muted-foreground">
-              {scores.error
-                ? "Chưa tải được điểm tháng này."
-                : "Điểm KPI tính đến hôm nay, tối đa 100. Xanh: đủ thưởng · Vàng: bị giảm thưởng · Đỏ: mất thưởng · Xám: chưa có checklist. Quản lý trở lên không chấm điểm."}
-            </p>
+            <div className="border-b px-4 py-1">
+              {scores.error ? (
+                <p className="py-2 text-sm text-muted-foreground">Chưa tải được điểm tháng này.</p>
+              ) : (
+                <Help title={`Điểm tháng ${Number(month.slice(5))} nghĩa là gì?`}>
+                  <p>Điểm KPI tính đến hôm nay, tối đa 100. Quản lý trở lên không chấm điểm.</p>
+                  <ul className="space-y-1">
+                    <li>
+                      <b className="text-green-800">Xanh</b>: đủ thưởng
+                    </li>
+                    <li>
+                      <b className="text-amber-800">Vàng</b>: bị giảm thưởng
+                    </li>
+                    <li>
+                      <b className="text-red-800">Đỏ</b>: mất thưởng
+                    </li>
+                    <li>
+                      <b>Xám</b>: chưa có checklist
+                    </li>
+                  </ul>
+                </Help>
+              )}
+            </div>
           )}
-          <Table className="stack-table">
+          <Table className="stack-table stack-fold">
             <TableHeader>
               <TableRow>
                 <TableHead>Mã nhân viên</TableHead>
@@ -222,11 +251,31 @@ function Employees() {
             </TableHeader>
             <TableBody>
               {rows.data.employees.map((e) => (
-                <TableRow key={e.id}>
+                // On a phone the whole line opens the profile.
+                <TableRow key={e.id} className="cursor-pointer" onClick={() => openDetail(e)}>
                   <TableCell data-label="Mã nhân viên">{e.employee_code}</TableCell>
-                  <TableCell className="stack-title font-medium">{e.full_name}</TableCell>
+                  <TableCell className="stack-title font-medium">
+                    {e.full_name}
+                    <span className="block text-sm font-normal text-muted-foreground md:hidden">
+                      {[
+                        e.position,
+                        store === "all" &&
+                          access?.stores.find((s) => s.id === e.store_id)?.store_name,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "Chưa có vị trí"}
+                      {e.status !== "active" && (
+                        <span className="text-amber-700">
+                          {e.status === "inactive" ? " · Tạm ngừng" : " · Đã nghỉ việc"}
+                        </span>
+                      )}
+                    </span>
+                  </TableCell>
                   {seesScores && (
-                    <TableCell data-label={`Điểm tháng ${Number(month.slice(5))}`}>
+                    <TableCell
+                      className="stack-key"
+                      data-label={`Điểm tháng ${Number(month.slice(5))}`}
+                    >
                       {scores.isPending ? (
                         "…"
                       ) : (
@@ -245,22 +294,21 @@ function Employees() {
                         ? "Tạm ngừng"
                         : "Đã nghỉ việc"}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="stack-key">
                     <Button
                       variant="outline"
                       size="sm"
-                      className="w-full sm:w-auto"
-                      onClick={() =>
-                        setDetail({
-                          ...e,
-                          phone: e.phone ?? "",
-                          position: e.position ?? "",
-                          start_date: e.start_date ?? "",
-                          date_of_birth: e.date_of_birth ?? "",
-                        })
-                      }
+                      className="px-2 md:px-3"
+                      aria-label={`${can(access, "employees.manage", e.store_id) ? "Xem / sửa" : "Xem hồ sơ"} ${e.full_name}`}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        openDetail(e);
+                      }}
                     >
-                      {can(access, "employees.manage", e.store_id) ? "Xem / sửa" : "Xem hồ sơ"}
+                      <span className="hidden md:inline">
+                        {can(access, "employees.manage", e.store_id) ? "Xem / sửa" : "Xem hồ sơ"}
+                      </span>
+                      <ChevronRight aria-hidden className="md:hidden" />
                     </Button>
                   </TableCell>
                 </TableRow>
