@@ -13,7 +13,8 @@ create function cnt(who int,i int,l text,sure boolean default false) returns tex
   select jsonb_object_agg(n(split_part(x,':',1)::int),jsonb_build_object('qty',split_part(split_part(x,':',2),',',1),'sub',nullif(split_part(split_part(x,':',2),',',2),''))) into j from regexp_split_to_table(l,'\|') x;
   j := public.brewsip_stock_count(n(i),u(901),j,sure); return coalesce((select string_agg(right(z,2),',') from jsonb_array_elements_text(j->'check') z),'OK'); exception when others then return sqlerrm; end $$;
 create function ord(i int) returns uuid language sql as $$ select (x->>'id')::uuid from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'orders') x where x->>'item_id'=n(i)::text $$;
-grant execute on function n(int),p(int,text),v(int,text),stk(int,jsonb,int,int),log(int,int,jsonb,int),m(int),ln(int,date),nd(int),cnt(int,int,text,boolean),ord(int) to authenticated;
+create function parts(i int) returns boolean language sql as $$ select (x->>'decimals')::boolean from jsonb_array_elements(v(6,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(i)::text $$;
+grant execute on function n(int),p(int,text),v(int,text),stk(int,jsonb,int,int),log(int,int,jsonb,int),m(int),ln(int,date),nd(int),cnt(int,int,text,boolean),ord(int),parts(int) to authenticated;
 set role authenticated;
 select t('staff cannot change the list '||e, e like '%Chỉ Quản lý%') from stk(1,'{"name":"X","unit":"hộp"}',901,6) e;
 select t('manager of A only cannot touch B '||e, e like '%không có quyền%') from stk(1,'{"name":"X","unit":"hộp"}',902,5) e;
@@ -64,6 +65,9 @@ select t('milk 15 of 25: order 10', nd(2)->>'why'='low' and (nd(2)->>'suggest'):
 select t('once a night '||e, e like '%đã có người gửi%') from cnt(7,201,'01:4') e;
 select t('staff cannot reopen '||e, e like '%Chỉ Quản lý%') from p(6,$$select brewsip_stock_count_reopen(n(200),'x')$$) e;
 select t('fix one number', p(4,$$select brewsip_stock_count_fix(n(200),n(2),14,null,'đếm lại')$$)='OK' and (ln(2)->>'total')::numeric=14 and (v(4,'brewsip_stock_report(u(901))')->'changes'->0) @> '{"old":"15 hộp","new":"14 hộp"}');
+select t('1.5 is kept as typed', p(4,$$select brewsip_stock_count_fix(n(200),n(2),1.5,null,'còn hộp rưỡi')$$)='OK' and (ln(2)->>'total')::numeric=1.5 and p(4,$$select brewsip_stock_count_fix(n(200),n(2),14,null,'đếm lại')$$)='OK');
+select t('parts allowed at first, switched per item, an older app changes nothing', parts(4) and stk(4,'{"name":"Siro dao","unit":"chai","count_every":"week","decimals":false}')='OK' and not parts(4) and parts(2)
+  and stk(4,'{"name":"Siro dao","unit":"chai","count_every":"week"}')='OK' and not parts(4));
 select t('waste by weight', log(6,110,jsonb_build_object('item',n(1),'action','waste','sub',50,'reason','spilled'))='OK' and m(110)->>'sub_unit'='g');
 reset role;
 -- Six earlier evenings are made up by moving what was written back in time.

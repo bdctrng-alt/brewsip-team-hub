@@ -16,8 +16,10 @@ import {
   entryHint,
   entryState,
   countBlocks,
+  inParts,
   isMeasured,
   isWeighed,
+  mustWeigh,
   notMade,
   num,
   parseQty,
@@ -171,10 +173,15 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
         </p>
       )}
       <p className="rounded-lg bg-muted p-3 text-sm">
-        Món phải cân: chỗ ghi <b>cân cả vỏ</b> thì app tự trừ vỏ. Món còn lại chỉ đếm{" "}
-        <b>hộp, chai, gói chưa mở</b>, đang dùng dở thì bỏ qua. Hết thì bấm <b>−</b> để ra số 0,{" "}
-        <b>chưa kiểm thì để trống</b>. Gõ xong bấm <b>Tiếp</b> (mũi tên) trên bàn phím để xuống ô
-        dưới.
+        Món phải cân: chỗ ghi <b>cân cả vỏ</b> thì app tự trừ vỏ. Món còn lại đếm{" "}
+        <b>hộp, chai, gói</b>
+        {items.some((i) => inParts(i) && !mustWeigh(i)) && (
+          <>
+            , đang dùng dở thì gõ số lẻ, ví dụ <b>1,5</b>
+          </>
+        )}
+        . Hết thì bấm <b>−</b> để ra số 0, <b>chưa kiểm thì để trống</b>. Gõ xong bấm <b>Tiếp</b>{" "}
+        (mũi tên) trên bàn phím để xuống ô dưới.
       </p>
       <div ref={top} className="scroll-mt-14" />
       <div className="sticky top-14 z-[5] -mx-4 !mt-0 flex gap-2 bg-background px-4 py-2">
@@ -357,7 +364,7 @@ export function CountRow({
       <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
         {whole && step(-1)}
         <Input
-          inputMode={whole ? "numeric" : "decimal"}
+          inputMode={whole && !inParts(i) ? "numeric" : "decimal"}
           enterKeyHint="next"
           aria-label={`${i.name}, ${label}`}
           className={`h-12 px-1 text-center text-lg font-semibold text-foreground ${whole ? "w-14" : "w-[9.75rem]"} ${warn ? "border-amber-500" : ""}`}
@@ -377,6 +384,11 @@ export function CountRow({
           {i.sub_unit && !isMeasured(i.sub_unit) && (
             <span className="block text-xs font-normal text-muted-foreground">
               đếm cả {i.sub_unit} lẻ
+            </span>
+          )}
+          {i.decimals === false && !i.sub_unit && !isMeasured(i.unit) && (
+            <span className="block text-xs font-normal text-muted-foreground">
+              chỉ đếm {i.unit} chưa mở
             </span>
           )}
           {unit === "g" && (

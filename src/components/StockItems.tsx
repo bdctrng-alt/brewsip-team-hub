@@ -10,6 +10,7 @@ import {
   asksPer,
   byArea,
   countBlocks,
+  inParts,
   isMeasured,
   moved,
   mustWeigh,
@@ -192,7 +193,13 @@ function describe(i: Item) {
     i.made_only && "chỉ dùng cho món tự làm",
     i.shelf_hours && `dùng ${num(i.shelf_hours / 24)} ngày`,
     i.counted ? `đếm theo ${i.unit}${i.sub_unit ? ` + ${i.sub_unit}` : ""}` : `ghi theo ${i.unit}`,
-    !i.counted ? "không kiểm hàng" : mustWeigh(i) ? "phải cân" : "chỉ đếm số nguyên",
+    !i.counted
+      ? "không kiểm hàng"
+      : mustWeigh(i)
+        ? "phải cân"
+        : inParts(i)
+          ? "gõ được số lẻ"
+          : "chỉ đếm số nguyên",
     i.tare && `vỏ ${num(i.tare)}`,
     i.counted && i.level_qty && `tối thiểu ${num(i.level_qty)}`,
     i.supplier && `mua ở ${i.supplier}`,
@@ -233,6 +240,7 @@ function ItemForm({
   });
   const [tap, setTap] = useState<Tap>(old?.tap ?? "one");
   const [weigh, setWeigh] = useState(old ? mustWeigh(old) : made);
+  const [parts, setParts] = useState(old ? inParts(old) : true);
   const [counted, setCounted] = useState(old?.counted ?? true);
   const [active, setActive] = useState(old?.is_active ?? true);
   const [recipe, setRecipe] = useState<RecipeDraft[]>(() =>
@@ -268,7 +276,7 @@ function ItemForm({
     if (counted && weigh && !isMeasured(f.sub_unit.trim() || f.unit))
       return setWrong("Món phải cân: gõ g, kg hoặc lít ở “Đếm theo” hoặc “Phần lẻ theo”");
     if (counted && !weigh && (isMeasured(f.unit) || isMeasured(f.sub_unit)))
-      return setWrong("Món chỉ đếm số nguyên: gõ hộp, chai, gói, không gõ g hay lít");
+      return setWrong("Món đếm: gõ hộp, chai, gói, không gõ g hay lít");
     const picks = made && tap === "pick" ? parsePicks(f.picks) : null;
     if (picks === undefined)
       return setWrong("Các số trên nút: gõ từ 1 đến 12 số, ví dụ 2, 4, 6, 8");
@@ -289,6 +297,7 @@ function ItemForm({
       // Everything is counted every night (Owner 2026-12-25).
       count_every: "day",
       counted,
+      decimals: parts && !sub,
       level_qty: made ? null : level || null,
       supplier: made ? "" : f.supplier,
       // Not asked any more; what was entered before stays.
@@ -361,23 +370,25 @@ function ItemForm({
               <span>Cách kiểm</span>
               <select
                 className={FIELD}
-                value={!counted ? "none" : weigh ? "weigh" : "count"}
+                value={!counted ? "none" : weigh ? "weigh" : parts ? "parts" : "count"}
                 onChange={(e) => {
                   setCounted(e.target.value !== "none");
                   if (e.target.value === "none") return;
                   const on = e.target.value === "weigh";
                   setWeigh(on);
+                  setParts(e.target.value === "parts");
                   setF((x) => ({
                     ...x,
                     unit: !on && isMeasured(x.unit) ? "" : x.unit,
                     sub_unit: on
                       ? x.sub_unit || (x.unit && !isMeasured(x.unit) ? "g" : "")
-                      : isMeasured(x.sub_unit)
+                      : e.target.value === "parts" || isMeasured(x.sub_unit)
                         ? ""
                         : x.sub_unit,
                   }));
                 }}
               >
+                <option value="parts">Đếm, gõ được số lẻ (1,5)</option>
                 <option value="count">Chỉ đếm số nguyên</option>
                 <option value="weigh">Phải cân</option>
                 <option value="none">Không cần kiểm hàng</option>
@@ -397,6 +408,7 @@ function ItemForm({
                 counted && weigh ? "gói, hộp hoặc g" : "hộp, chai, gói",
               )}
               {counted &&
+                (weigh || !parts) &&
                 text(
                   "sub_unit",
                   "Phần lẻ theo",
