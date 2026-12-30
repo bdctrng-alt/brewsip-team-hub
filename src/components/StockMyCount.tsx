@@ -55,7 +55,12 @@ export function MyCount({ d }: { d: StockDay }) {
                 </span>
               </button>
               {open === l.item_id && (
-                <FixMine count={count.id} l={l} onDone={() => setOpen(null)} />
+                <FixMine
+                  count={count.id}
+                  l={l}
+                  decimals={d.items.find((i) => i.id === l.item_id)?.decimals}
+                  onDone={() => setOpen(null)}
+                />
               )}
             </li>
           ))}
@@ -67,10 +72,12 @@ export function MyCount({ d }: { d: StockDay }) {
 function FixMine({
   count,
   l,
+  decimals,
   onDone,
 }: {
   count: string;
   l: MyLine | MissingLine;
+  decimals: boolean | undefined;
   onDone: () => void;
 }) {
   const text = (n: number) => String(n).replace(".", ",");
@@ -79,7 +86,7 @@ function FixMine({
   const [sub, setSub] = useState(old?.sub_unit ? text(old.sub) : "");
   const fn = useServerFn(fixCount);
   const value = readAmount(qty, sub);
-  const state = entryState(l, { qty, sub });
+  const state = entryState({ ...l, decimals }, { qty, sub });
   const same = !!old && value?.qty === old.qty && value.sub === old.sub;
   const save = useSave(
     () => fn({ data: { count, item: l.item_id, reason: "", ...value! } }),

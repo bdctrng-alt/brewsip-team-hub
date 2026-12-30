@@ -43,6 +43,8 @@ export type Item = {
   count_every: "day" | "week";
   /** false = left out of the closing count (SQL 74). */
   counted: boolean;
+  /** Counted in parts too, "1,5 gói" (SQL 105). Missing = the SQL is not there yet: whole numbers only. */
+  decimals?: boolean;
   /** Goes into made items and nothing else (SQL 75). Staff always get false. */
   made_only: boolean;
   /** Per batch_unit of a made item, for Quản lý and up only. */
@@ -256,6 +258,8 @@ export const num = (n: number) =>
   String(Math.round(n * 10) / 10)
     .replace("-0", "0")
     .replace(".", ",");
+/** As typed, up to two decimals: "1,25" must not come back as "1,3". */
+export const numTyped = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
 export const PICKS = [1, 2, 3, 4, 5, 6];
 /** "2,4, 6 8" as numbers from small to large; undefined = not a list of 1 to 12 numbers. Here a comma only separates. */
 export function parsePicks(text: string) {
@@ -268,8 +272,8 @@ export function parsePicks(text: string) {
 }
 type Amount = { qty: number; sub: number; unit: string; sub_unit: string | null };
 export function amount(a: Amount) {
-  const sub = a.sub > 0 ? `${num(a.sub)} ${a.sub_unit ?? ""}` : "";
-  return a.qty > 0 || !sub ? `${num(a.qty)} ${a.unit}${sub ? ` + ${sub}` : ""}` : sub;
+  const sub = a.sub > 0 ? `${numTyped(a.sub)} ${a.sub_unit ?? ""}` : "";
+  return a.qty > 0 || !sub ? `${numTyped(a.qty)} ${a.unit}${sub ? ` + ${sub}` : ""}` : sub;
 }
 /** The notice after one entry of "Ghi nhanh": "Đã ghi Phin: 4 phin". */
 export function logText(
@@ -313,8 +317,11 @@ export type CountDraft = Record<string, CountEntry>;
 /** Units read off a scale or a measuring jug; everything else is counted in whole pieces. */
 export const isMeasured = (unit: string | null) =>
   /^(g|gr|gam|gram|kg|l|lít|ml)$/i.test((unit ?? "").trim().normalize("NFC"));
-/** Two kinds of items at closing (Owner 2026-12-25): weighed, or only counted in whole numbers. */
+/** Two kinds of items at closing (Owner 2026-12-25): weighed, or counted. */
 export const mustWeigh = (i: Pick<Item, "unit" | "sub_unit">) => isMeasured(i.sub_unit ?? i.unit);
+/** "1,5 gói" may be typed: set per item (Owner 2026-12-30). With a small unit (dây + cái) the rest goes there instead. */
+export const inParts = (i: Pick<Countable, "sub_unit" | "decimals">) => !!i.decimals && !i.sub_unit;
+type Countable = Pick<Item, "unit" | "sub_unit" | "tare"> & { decimals?: boolean | undefined };
 /** One line of a recipe as it is typed. */
 export type RecipeDraft = {
   item: string;
@@ -373,13 +380,13 @@ export function stepped(text: string, by: 1 | -1) {
   );
 }
 /** Blank is not "0": an item counts as filled when one of its boxes has a number and none is wrong. */
-export function entryState(i: Pick<Item, "unit" | "sub_unit" | "tare">, e: CountEntry | undefined) {
+export function entryState(i: Countable, e: CountEntry | undefined) {
   const parts = i.sub_unit ? [e?.qty ?? "", e?.sub ?? ""] : [e?.qty ?? ""];
   const filled = parts.filter((p) => p.trim());
   if (!filled.length) return "empty" as const;
   if (filled.some((p) => parseQty(p) === undefined)) return "bad" as const;
   const units = [i.unit, i.sub_unit];
-  if (parts.some((p, k) => !isMeasured(units[k]!) && (parseQty(p) ?? 0) % 1 !== 0))
+  if (!inParts(i) && parts.some((p, k) => !isMeasured(units[k]!) && (parseQty(p) ?? 0) % 1 !== 0))
     return "part" as const;
   const weighed = parseQty(parts[parts.length - 1]!) ?? 0;
   return weighed > 0 && weighed < (i.tare ?? 0) ? ("light" as const) : ("ok" as const);
@@ -432,7 +439,9 @@ export const morningDue = (d: Pick<StockDay, "morning"> | undefined) =>
 export const looseItems = (d: Pick<StockDay, "items" | "morning">): Item[] =>
   (d.morning?.items ?? []).flatMap((id) => {
     const i = d.items.find((x) => x.id === id);
-    return i?.sub_unit ? [{ ...i, unit: i.sub_unit, sub_unit: null, tare: null }] : [];
+    return i?.sub_unit
+      ? [{ ...i, unit: i.sub_unit, sub_unit: null, tare: null, decimals: false }]
+      : [];
   });
 export const morningText = (l: Pick<MorningLine, "diff" | "sub_unit">) =>
   l.diff === null
@@ -598,6 +607,7 @@ export const itemInput = z.object({
   tare: pos,
   count_every: z.enum(["day", "week"]),
   counted: z.boolean(),
+  decimals: z.boolean(),
   level_qty: pos,
   supplier: z.string().trim().max(60),
   order_min: pos,

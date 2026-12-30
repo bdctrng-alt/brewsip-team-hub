@@ -6,6 +6,7 @@ import {
   countCsv,
   netAmount,
   num,
+  numTyped,
   pieces,
   type Line,
   type MissingLine,
@@ -183,7 +184,8 @@ export function CountUsed({ r, today }: { r: StockReport; today: boolean }) {
               )}
             </span>
             <b className="shrink-0 text-lg">
-              {num(pieces(l, l.used) ?? l.used!)} {pieces(l, l.used) === null ? l.unit : l.sub_unit}
+              {(l.sub_unit ? num : numTyped)(pieces(l, l.used) ?? l.used!)}{" "}
+              {pieces(l, l.used) === null ? l.unit : l.sub_unit}
             </b>
           </li>
         ))}

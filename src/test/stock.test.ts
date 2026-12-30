@@ -11,6 +11,7 @@ import {
   countBlocks,
   logInput,
   logText,
+  looseItems,
   moved,
   mustWeigh,
   netAmount,
@@ -57,6 +58,21 @@ describe("Kho", () => {
     expect(entryState(i("gói", "g"), { qty: "1", sub: "20,5" })).toBe("ok");
     expect(entryState(i("dây", "cái"), { qty: "3", sub: "1,5" })).toBe("part");
     expect(entryState(i("kg"), { qty: "1,5", sub: "" })).toBe("ok");
+  });
+  it("takes 1,5 where the item allows it, never for loose cups", () => {
+    const i = (unit: string, sub_unit: string | null, decimals: boolean) => ({
+      ...{ unit, sub_unit, decimals, tare: null },
+    });
+    for (const qty of ["1,5", "1.5", "0,25"])
+      expect(entryState(i("gói", null, true), { qty, sub: "" })).toBe("ok");
+    expect(entryState(i("gói", null, false), { qty: "1,5", sub: "" })).toBe("part");
+    expect(entryState(i("dây", "cái", true), { qty: "1,5", sub: "" })).toBe("part");
+    expect(entryState(i("gói", "g", true), { qty: "1,5", sub: "20" })).toBe("part");
+    const cup = { id: "c", ...i("dây", "cái", true) } as Item;
+    const morning = { items: ["c"] } as NonNullable<StockDay["morning"]>;
+    const loose = looseItems({ items: [cup], morning })[0];
+    expect(entryState(loose!, { qty: "1,5", sub: "" })).toBe("part");
+    expect(amount({ qty: 1.25, sub: 0, unit: "gói", sub_unit: null })).toBe("1,25 gói");
   });
   it("says when a late entry happened and finds made items nobody wrote down", () => {
     const phin = { name: "Phin", unit: "g", sub_unit: null, batch_unit: "phin" };
