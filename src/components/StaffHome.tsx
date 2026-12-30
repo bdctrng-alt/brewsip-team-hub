@@ -282,7 +282,7 @@ export function TrainingLeft() {
     >
       <span>
         <span className="block font-semibold">Bạn còn {left} bài phải đọc</span>
-        <span className="block text-sm">Bấm vào đây để đọc và trả lời câu hỏi cuối bài</span>
+        <span className="block text-sm">Bấm vào đây để đọc</span>
       </span>
       <ChevronRight className="ml-auto size-5 shrink-0" />
     </Link>

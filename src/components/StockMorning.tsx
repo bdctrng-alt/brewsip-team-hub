@@ -120,9 +120,7 @@ export function MorningReminder({ store }: { store: string }) {
     >
       <span>
         <span className="block font-semibold">Chưa đếm cốc lẻ trên kệ</span>
-        <span className="block text-sm">
-          Xong khách là đếm ngay. Quá 60 phút từ lúc mở quán thì không gửi được nữa.
-        </span>
+        <span className="block text-sm">Xong khách là đếm ngay, bấm vào đây</span>
       </span>
       <ChevronRight className="ml-auto size-5 shrink-0" />
     </Link>
