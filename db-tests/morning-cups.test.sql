@@ -34,6 +34,16 @@ select t('99 corrected', mor(6,993,'991:37|992:12')='OK' and rl(991)='37/40/3/0'
 reset role; select t('99 the first one is kept', voided_at is not null) from stock_mornings where id=n(991); update stock_mornings set at=now()-interval '11 minutes' where id=n(993); set role authenticated;
 select t('99 after 10 minutes only Quản lý', mor(6,994,'991:36') like '%nhờ quản lý%' and not (dm(6)->'sent'->>'redo')::boolean and (dm(4)->'sent'->>'redo')::boolean);
 select t('99 notice for Quản lý and up: '||coalesce(cup(4),''), cup(4)='H coc L thiếu 3 (tối: N7, sáng: N6)' and cup(2) is not null and cup(6) is null);
+select t('107 the notice names today', v(4,'brewsip_approval_inbox()')->'items' @> '[{"kind":"cup_diff","days":["2026-12-23"]}]');
+select t('107 Đã biết: gone for that person only', p(4,$$select brewsip_inbox_seen(u(901),'cup_diff','{2026-12-23}')$$)='OK' and cup(4) is null and cup(2) is not null);
+reset role; update private.inbox_seen set at=now()-interval '3 hours'; set role authenticated;
+select t('107 counted again after that: shows again', cup(4) is not null);
+select t('107 no other kinds', p(4,$$select brewsip_inbox_seen(u(901),'raise','{2026-12-23}')$$)<>'OK');
+select t('107 the day is listed, not handled yet', v(4,'brewsip_stock_cup_days(u(901))') @> '[{"date":"2026-12-23","morning_by":"N6","evening_by":"N7","handled":null,"lines":[{"item":"H coc L","diff":-3}]}]');
+select t('107 staff neither see nor write it', p(6,'select brewsip_stock_cup_days(u(901))') like '%Quản lý%' and p(6,$$select brewsip_stock_cup_handle(u(901),'2026-12-23','x')$$) like '%Quản lý%');
+select t('107 needs words, and a day that is off', p(4,$$select brewsip_stock_cup_handle(u(901),'2026-12-23','  ')$$) like '%thế nào%' and p(4,$$select brewsip_stock_cup_handle(u(901),'2026-12-20','x')$$) like '%không lệch%');
+select t('107 handled: gone for everybody, words in the list', p(4,$$select brewsip_stock_cup_handle(u(901),'2026-12-23','Đếm nhầm')$$)='OK' and p(4,$$select brewsip_stock_cup_handle(u(901),'2026-12-23','Đã nhắc N7')$$)='OK' and cup(4) is null and cup(2) is null
+  and v(2,'brewsip_stock_cup_days(u(901))')->0->'handled'->>'note'='Đã nhắc N7' and v(2,'brewsip_stock_cup_days(u(901))')->0->'handled'->>'by' is not null);
 select t('99 the closing count is as before', (v(4,$$brewsip_stock_report(u(901),'2026-12-22')$$)->>'count_id')=n(990)::text and v(4,'brewsip_stock_report(u(901))')->>'count_id' is null and dm(4)->'sent'->>'by'='N6');
 reset role; update stock_counts set at=now() where id=n(990); set role authenticated;
 select t('99 a closing count made up afterwards is no comparison', rl(991)='37/0' and rm()->>'evening_by' is null and cup(4) is null);
