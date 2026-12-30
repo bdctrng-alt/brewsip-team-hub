@@ -29,7 +29,7 @@ vi.mock("@/lib/push-phone", () => ({
   phoneOf: (s: { endpoint: string }) => ({ endpoint: s.endpoint }),
 }));
 vi.mock("@/lib/jump", () => ({ jumpTo: m.jump }));
-vi.mock("@/lib/inbox.functions", () => ({ getInbox: "inbox" }));
+vi.mock("@/lib/inbox.functions", () => ({ getInbox: "inbox", seenInbox: "seen" }));
 vi.mock("@/lib/payroll.functions", () => ({ getPayrollMonth: "pay", getAdvanceList: "advance" }));
 vi.mock("@/lib/bonus-sheet.functions", () => ({ getBonusMonth: "bonus" }));
 vi.mock("@/lib/revenue.functions", () => ({ getRevenueMonth: "revenue" }));
