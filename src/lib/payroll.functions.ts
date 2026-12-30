@@ -7,6 +7,7 @@ import {
   advanceRequestInput,
   advanceSettingsInput,
   advanceStoreInput,
+  holidaySaveInput,
   mealDaysInput,
   myPayInput,
   payDecideInput,
@@ -75,3 +76,14 @@ export const saveAdvanceSettings = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(advanceSettingsInput)
   .handler(async ({ data }) => (await load()).advanceSettingsSave(data));
+export const getHolidays = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .handler(async () => (await load()).holidays());
+export const saveHoliday = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(holidaySaveInput)
+  .handler(async ({ data }) => (await load()).holidaySave(data));
+export const removeHoliday = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(z.object({ id: z.uuid() }))
+  .handler(async ({ data }) => (await load()).holidayRemove(data.id));

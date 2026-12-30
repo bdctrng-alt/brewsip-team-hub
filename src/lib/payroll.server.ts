@@ -9,6 +9,8 @@ import type {
   advanceRequestInput,
   advanceSettingsInput,
   advanceStoreInput,
+  Holiday,
+  holidaySaveInput,
   MealDay,
   mealDaysInput,
   MyStorePay,
@@ -165,5 +167,30 @@ export async function advanceSettingsSave(input: z.infer<typeof advanceSettingsI
     _per_month: input.per_month,
   });
   fail(r.error, "Không lưu được cài đặt ứng lương.");
+  return { ok: true };
+}
+
+/** The Owner's holidays; null for everybody else, and while SQL 106 is missing. */
+export async function holidays() {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_holidays");
+  if (r.error?.code === "PGRST202") return null;
+  fail(r.error, "Không tải được ngày lễ.");
+  return r.data as Holiday[] | null;
+}
+export async function holidaySave(input: z.infer<typeof holidaySaveInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_holiday_save", {
+    _stores: input.stores,
+    _day: input.day,
+    _multiplier: input.multiplier,
+  });
+  fail(r.error, "Không lưu được ngày lễ.");
+  return { ok: true };
+}
+export async function holidayRemove(id: string) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_holiday_remove", { _id: id });
+  fail(r.error, "Không bỏ được ngày lễ.");
   return { ok: true };
 }
