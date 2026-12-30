@@ -283,11 +283,12 @@ export function StockToday({
       ) : (
         <>
           <BillList d={d} show="waiting" />
-          <Group title="Ghi trong ngày">
-            <Tiles list={written} onPart={onPart} />
-          </Group>
+          {/* First: "Sắp hết" is what has to be ordered. */}
           <Group title="Kiểm hàng">
             <Tiles list={counted} onPart={onPart} />
+          </Group>
+          <Group title="Ghi trong ngày">
+            <Tiles list={written} onPart={onPart} />
           </Group>
           <Group title="Xem lại">
             {extra.length > 0 && (

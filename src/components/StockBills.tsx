@@ -188,8 +188,7 @@ export function BillList({ d, show }: { d: StockDay; show: "waiting" | "done" })
         >
           <h2 className="font-semibold">Bill chưa gõ số ({waiting.length})</h2>
           <p className="text-sm">
-            Hàng đã về và có ảnh bill, nhưng chưa có số trong app. Bấm Nhập hàng, nhìn ảnh rồi gõ
-            số. Chưa gõ thì app chưa cộng số hàng này vào kho.
+            Bấm Nhập hàng, nhìn ảnh rồi gõ số. Chưa gõ thì kho chưa cộng hàng này.
           </p>
           <ul className="divide-y divide-amber-200">{waiting.map(row)}</ul>
         </section>
