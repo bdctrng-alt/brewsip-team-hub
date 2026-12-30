@@ -2,7 +2,7 @@ import { PersonName } from "@/components/PersonName";
 import { useAuth } from "@/components/AuthProvider";
 import { useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { saveMaterial, saveCategory, acknowledgeTraining } from "@/lib/operations.functions";
+import { saveMaterial, saveCategory } from "@/lib/operations.functions";
 import {
   materialInput,
   operationalRoles,
@@ -19,6 +19,7 @@ import { ROLES } from "@/lib/nav";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Button } from "./ui/button";
+import { LearnedStep, QuizEditor, TrainingBody } from "./TrainingQuiz";
 import { FileUpload, OperationError, PrivateFile, useOperationalWrite } from "./OperationalUI";
 const selectClass = "h-10 w-full rounded-md border bg-background px-3";
 // A returned material is edited and sent again for approval.
@@ -129,6 +130,9 @@ export function MaterialForm({
           </label>
           <label className="block space-y-1">
             <span>Nội dung</span>
+            <span className="block text-xs text-muted-foreground">
+              Dòng bắt đầu bằng ## là tiêu đề, dòng bắt đầu bằng - là gạch đầu dòng.
+            </span>
             <textarea
               className="min-h-40 w-full rounded-md border bg-background p-3"
               value={form.body}
@@ -232,6 +236,7 @@ export function MaterialForm({
               ))}
             </div>
           )}
+          {saved && <QuizEditor id={saved.id} />}
           {validation && (
             <p role="status" className="text-sm">
               {validation}
@@ -320,8 +325,6 @@ export function MaterialDetails({
   completions: Completion[];
   onClose: () => void;
 }) {
-  const ack = useServerFn(acknowledgeTraining);
-  const mutation = useOperationalWrite((data: { id: string; revision: number }) => ack({ data }));
   const done = currentCompletion(material, completions);
   return (
     <Dialog
@@ -337,9 +340,7 @@ export function MaterialDetails({
           {new Date(material.updated_at).toLocaleString("vi-VN")}
         </DialogDescription>
         <p>{material.description}</p>
-        <div className="whitespace-pre-wrap rounded-lg bg-muted p-4 text-sm">
-          {material.body || "Tài liệu không có nội dung văn bản."}
-        </div>
+        <TrainingBody text={material.body} />
         {material.video_url && (
           <a
             href={material.video_url}
@@ -353,15 +354,7 @@ export function MaterialDetails({
         {material.attachment_paths.map((path) => (
           <PrivateFile key={path} path={path} />
         ))}
-        <OperationError error={mutation.error} />
-        {material.status === "published" && (
-          <Button
-            disabled={done || mutation.isPending}
-            onClick={() => mutation.mutate({ id: material.id, revision: material.revision })}
-          >
-            {done ? "✓ Bạn đã học xong" : "Tôi đã học xong"}
-          </Button>
-        )}
+        {material.status === "published" && <LearnedStep material={material} done={done} />}
       </DialogContent>
     </Dialog>
   );
