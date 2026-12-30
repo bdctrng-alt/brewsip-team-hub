@@ -193,8 +193,8 @@ export function StockQuick({
         </section>
       )}
       {part === "make" && (
-        <section aria-label="Vừa làm xong">
-          {!compact && <h2 className="mb-2 font-semibold">Vừa làm xong thì bấm</h2>}
+        <section aria-label="Nguyên liệu đã làm">
+          {!compact && <h2 className="mb-2 font-semibold">Nguyên liệu đã làm: làm xong thì bấm</h2>}
           <div className="grid grid-cols-2 gap-3">
             {made.map((i) =>
               i.tap === "pick" ? (

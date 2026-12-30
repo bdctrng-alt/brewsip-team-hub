@@ -167,7 +167,7 @@ export function ReportForm({
                   </div>
                 </fieldset>
                 <p className="text-xs text-muted-foreground">
-                  Bạn ấy đã tự nhắn nhóm Zalo để ship bù cho khách thì không lập biên bản.
+                  Bạn ấy đã tự nhắn nhóm để ship bù cho khách thì không lập biên bản.
                 </p>
               </div>
             )}

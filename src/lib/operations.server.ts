@@ -10,6 +10,10 @@ import {
   type Completion,
   type Category,
   type Template,
+  type Quiz,
+  type QuizDraft,
+  type QuizResult,
+  type MaterialReaders,
 } from "./operations";
 async function caller() {
   const ctx = await v1Caller();
@@ -381,4 +385,42 @@ export async function readProgress(store?: string) {
   const r = await supabase.rpc("brewsip_operational_progress", { _store: store ?? null });
   failure(r.error, "Không tải được tiến độ đào tạo và checklist.");
   return r.data as { assigned: number; learned: number; today_runs: number; today_done: number };
+}
+/** SQL 108: the questions, without the right answers. */
+export async function readQuiz(id: string) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_training_quiz", { _material: id });
+  failure(r.error, "Không tải được câu hỏi của tài liệu.");
+  return r.data as Quiz;
+}
+export async function readQuizToEdit(id: string) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_training_quiz", { _material: id, _edit: true });
+  failure(r.error, "Không tải được câu hỏi của tài liệu.");
+  return r.data as { questions: QuizDraft[]; can_edit: boolean };
+}
+export async function writeQuiz(input: { id: string; questions: QuizDraft[] }) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_training_quiz_save", {
+    _material: input.id,
+    _questions: input.questions,
+  });
+  failure(r.error, "Không lưu được câu hỏi.");
+  return { saved: true };
+}
+export async function sendAnswers(input: { id: string; revision: number; answers: number[] }) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_training_answer", {
+    _material: input.id,
+    _revision: input.revision,
+    _answers: input.answers,
+  });
+  failure(r.error, "Không gửi được câu trả lời. Thử lại.");
+  return r.data as QuizResult;
+}
+export async function readReaders(store?: string) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_training_readers", { _store: store ?? null });
+  failure(r.error, "Không tải được danh sách người đã học.");
+  return r.data as ({ material_id: string } & MaterialReaders)[];
 }

@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { attachSession } from "./v1.functions";
-import { materialDecision, materialInput, templateInput, pathSchema } from "./operations";
+import {
+  materialDecision,
+  materialInput,
+  quizInput,
+  templateInput,
+  pathSchema,
+} from "./operations";
 export const listTraining = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(
@@ -91,3 +97,29 @@ export const getOperationalProgress = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(z.object({ store: z.uuid().optional() }))
   .handler(async ({ data }) => (await import("./operations.server")).readProgress(data.store));
+export const getQuiz = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(z.object({ id: z.uuid() }))
+  .handler(async ({ data }) => (await import("./operations.server")).readQuiz(data.id));
+export const getQuizToEdit = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(z.object({ id: z.uuid() }))
+  .handler(async ({ data }) => (await import("./operations.server")).readQuizToEdit(data.id));
+export const saveQuiz = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(quizInput)
+  .handler(async ({ data }) => (await import("./operations.server")).writeQuiz(data));
+export const answerQuiz = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(
+    z.object({
+      id: z.uuid(),
+      revision: z.number().int().positive(),
+      answers: z.array(z.number().int().min(0).max(4)).min(1).max(30),
+    }),
+  )
+  .handler(async ({ data }) => (await import("./operations.server")).sendAnswers(data));
+export const getReaders = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(z.object({ store: z.uuid().optional() }))
+  .handler(async ({ data }) => (await import("./operations.server")).readReaders(data.store));

@@ -17,6 +17,7 @@ import { addDays, dayLabel } from "@/lib/schedule";
 import { BirthdayNotice } from "@/components/BirthdayNotice";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ViolationNotice } from "@/components/ViolationNotice";
+import { StaffHome, TrainingLeft } from "@/components/StaffHome";
 import { PushPrompt } from "@/components/PushNotices";
 import { NoPayNotice } from "@/components/NoPayNotice";
 import { StoreComparison } from "@/components/StoreComparison";
@@ -24,7 +25,6 @@ import { MyKpiCard } from "@/components/MyKpiCard";
 import { formatVnd } from "@/lib/raise";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
-import { StaffHome } from "@/components/StaffHome";
 import { isFrontline } from "@/lib/access";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -148,6 +148,7 @@ function StoreDashboard() {
       />
       <BirthdayNotice />
       <PushPrompt />
+      {!access?.owner && <TrainingLeft />}
       <NoPayNotice />
       <StoreComparison />
       {!!myPay.data?.length && (
