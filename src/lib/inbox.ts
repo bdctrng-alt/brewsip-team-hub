@@ -24,7 +24,7 @@ export type InboxItem = {
   count: number;
   /** Who and when: SQL 60, make_up, "Khải 20/12"; SQL 82, no_count, "Tối nay: Khải ra ca 22:34". */
   note?: string | null;
-  /** SQL 107, no_count: the evenings, for "Đã biết". */
+  /** SQL 107, no_count and cup_diff: the days, for "Đã biết". */
   days?: string[];
 };
 export const INBOX: Record<InboxKind, { label: string; href: string }> = {

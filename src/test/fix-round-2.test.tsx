@@ -7,8 +7,7 @@ vi.mock("@tanstack/react-start", () => ({
   useServerFn: (f: unknown) => (a: unknown) => call(f, a),
 }));
 vi.mock("@tanstack/react-router", () => ({ Link: () => null, useNavigate: () => vi.fn() }));
-vi.mock("@/lib/inbox.functions", () => ({ getInbox: "inbox" }));
-vi.mock("@/lib/stock.functions", () => ({ seenNoCount: "seen" }));
+vi.mock("@/lib/inbox.functions", () => ({ getInbox: "inbox", seenInbox: "seen" }));
 vi.mock("@/lib/payroll.functions", () => ({ getPayrollMonth: "pay", getAdvanceList: "advance" }));
 vi.mock("@/lib/bonus-sheet.functions", () => ({ getBonusMonth: "bonus" }));
 vi.mock("@/lib/revenue.functions", () => ({ getRevenueMonth: "revenue" }));

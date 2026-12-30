@@ -11,11 +11,10 @@ vi.mock("@tanstack/react-start", () => ({
   useServerFn: (f: unknown) => (a: unknown) => m.call(f, a),
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => m.navigate }));
-vi.mock("@/lib/inbox.functions", () => ({ getInbox: "inbox" }));
+vi.mock("@/lib/inbox.functions", () => ({ getInbox: "inbox", seenInbox: "seen" }));
 vi.mock("@/lib/payroll.functions", () => ({ getPayrollMonth: "pay", getAdvanceList: "advance" }));
 vi.mock("@/lib/bonus-sheet.functions", () => ({ getBonusMonth: "bonus" }));
 vi.mock("@/lib/revenue.functions", () => ({ getRevenueMonth: "revenue" }));
-vi.mock("@/lib/stock.functions", () => ({ seenNoCount: "seen" }));
 vi.mock("@/lib/performance", async (original) => ({
   ...(await original<object>()),
   localDate: () => "2027-01-03",
@@ -143,7 +142,9 @@ describe("Tổng quan → the thing to handle", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Việc cần bạn duyệt: 1" }));
     fireEvent.click(await screen.findByRole("button", { name: "Đã biết" }));
     expect(await screen.findByText("Không còn việc nào chờ bạn duyệt.")).toBeInTheDocument();
-    expect(m.call).toHaveBeenCalledWith("seen", { data: { store: "tp", days: ["2026-12-31"] } });
+    expect(m.call).toHaveBeenCalledWith("seen", {
+      data: { store: "tp", kind: "no_count", days: ["2026-12-31"] },
+    });
     expect(m.navigate).not.toHaveBeenCalled();
   });
   it("on the page it is already about, the page starts over; from another page it does not", async () => {

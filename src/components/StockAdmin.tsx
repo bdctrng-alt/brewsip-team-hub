@@ -9,6 +9,7 @@ import { DayNav } from "./StockDayNav";
 import { OperationError } from "./OperationalUI";
 import { AmountFields, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
 import { MorningResult } from "./StockMorning";
+import { CupDays, CupHandling } from "./StockCups";
 import { MissedCounts } from "./StockMissed";
 import { CountLeft, CountUsed } from "./StockResult";
 import { useSave } from "./useSave";
@@ -16,6 +17,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { dmhm, hm } from "@/lib/checklist";
+import { jumpTo } from "@/lib/jump";
 import {
   ACTIONS,
   amount,
@@ -194,6 +196,7 @@ export function StockToday({
             {...fold("cups")}
           >
             <MorningResult r={r.morning} date={d.date} today={isToday} />
+            <CupHandling key={`cups${d.date}`} store={store} date={d.date} />
           </Fold>
         )}
         {d.late.length > 0 && (
@@ -248,6 +251,14 @@ export function StockToday({
         )}
       </div>
       <MissedCounts store={store} onDate={onDate} />
+      <CupDays
+        store={store}
+        onDate={(x) => {
+          setOpen((was) => new Set(was).add("cups"));
+          onDate(x);
+          jumpTo("cup_diff");
+        }}
+      />
       {fixing && <FixForm f={fixing} onClose={() => setFixing(null)} />}
     </div>
   );

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useNavigate } from "@tanstack/react-router";
 import { Bell, ChevronRight } from "lucide-react";
-import { getInbox } from "@/lib/inbox.functions";
+import { getInbox, seenInbox } from "@/lib/inbox.functions";
 import {
   INBOX,
   inboxRows,
@@ -16,7 +16,6 @@ import {
 import { getAdvanceList, getPayrollMonth } from "@/lib/payroll.functions";
 import { getBonusMonth } from "@/lib/bonus-sheet.functions";
 import { getRevenueMonth } from "@/lib/revenue.functions";
-import { seenNoCount } from "@/lib/stock.functions";
 import { localDate } from "@/lib/performance";
 import { jumpTo } from "@/lib/jump";
 import { useAuth } from "@/components/AuthProvider";
@@ -89,12 +88,16 @@ export function useOpenInbox() {
   return { opening, open };
 }
 
-/** Nothing left to do about a past evening: puts the notice away for this person only (SQL 107). */
-function SeenButton({ store, days }: { store: string; days: string[] }) {
-  const fn = useServerFn(seenNoCount);
-  const save = useSave(() => fn({ data: { store, days } }), ["v1-inbox"], undefined, {
+/** Nothing may be left to do about it: puts the notice away for this person only (SQL 107). */
+function SeenButton({ r, store, days }: { r: InboxItem; store: string; days: string[] }) {
+  const kind = r.kind === "cup_diff" ? "cup_diff" : "no_count";
+  const fn = useServerFn(seenInbox);
+  const save = useSave(() => fn({ data: { store, kind, days } }), ["v1-inbox"], undefined, {
     doing: "Đang tắt thông báo…",
-    done: () => "Đã tắt. Xem lại ở Kho hàng, mục Những tối không kiểm hàng.",
+    done: () =>
+      kind === "cup_diff"
+        ? "Đã tắt. Xem lại ở Kho hàng, mục Cốc lẻ."
+        : "Đã tắt. Xem lại ở Kho hàng, mục Những tối không kiểm hàng.",
   });
   return (
     <Button
@@ -194,7 +197,7 @@ export function InboxButton() {
                   </span>
                   {!r.days && <ChevronRight className="size-4 text-muted-foreground" />}
                 </button>
-                {r.days && r.store_id && <SeenButton store={r.store_id} days={r.days} />}
+                {r.days && r.store_id && <SeenButton r={r} store={r.store_id} days={r.days} />}
               </li>
             ))}
           </ul>

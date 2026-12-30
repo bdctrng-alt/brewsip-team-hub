@@ -5,6 +5,8 @@ import type {
   BillInput,
   CountFixInput,
   CountInput,
+  CupDay,
+  HandleCupInput,
   FixInput,
   ItemInput,
   SortInput,
@@ -40,16 +42,20 @@ export const readReport = (d: { store: string; date?: string | undefined }) =>
     { _store: d.store, _date: d.date ?? null },
     "Không tải được kho.",
   );
-export async function missed(store: string): Promise<MissedDay[] | null> {
+/** Lists of SQL 107; on a database without it there is no list, and no error either. */
+async function list<T>(name: string, store: string, message: string): Promise<T[] | null> {
   const { supabase } = await v1Caller();
-  const r = await supabase.rpc("brewsip_stock_missed", { _store: store });
-  // The database before SQL 107: no list, and no error either.
+  const r = await supabase.rpc(name, { _store: store });
   if (r.error?.code === "PGRST202") return null;
-  fail(r.error, "Không tải được những hôm không kiểm hàng.");
-  return r.data as MissedDay[];
+  fail(r.error, message);
+  return r.data as T[];
 }
-export const noCountSeen = (d: { store: string; days: string[] }) =>
-  saved("brewsip_stock_no_count_seen", { _store: d.store, _days: d.days });
+export const missed = (store: string) =>
+  list<MissedDay>("brewsip_stock_missed", store, "Không tải được những tối không kiểm hàng.");
+export const cupDays = (store: string) =>
+  list<CupDay>("brewsip_stock_cup_days", store, "Không tải được những ngày cốc lệch.");
+export const cupHandle = (d: HandleCupInput) =>
+  saved("brewsip_stock_cup_handle", { _store: d.store, _date: d.date, _note: d.note });
 export const morning = (d: MorningInput) =>
   saved("brewsip_stock_morning", { _id: d.id, _store: d.store, _lines: d.lines });
 export const log = ({ id, store, ...data }: LogInput) =>

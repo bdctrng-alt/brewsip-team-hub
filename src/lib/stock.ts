@@ -235,6 +235,14 @@ export const notCounted = (d: StockDay): MissingLine[] =>
     }));
 /** SQL 107: an evening without a closing count. skipped = reminded at Ra ca, left anyway. */
 export type MissedDay = { date: string; by: string | null; at: string | null; skipped: boolean };
+/** SQL 107: a morning whose loose cups did not match the evening before, and what the manager did. */
+export type CupDay = {
+  date: string;
+  evening_by: string | null;
+  morning_by: string | null;
+  lines: { item: string; sub_unit: string; diff: number }[];
+  handled: { note: string; by: string; at: string } | null;
+};
 export type StockReport = {
   date: string;
   count_id: string | null;
@@ -509,8 +517,13 @@ export function countCsv(r: Pick<StockReport, "lines" | "missing">) {
 }
 
 const qty = z.number().min(0).max(1_000_000);
+export const handleCupInput = z.object({
+  store: z.uuid(),
+  date: z.iso.date(),
+  note: z.string().trim().min(1).max(300),
+});
+export type HandleCupInput = z.infer<typeof handleCupInput>;
 export const missedInput = z.object({ store: z.uuid() });
-export const seenInput = z.object({ store: z.uuid(), days: z.array(z.iso.date()).min(1).max(7) });
 export const dayInput = z.object({ store: z.uuid(), date: z.iso.date().optional() });
 /** "Ghi bù": it happened earlier, today (0) or yesterday (1). The day of the shop runs from 05:00 to 05:00. */
 const back = z.object({
