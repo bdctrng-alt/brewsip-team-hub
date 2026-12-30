@@ -8,9 +8,11 @@ import {
   countInput,
   dayInput,
   fixInput,
+  handleCupInput,
   itemInput,
   sortInput,
   logInput,
+  missedInput,
   morningInput,
   orderInput,
   reopenInput,
@@ -26,6 +28,18 @@ export const getStockReport = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(dayInput)
   .handler(async ({ data }) => (await load()).readReport(data));
+export const getMissedCounts = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(missedInput)
+  .handler(async ({ data }) => (await load()).missed(data.store));
+export const getCupDays = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(missedInput)
+  .handler(async ({ data }) => (await load()).cupDays(data.store));
+export const handleCups = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(handleCupInput)
+  .handler(async ({ data }) => (await load()).cupHandle(data));
 export const logStock = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(logInput)

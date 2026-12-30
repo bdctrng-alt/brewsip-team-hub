@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useNavigate } from "@tanstack/react-router";
 import { Bell, ChevronRight } from "lucide-react";
-import { getInbox } from "@/lib/inbox.functions";
+import { getInbox, seenInbox } from "@/lib/inbox.functions";
 import {
   INBOX,
   inboxRows,
@@ -21,6 +21,7 @@ import { jumpTo } from "@/lib/jump";
 import { useAuth } from "@/components/AuthProvider";
 import { useStore } from "@/components/StoreContext";
 import { LoadError } from "@/components/LoadError";
+import { useSave } from "@/components/useSave";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isFrontline } from "@/lib/access";
@@ -85,6 +86,29 @@ export function useOpenInbox() {
     if (here) reopenPage();
   };
   return { opening, open };
+}
+
+/** Nothing may be left to do about it: puts the notice away for this person only (SQL 107). */
+function SeenButton({ r, store, days }: { r: InboxItem; store: string; days: string[] }) {
+  const kind = r.kind === "cup_diff" ? "cup_diff" : "no_count";
+  const fn = useServerFn(seenInbox);
+  const save = useSave(() => fn({ data: { store, kind, days } }), ["v1-inbox"], undefined, {
+    doing: "Đang tắt thông báo…",
+    done: () =>
+      kind === "cup_diff"
+        ? "Đã tắt. Xem lại ở Kho hàng, mục Cốc lẻ."
+        : "Đã tắt. Xem lại ở Kho hàng, mục Những tối không kiểm hàng.",
+  });
+  return (
+    <Button
+      variant="outline"
+      className="mr-3 min-h-11 shrink-0 px-3"
+      disabled={save.pending}
+      onClick={() => save.run(undefined)}
+    >
+      Đã biết
+    </Button>
+  );
 }
 
 /**
@@ -153,12 +177,12 @@ export function InboxButton() {
         ) : (
           <ul className="divide-y overflow-y-auto overscroll-contain">
             {rows.map((r) => (
-              <li key={keyOf(r)}>
+              <li key={keyOf(r)} className="flex items-center">
                 <button
                   type="button"
                   disabled={!!opening}
                   onClick={() => void open(r).then(() => setShown(false))}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-accent focus-visible:outline-2"
+                  className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left text-sm hover:bg-accent focus-visible:outline-2"
                 >
                   <span className="grid min-w-7 place-items-center rounded-full bg-blue-600 px-2 py-0.5 text-xs font-bold text-white">
                     {r.count}
@@ -171,8 +195,9 @@ export function InboxButton() {
                         : [r.store_name, r.note].filter(Boolean).join(" · ")}
                     </span>
                   </span>
-                  <ChevronRight className="size-4 text-muted-foreground" />
+                  {!r.days && <ChevronRight className="size-4 text-muted-foreground" />}
                 </button>
+                {r.days && r.store_id && <SeenButton r={r} store={r.store_id} days={r.days} />}
               </li>
             ))}
           </ul>

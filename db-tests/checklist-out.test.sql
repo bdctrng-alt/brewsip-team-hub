@@ -220,6 +220,20 @@ select t('E and not in the morning '||e, e like '%17 giờ%') from (select err(f
 insert into stock_out_checks(record_id,store_id,actor_id,at,no_count) select id,u(905),u(9),'2026-12-22 22:30+07','khách đông' from attendance_records where employee_id=u(106) and store_id=u(905);
 create function pg_temp.told(p int) returns text language plpgsql as $$ begin perform public.act(p); return jsonb_path_query_first(public.brewsip_approval_inbox(),'$.items[*] ? (@.kind=="no_count")')->>'note'; end $$;
 select t('E Quản lý told on Tổng quan '||coalesce(n,'-'), n like 'Tối 22/12: % ra ca 22:30') from pg_temp.told(12) n; select t('E staff are not', pg_temp.told(6) is null); select act(6);
+-- 107: put away for one person, still in the list
+savepoint seen;
+select act(12); select t('107 the notice names the evening', jsonb_path_query_first(brewsip_approval_inbox(),'$.items[*] ? (@.kind=="no_count")')->'days'='["2026-12-22"]');
+select t('107 the list has it, with who and that they were reminded', x->0 @> '{"date":"2026-12-22","skipped":true}' and x->0->>'by' is not null and not x @> '[{"date":"2026-12-23"}]') from brewsip_stock_missed(u(905)) x;
+select brewsip_inbox_seen(u(905),'no_count',array['2026-12-22']::date[]); select brewsip_inbox_seen(u(905),'no_count',array['2026-12-22']::date[]);
+select t('107 put away', pg_temp.told(12) is null); select t('107 the list keeps it', brewsip_stock_missed(u(905)) @> '[{"date":"2026-12-22"}]');
+delete from private.inbox_seen; insert into private.inbox_seen(user_id,store_id,kind,work_date) values(u(4),u(905),'no_count','2026-12-22'),(u(12),u(905),'cup_diff','2026-12-22');
+select t('107 somebody else''s tap does not hide it', pg_temp.told(12) is not null);
+delete from private.inbox_seen; select act(12); select brewsip_inbox_seen(u(905),'no_count',array['2026-12-21']::date[]);
+select t('107 another evening does not hide it', pg_temp.told(12) is not null);
+select act(6); select t('107 staff may not', err('select brewsip_stock_missed(u(905))') like '%Quản lý%' and err('select brewsip_inbox_seen(u(905),''no_count'',array[''2026-12-22'']::date[])') like '%Quản lý%');
+insert into stock_counts(id,store_id,work_date,actor_id) values(gen_random_uuid(),u(905),'2026-12-22',u(9));
+select act(12); select t('107 counted: off the list', not brewsip_stock_missed(u(905)) @> '[{"date":"2026-12-22"}]');
+rollback to seen; select act(6);
 select t('E last night missed', brewsip_stock_day(u(905))->>'count_day'='2026-12-22');
 select t('E staff count it in the morning', brewsip_stock_count(u(99732),u(905),jsonb_build_object(u(99731),'{"qty":3}'::jsonb)) @> '{"ok":true}'); select t('E …and Quản lý no longer told', pg_temp.told(12) is null); select act(6);
 select t('E …on last night''s date', work_date='2026-12-22' and at=now()) from stock_counts where id=u(99732);
