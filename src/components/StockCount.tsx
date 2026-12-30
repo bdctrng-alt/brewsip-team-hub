@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
@@ -20,6 +21,7 @@ import {
   notMade,
   num,
   parseQty,
+  plain,
   stepped,
   type CountDraft,
   type CountEntry,
@@ -105,7 +107,10 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
   const lastNight = d.count_day !== d.today;
   const forgotten = lastNight ? [] : notMade(d);
   const [ask, setAsk] = useState<"no" | "open" | "done">("no");
+  const [find, setFind] = useState("");
   const form = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLInputElement>(null);
   const fn = useServerFn(sendCount);
   const client = useQueryClient();
   // Not useSave: "look at these numbers again" is not saved yet, so no "Đã lưu." then.
@@ -136,8 +141,29 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
       </p>
     );
   const blocks = countBlocks(items);
+  // Only what is shown gets shorter; every number typed stays and is sent.
+  const word = plain(find);
+  const shown = blocks
+    .map((b) => ({ ...b, hits: b.list.filter((i) => plain(i.name).includes(word)) }))
+    .filter((b) => b.hits.length);
+  const search = (text: string) => {
+    setFind(text);
+    // From far down the list, the first match would otherwise be hidden above.
+    if (top.current && top.current.getBoundingClientRect().top < 0)
+      top.current.scrollIntoView({ block: "start" });
+  };
   return (
-    <div ref={form} className="space-y-5 pb-24" onKeyDown={toNextBox}>
+    <div
+      ref={form}
+      className="space-y-5 pb-24"
+      onKeyDown={(e) => {
+        const from = e.target;
+        toNextBox(e);
+        // After the last match: back to the search box, ready for the next item.
+        if (e.key === "Enter" && word && from !== box.current && document.activeElement !== from)
+          if (!form.current?.querySelector("[data-item] input:focus")) box.current?.focus();
+      }}
+    >
       {/* Only here, where the numbers go: the morning shift is not reminded elsewhere (Owner 2026-12-25). */}
       {lastNight && (
         <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
@@ -150,13 +176,45 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
         <b>chưa kiểm thì để trống</b>. Gõ xong bấm <b>Tiếp</b> (mũi tên) trên bàn phím để xuống ô
         dưới.
       </p>
-      {blocks.map(({ key, title, list }) => (
+      <div ref={top} className="scroll-mt-14" />
+      <div className="sticky top-14 z-[5] -mx-4 !mt-0 flex gap-2 bg-background px-4 py-2">
+        <Input
+          ref={box}
+          aria-label="Tìm món để kiểm"
+          placeholder="Gõ vài chữ để tìm món"
+          enterKeyHint="next"
+          autoComplete="off"
+          autoCorrect="off"
+          className="h-12 bg-card"
+          value={find}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => search(e.target.value)}
+        />
+        {find && (
+          <Button
+            variant="outline"
+            className="h-12 shrink-0"
+            onClick={() => {
+              search("");
+              box.current?.focus();
+            }}
+          >
+            Xóa
+          </Button>
+        )}
+      </div>
+      {!shown.length && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Không có món nào tên “{find.trim()}”.
+        </p>
+      )}
+      {shown.map(({ key, title, list, hits }) => (
         <section key={key} aria-label={title}>
           <h2 className="mb-2 font-semibold">
-            {title} ({list.length} món)
+            {title} ({word ? `${hits.length}/${list.length}` : list.length} món)
           </h2>
           <ul className="divide-y rounded-xl border bg-card px-4">
-            {list.map((i) => (
+            {hits.map((i) => (
               <CountRow
                 key={i.id}
                 i={i}
@@ -205,6 +263,8 @@ function CountForm({ store, d, onLate }: { store: string; d: StockDay; onLate: (
           disabled={save.isPending || d.must_punch || blank.length === items.length}
           onClick={() => {
             setTried(true);
+            // Everything back on the screen, so no marked number stays hidden by the search.
+            if (find) flushSync(() => setFind(""));
             if (!wrong.length) {
               if (forgotten.length && ask === "no") return setAsk("open");
               return save.mutate(check.length > 0);
