@@ -159,7 +159,9 @@ export function StaffHome() {
         className="mb-4 flex min-h-14 items-center gap-2 rounded-xl border bg-card p-4 font-semibold"
       >
         <Package className="size-5" /> Kho hàng
-        <span className="text-sm font-normal text-muted-foreground">nhập, xuất, đồ vừa làm</span>
+        <span className="text-sm font-normal text-muted-foreground">
+          nhập, xuất, nguyên liệu đã làm
+        </span>
         <ChevronRight className="ml-auto size-5" />
       </Link>
       <PaySoFar month={today.slice(0, 7)} />
