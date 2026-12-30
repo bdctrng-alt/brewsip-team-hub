@@ -57,6 +57,9 @@ it("Ra ca without the reason leads to the empty box instead of a dead button", a
   );
   const out = await screen.findByRole("button", { name: "Đã ghi đủ, Ra ca" });
   expect(out).toBeEnabled();
+  // A reminder only: nothing to tick, the button works without it.
+  expect(screen.getByText("Bạn đã dọn quầy và giao ca chưa?")).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
   fireEvent.click(out);
   const box = screen.getByLabelText(/Vì sao bạn ra ca muộn/);

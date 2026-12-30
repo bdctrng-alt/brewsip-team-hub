@@ -341,6 +341,10 @@ function CheckIn() {
                       Chưa Ra ca được: còn {missing.length} ô lý do ở trên chưa điền.
                     </p>
                   )}
+                  {/* Only a reminder, nothing to tick (Owner 2026-12-31). */}
+                  <p className="mb-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-base font-semibold text-blue-950">
+                    Bạn đã dọn quầy và giao ca chưa?
+                  </p>
                   {s.count_first ? (
                     <CountOrLeave disabled={m.isPending} onLeave={leave} />
                   ) : (
