@@ -13,8 +13,9 @@ vi.mock("@tanstack/react-start", async (load) => ({
 }));
 vi.mock("@/lib/payroll.functions", () => f);
 const stores = [
-  { id: "s1", store_name: "Thái Phiên" },
-  { id: "s2", store_name: "Cát Linh" },
+  { id: "s1", store_name: "Thái Phiên", is_active: true },
+  { id: "s2", store_name: "Cát Linh", is_active: true },
+  { id: "s3", store_name: "Đã đóng", is_active: false },
 ];
 vi.mock("@/components/AuthProvider", () => ({
   useAuth: () => ({ access: { userId: "a", stores } }),
@@ -47,6 +48,7 @@ it("saves the day and multiplier for the ticked stores", async () => {
   fireEvent.change(screen.getByLabelText("Ngày"), { target: { value: "2027-01-01" } });
   fireEvent.change(screen.getByLabelText("Lương giờ nhân mấy"), { target: { value: "1" } });
   expect(save).toHaveProperty("disabled", true);
+  expect(screen.queryByLabelText("Đã đóng")).toBeNull();
   fireEvent.change(screen.getByLabelText("Lương giờ nhân mấy"), { target: { value: "1,5" } });
   screen.getByText(/37\.500/);
   fireEvent.click(screen.getByLabelText("Thái Phiên"));

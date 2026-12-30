@@ -31,7 +31,8 @@ export function Holidays() {
   if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;
   if (!q.data || !access) return null;
   // The store picked at the top of the page is ticked to begin with.
-  return <Form key={store} list={q.data} stores={access.stores} picked={store} />;
+  const open = access.stores.filter((s) => s.is_active);
+  return <Form key={store} list={q.data} stores={open} picked={store} />;
 }
 
 function Form({
