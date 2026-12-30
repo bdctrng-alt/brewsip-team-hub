@@ -120,33 +120,35 @@ function Form({
       {list.length > 0 && (
         <ul className="mt-3 text-sm">
           {list.map((h) => (
-            <li key={h.id} className="flex flex-wrap items-center gap-2 border-t py-1">
+            <li key={h.id} className="flex items-center gap-2 border-t py-1">
               <span className="mr-auto">
                 {formatDay(h.day)} · {h.store_name} · <b>nhân {times(h.multiplier)}</b>
               </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                aria-label={`Sửa ngày lễ ${formatDay(h.day)} ${h.store_name}`}
-                onClick={() => {
-                  setDay(h.day);
-                  setMult(times(h.multiplier));
-                  setOn([h.store_id]);
-                }}
-              >
-                Sửa
-              </Button>
-              <ConfirmButton
-                label="Bỏ"
-                size="sm"
-                variant="ghost"
-                title={`Bỏ ngày lễ ${formatDay(h.day)} ở ${h.store_name}?`}
-                disabled={remove.isPending}
-                onConfirm={() => remove.mutate({ data: { id: h.id } })}
-              >
-                <p>Ngày này sẽ tính lương như ngày thường.</p>
-              </ConfirmButton>
+              <span className="flex shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Sửa ngày lễ ${formatDay(h.day)} ${h.store_name}`}
+                  onClick={() => {
+                    setDay(h.day);
+                    setMult(times(h.multiplier));
+                    setOn([h.store_id]);
+                  }}
+                >
+                  Sửa
+                </Button>
+                <ConfirmButton
+                  label="Bỏ"
+                  size="sm"
+                  variant="ghost"
+                  title={`Bỏ ngày lễ ${formatDay(h.day)} ở ${h.store_name}?`}
+                  disabled={remove.isPending}
+                  onConfirm={() => remove.mutate({ data: { id: h.id } })}
+                >
+                  <p>Ngày này sẽ tính lương như ngày thường.</p>
+                </ConfirmButton>
+              </span>
             </li>
           ))}
         </ul>
