@@ -215,6 +215,14 @@ export type MaterialReaders = {
 };
 type Block = { kind: "head" | "text"; text: string } | { kind: "list"; items: string[] };
 /** Splits a material's text into headings ("## "), bullets ("- ") and paragraphs. */
+/** A text with three headings or more is read as cards, one per heading (Owner 2026-12-31: a long page puts staff off). null = one page. */
+export function bodyCards(text: string): string[] | null {
+  const cards = text
+    .split(/\r?\n(?=## )/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return cards.filter((x) => x.startsWith("## ")).length >= 3 ? cards : null;
+}
 export function bodyBlocks(text: string): Block[] {
   const out: Block[] = [];
   let fresh = true;

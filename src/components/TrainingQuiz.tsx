@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
@@ -18,36 +18,111 @@ import {
 } from "@/lib/operations.functions";
 import {
   bodyBlocks,
+  bodyCards,
   type Material,
   type MaterialReaders,
   type QuizDraft,
   type QuizResult,
 } from "@/lib/operations";
 
+/** **words** stand out: the hour or the points somebody has to remember. */
+const strong = (text: string) =>
+  text.split(/\*\*(.+?)\*\*/).map((x, i) => (i % 2 ? <b key={i}>{x}</b> : x));
+
 /** "## " starts a heading and "- " a bullet, so a long rule book can be read on a phone. */
-export function TrainingBody({ text }: { text: string }) {
+export function TrainingBody({ text, big = false }: { text: string; big?: boolean }) {
   if (!text)
     return <p className="rounded-lg bg-muted p-4 text-sm">Tài liệu không có nội dung văn bản.</p>;
   return (
-    <div className="space-y-2 rounded-lg bg-muted p-4 text-[15px] leading-relaxed">
+    <div
+      className={`space-y-2 rounded-lg bg-muted p-4 leading-relaxed ${big ? "text-base" : "text-[15px]"}`}
+    >
       {bodyBlocks(text).map((b, i) =>
         b.kind === "head" ? (
-          <h3 key={i} className="pt-3 text-base font-bold first:pt-0">
+          <h3 key={i} className={`font-bold ${big ? "pb-1 text-xl" : "pt-3 text-base first:pt-0"}`}>
             {b.text}
           </h3>
         ) : b.kind === "list" ? (
-          <ul key={i} className="list-disc space-y-1 pl-5">
+          <ul key={i} className={`list-disc pl-5 ${big ? "space-y-3" : "space-y-1"}`}>
             {b.items.map((x, j) => (
-              <li key={j}>{x}</li>
+              <li key={j}>{strong(x)}</li>
             ))}
           </ul>
         ) : (
           <p key={i} className="whitespace-pre-wrap">
-            {b.text}
+            {strong(b.text)}
           </p>
         ),
       )}
     </div>
+  );
+}
+
+/** One short card at a time; what ends the material (files, "Tôi đã học xong") comes with the last one. */
+export function TrainingReader({
+  intro,
+  text,
+  children,
+}: {
+  intro?: string;
+  text: string;
+  children: React.ReactNode;
+}) {
+  const cards = bodyCards(text);
+  const [at, setAt] = useState(0);
+  const [whole, setWhole] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+  const go = (to: number) => {
+    setAt(to);
+    // A long card leaves the page scrolled down; the next one starts at its heading.
+    top.current?.scrollIntoView?.({ block: "nearest" });
+  };
+  if (!cards || whole)
+    return (
+      <>
+        {intro && <p>{intro}</p>}
+        <TrainingBody text={text} />
+        {children}
+      </>
+    );
+  const last = at === cards.length - 1;
+  return (
+    <>
+      {!at && intro && <p>{intro}</p>}
+      <div ref={top}>
+        <div className="flex gap-1" aria-hidden>
+          {cards.map((_, i) => (
+            <span
+              key={i}
+              className={`h-1.5 flex-1 rounded-full ${i <= at ? "bg-primary" : "bg-muted"}`}
+            />
+          ))}
+        </div>
+        <p role="status" className="mt-1 text-sm text-muted-foreground">
+          Thẻ {at + 1}/{cards.length}
+        </p>
+      </div>
+      <TrainingBody text={cards[at]!} big />
+      {last && children}
+      <div className="flex gap-2">
+        <Button
+          variant="outline"
+          className="min-h-12 flex-1"
+          disabled={!at}
+          onClick={() => go(at - 1)}
+        >
+          Quay lại
+        </Button>
+        {!last && (
+          <Button className="min-h-12 flex-[2]" onClick={() => go(at + 1)}>
+            Tiếp
+          </Button>
+        )}
+      </div>
+      <Button variant="ghost" className="min-h-11" onClick={() => setWhole(true)}>
+        Xem cả bài một lượt
+      </Button>
+    </>
   );
 }
 

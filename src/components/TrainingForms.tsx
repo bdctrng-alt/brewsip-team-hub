@@ -19,7 +19,7 @@ import { ROLES } from "@/lib/nav";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Button } from "./ui/button";
-import { LearnedStep, QuizEditor, TrainingBody } from "./TrainingQuiz";
+import { LearnedStep, QuizEditor, TrainingReader } from "./TrainingQuiz";
 import { FileUpload, OperationError, PrivateFile, useOperationalWrite } from "./OperationalUI";
 const selectClass = "h-10 w-full rounded-md border bg-background px-3";
 // A returned material is edited and sent again for approval.
@@ -339,22 +339,22 @@ export function MaterialDetails({
           {statuses[material.status]} · Cập nhật{" "}
           {new Date(material.updated_at).toLocaleString("vi-VN")}
         </DialogDescription>
-        <p>{material.description}</p>
-        <TrainingBody text={material.body} />
-        {material.video_url && (
-          <a
-            href={material.video_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary underline"
-          >
-            Xem video hướng dẫn
-          </a>
-        )}
-        {material.attachment_paths.map((path) => (
-          <PrivateFile key={path} path={path} />
-        ))}
-        {material.status === "published" && <LearnedStep material={material} done={done} />}
+        <TrainingReader intro={material.description ?? ""} text={material.body}>
+          {material.video_url && (
+            <a
+              href={material.video_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline"
+            >
+              Xem video hướng dẫn
+            </a>
+          )}
+          {material.attachment_paths.map((path) => (
+            <PrivateFile key={path} path={path} />
+          ))}
+          {material.status === "published" && <LearnedStep material={material} done={done} />}
+        </TrainingReader>
       </DialogContent>
     </Dialog>
   );

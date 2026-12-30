@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { bodyBlocks, quizInput, type Material } from "@/lib/operations";
+import { bodyBlocks, bodyCards, quizInput, type Material } from "@/lib/operations";
 
 const answer = vi.fn();
 const quiz = vi.fn();
@@ -19,7 +19,7 @@ vi.mock("@/lib/operations.functions", () => ({
   uploadOperationalFile: vi.fn(),
 }));
 vi.mock("@/components/AuthProvider", () => ({ useAuth: () => ({ access: { userId: "u" } }) }));
-import { LearnedStep, ReadersButton } from "@/components/TrainingQuiz";
+import { LearnedStep, ReadersButton, TrainingReader } from "@/components/TrainingQuiz";
 
 const wrap = (x: React.ReactNode) =>
   render(<QueryClientProvider client={new QueryClient()}>{x}</QueryClientProvider>);
@@ -91,4 +91,22 @@ it("quizInput refuses an empty answer", () => {
   expect(
     quizInput.safeParse({ id: "00000000-0000-4000-8000-000000000001", questions: [q] }).success,
   ).toBe(false);
+});
+
+describe("TrainingReader", () => {
+  const text = "Mở đầu\n\n## A\n- trừ **5 điểm**\n\n## B\n- b\n\n## C\n- c";
+  it("one card per heading, the end only on the last card", () => {
+    expect(bodyCards(text)).toHaveLength(4);
+    expect(bodyCards("## A\n- a\n## B\n- b")).toBeNull();
+    render(<TrainingReader text={text}>HẾT</TrainingReader>);
+    expect(screen.getByText("Thẻ 1/4")).toBeTruthy();
+    fireEvent.click(screen.getByText("Tiếp"));
+    expect(screen.getByText("5 điểm").tagName).toBe("B");
+    expect(screen.queryByText("b")).toBeNull();
+    fireEvent.click(screen.getByText("Tiếp"));
+    expect(screen.queryByText("HẾT")).toBeNull();
+    fireEvent.click(screen.getByText("Tiếp"));
+    expect(screen.getByText("HẾT")).toBeTruthy();
+    expect(screen.queryByText("Tiếp")).toBeNull();
+  });
 });
