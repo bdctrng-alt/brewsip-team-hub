@@ -24,6 +24,8 @@ export type InboxItem = {
   count: number;
   /** Who and when: SQL 60, make_up, "Khải 20/12"; SQL 82, no_count, "Tối nay: Khải ra ca 22:34". */
   note?: string | null;
+  /** SQL 107, no_count: the evenings, for "Đã biết". */
+  days?: string[];
 };
 export const INBOX: Record<InboxKind, { label: string; href: string }> = {
   // SQL 82: the last one out chose "Vẫn ra ca". First, because it can still be counted tonight.
@@ -32,7 +34,7 @@ export const INBOX: Record<InboxKind, { label: string; href: string }> = {
   cup_diff: { label: "Cốc ca sáng đếm lệch với ca tối", href: "/kho?tab=hom-nay" },
   violation: { label: "Biên bản vi phạm chờ duyệt", href: "/vi-pham?status=pending" },
   shift_request: { label: "Xin nghỉ / đổi ca chờ duyệt", href: "/lich-lam?tab=xin-nghi" },
-  attendance: { label: "Chấm công cần xử lý (31 ngày qua)", href: "/lich-lam?tab=cham-cong" },
+  attendance: { label: "Chấm công cần xử lý", href: "/lich-lam?tab=cham-cong" },
   // SQL 60: meals already paid for off-schedule hours, but no shift on the schedule yet.
   make_up: { label: "Cần xếp lịch bù", href: "/lich-lam?tab=cham-cong" },
   advance: { label: "Ứng lương chờ duyệt", href: "/bang-luong" },

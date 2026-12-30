@@ -11,9 +11,11 @@ import {
   itemInput,
   sortInput,
   logInput,
+  missedInput,
   morningInput,
   orderInput,
   reopenInput,
+  seenInput,
 } from "./stock";
 
 const load = () => import("./stock.server");
@@ -26,6 +28,14 @@ export const getStockReport = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(dayInput)
   .handler(async ({ data }) => (await load()).readReport(data));
+export const getMissedCounts = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .inputValidator(missedInput)
+  .handler(async ({ data }) => (await load()).missed(data.store));
+export const seenNoCount = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(seenInput)
+  .handler(async ({ data }) => (await load()).noCountSeen(data));
 export const logStock = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(logInput)

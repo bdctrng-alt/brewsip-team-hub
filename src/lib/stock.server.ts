@@ -9,6 +9,7 @@ import type {
   ItemInput,
   SortInput,
   LogInput,
+  MissedDay,
   MorningInput,
   OrderInput,
   StockDay,
@@ -39,6 +40,16 @@ export const readReport = (d: { store: string; date?: string | undefined }) =>
     { _store: d.store, _date: d.date ?? null },
     "Không tải được kho.",
   );
+export async function missed(store: string): Promise<MissedDay[] | null> {
+  const { supabase } = await v1Caller();
+  const r = await supabase.rpc("brewsip_stock_missed", { _store: store });
+  // The database before SQL 107: no list, and no error either.
+  if (r.error?.code === "PGRST202") return null;
+  fail(r.error, "Không tải được những hôm không kiểm hàng.");
+  return r.data as MissedDay[];
+}
+export const noCountSeen = (d: { store: string; days: string[] }) =>
+  saved("brewsip_stock_no_count_seen", { _store: d.store, _days: d.days });
 export const morning = (d: MorningInput) =>
   saved("brewsip_stock_morning", { _id: d.id, _store: d.store, _lines: d.lines });
 export const log = ({ id, store, ...data }: LogInput) =>

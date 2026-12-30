@@ -15,6 +15,7 @@ vi.mock("@/lib/inbox.functions", () => ({ getInbox: "inbox" }));
 vi.mock("@/lib/payroll.functions", () => ({ getPayrollMonth: "pay", getAdvanceList: "advance" }));
 vi.mock("@/lib/bonus-sheet.functions", () => ({ getBonusMonth: "bonus" }));
 vi.mock("@/lib/revenue.functions", () => ({ getRevenueMonth: "revenue" }));
+vi.mock("@/lib/stock.functions", () => ({ seenNoCount: "seen" }));
 vi.mock("@/lib/performance", async (original) => ({
   ...(await original<object>()),
   localDate: () => "2027-01-03",
@@ -125,6 +126,25 @@ describe("Tổng quan → the thing to handle", () => {
     });
     expect(m.navigate).toHaveBeenCalledWith({ href: "/kho?tab=hom-nay&date=2026-12-31" });
     expect(m.setStore).not.toHaveBeenCalled();
+  });
+  it("Đã biết puts the evening away without opening the page (SQL 107)", async () => {
+    let items = [
+      { kind: "no_count", store_id: "tp", store_name: "TP", count: 1, days: ["2026-12-31"] },
+    ];
+    m.call.mockImplementation((f: string) => {
+      if (f === "seen") items = [];
+      return Promise.resolve(f === "inbox" ? items : { ok: true });
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <InboxButton />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Việc cần bạn duyệt: 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Đã biết" }));
+    expect(await screen.findByText("Không còn việc nào chờ bạn duyệt.")).toBeInTheDocument();
+    expect(m.call).toHaveBeenCalledWith("seen", { data: { store: "tp", days: ["2026-12-31"] } });
+    expect(m.navigate).not.toHaveBeenCalled();
   });
   it("on the page it is already about, the page starts over; from another page it does not", async () => {
     const run = renderHook(() => usePageRun());

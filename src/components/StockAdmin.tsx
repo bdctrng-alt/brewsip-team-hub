@@ -9,6 +9,7 @@ import { DayNav } from "./StockDayNav";
 import { OperationError } from "./OperationalUI";
 import { AmountFields, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
 import { MorningResult } from "./StockMorning";
+import { MissedCounts } from "./StockMissed";
 import { CountLeft, CountUsed } from "./StockResult";
 import { useSave } from "./useSave";
 import { Button } from "./ui/button";
@@ -246,6 +247,7 @@ export function StockToday({
           </Fold>
         )}
       </div>
+      <MissedCounts store={store} onDate={onDate} />
       {fixing && <FixForm f={fixing} onClose={() => setFixing(null)} />}
     </div>
   );
