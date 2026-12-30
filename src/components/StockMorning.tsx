@@ -56,7 +56,8 @@ export function MorningCount({ store, d, m }: { store: string; d: StockDay; m: M
         )}
       </section>
     );
-  if (!m.open) return null;
+  // Correcting what was sent stays possible after the 30 minutes for a first count (SQL 109).
+  if (!m.open && !m.sent) return null;
   return (
     <section className={CARD} aria-label="Cốc lẻ trên kệ">
       <h2 className="text-lg font-semibold">{TITLE}</h2>
@@ -119,7 +120,9 @@ export function MorningReminder({ store }: { store: string }) {
     >
       <span>
         <span className="block font-semibold">Chưa đếm cốc lẻ trên kệ</span>
-        <span className="block text-sm">Bấm vào đây để đếm</span>
+        <span className="block text-sm">
+          Xong khách là đếm ngay. Quá 30 phút từ lúc mở quán thì không gửi được nữa.
+        </span>
       </span>
       <ChevronRight className="ml-auto size-5 shrink-0" />
     </Link>
