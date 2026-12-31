@@ -23,6 +23,7 @@ export const TABLES: Record<string, string> = {
   checklist_categories: "danh mục checklist",
   employee_compensation: "lương nhân viên",
   employee_trials: "lương thử việc",
+  store_holidays: "lương ngày lễ",
   employees: "hồ sơ nhân viên",
   monthly_bonus_lines: "dòng bảng thưởng tháng",
   monthly_bonus_sheets: "bảng thưởng tháng",

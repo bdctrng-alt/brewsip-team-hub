@@ -197,3 +197,28 @@ export const advanceSettingsInput = z.object({
   from_day: z.number().int().min(1).max(28),
   per_month: z.number().int().min(0).max(5),
 });
+
+// ───────────── Lương ngày lễ (SQL 106) ─────────────
+export type Holiday = {
+  id: string;
+  store_id: string;
+  store_name: string;
+  day: string;
+  multiplier: number;
+};
+/** "1,5", "1.5" or "x3" as typed → number; NaN when it is not one. */
+export function parseMultiplier(s: string) {
+  const t = s
+    .trim()
+    .replace(/^[x×]\s*/i, "")
+    .replace(",", ".");
+  return /^\d+(\.\d{1,2})?$/.test(t) ? Number(t) : NaN;
+}
+export const holidaySaveInput = z.object({
+  stores: z.array(z.uuid()).min(1, "Chọn ít nhất một cửa hàng").max(50),
+  day: z.iso.date("Chọn ngày lễ"),
+  multiplier: z
+    .number()
+    .gt(1, "Mức nhân phải lớn hơn 1 và không quá 10")
+    .max(10, "Mức nhân phải lớn hơn 1 và không quá 10"),
+});
