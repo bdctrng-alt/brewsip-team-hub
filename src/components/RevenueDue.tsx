@@ -105,7 +105,7 @@ export function RevenueAtOut({
                 checked={!!v.skip}
                 onChange={(e) => onChange({ ...value, [d.slot]: { ...v, skip: e.target.checked } })}
               />
-              Chưa xem được số, để nhập sau
+              Chưa xem được số, bỏ qua
             </label>
           </div>
         );

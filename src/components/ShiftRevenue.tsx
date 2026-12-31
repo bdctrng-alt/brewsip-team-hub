@@ -484,8 +484,13 @@ function Amount({ c }: { c: ShiftRevenueRangeRow | undefined }) {
       className={c.status === "pending" ? "text-amber-700" : ok ? "text-green-700" : undefined}
       title={c.status === "pending" ? "Chờ duyệt" : undefined}
     >
-      {ok && <span aria-label="đạt mục tiêu">★</span>}
       {bare(c.revenue)}
+      {/* Below the figure on a phone, so the day's total fits beside three shifts. */}
+      {ok && (
+        <span role="img" aria-label="đạt mục tiêu" className="block leading-none sm:ml-1 sm:inline">
+          ★
+        </span>
+      )}
       {c.status === "pending" && <span className="sr-only"> (chờ duyệt)</span>}
     </span>
   );
