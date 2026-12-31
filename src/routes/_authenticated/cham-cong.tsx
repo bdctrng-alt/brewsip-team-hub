@@ -222,12 +222,13 @@ function CheckIn() {
             {done.action === "in" && done.r.late && ` · Muộn ${done.r.late_minutes} phút.`}
             {done.action === "out" && ` · Tính công ${hoursText(done.r.paid_minutes)}.`}
           </p>
-          {done.action === "out" && done.r.early && (
-            <p className="mt-2">
-              Về sớm {done.r.early_minutes} phút. Lý do bạn đã ghi: {done.r.early_note ?? "—"} · chờ
-              quản lý xem.
-            </p>
-          )}
+          {done.action === "out" &&
+            (done.r.early || (!!done.r.early_minutes && done.r.early_note)) && (
+              <p className="mt-2">
+                Về sớm {done.r.early_minutes} phút. Lý do bạn đã ghi: {done.r.early_note ?? "—"}
+                {done.r.early && " · chờ quản lý xem"}.
+              </p>
+            )}
           {done.action === "out" && !!done.r.handed_over && (
             <p className="mt-2">Đã chuyển {done.r.handed_over} việc chưa xong sang ca sau.</p>
           )}
@@ -298,8 +299,10 @@ function CheckIn() {
                         <p>
                           Bạn về sớm <b>{hoursText(s.out_early ?? 0)}</b> so với giờ hết ca (ca{" "}
                           {s.open.start}–{s.open.end}). <b>Về sớm phải xin phép Quản lý trước.</b>{" "}
-                          Chưa xin thì nhắn nhóm và chờ Quản lý đồng ý rồi hãy Ra ca, tự về sớm thì
-                          bị trừ điểm. Lương chỉ tính đến lúc bạn Ra ca.
+                          Chưa xin thì nhắn nhóm và chờ Quản lý đồng ý rồi hãy Ra ca
+                          {(s.out_early ?? 0) > (s.note_after ?? 10) &&
+                            ", tự về sớm thì bị trừ điểm"}
+                          . Lương chỉ tính đến lúc bạn Ra ca.
                         </p>
                       ) : (
                         <p>

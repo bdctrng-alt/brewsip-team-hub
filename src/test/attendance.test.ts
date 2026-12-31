@@ -467,6 +467,11 @@ describe("early leave (SQL 51)", () => {
     expect(outNeedsNote({ out_early: 11, note_after: 10 })).toBe(true);
     expect(outIsEarly({ out_early: 11, note_after: 10 })).toBe(true);
     expect(outIsEarly({ out_early: 10, note_after: 10 })).toBe(false);
+    // SQL 110: from 1 minute on; extra time outside the shift keeps its 10 minutes.
+    expect(outIsEarly({ out_early: 1, note_after: 10, early_after: 0 })).toBe(true);
+    expect(outNeedsNote({ out_early: 1, note_after: 10, early_after: 0 })).toBe(true);
+    expect(outNeedsNote({ out_early: 0, note_after: 10, early_after: 0 })).toBe(false);
+    expect(outNeedsNote({ out_outside: 10, note_after: 10, early_after: 0 })).toBe(false);
     const rec = {
       id: "r",
       check_in: "2026-12-22T00:00:00Z",

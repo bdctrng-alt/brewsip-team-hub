@@ -361,7 +361,9 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
             )}
             <span className={warn ? "text-amber-700" : ""}>{statusOf(s)}</span>
             {r?.late && <span className="text-amber-700"> · muộn {r.late_minutes} phút</span>}
-            {r?.early && <span className="text-amber-700"> · về sớm {r.early_minutes} phút</span>}
+            {!!r?.early_minutes && (
+              <span className="text-amber-700"> · về sớm {r.early_minutes} phút</span>
+            )}
             {!!r?.ot_minutes && (
               <span className="text-green-700">
                 {" "}
@@ -423,6 +425,12 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
       {r?.forgot_out && !r.self && <ConfirmOut r={r} store={store} />}
       {r?.late && <LateLevel key={`${r.late_status}-${r.late_asked}`} r={r} />}
       {r?.early && <EarlyMark r={r} />}
+      {/* SQL 110: up to 10 minutes early only the reason is asked, nothing to decide. */}
+      {r && !r.early && !!r.early_minutes && r.early_note && (
+        <div className="mt-2 rounded-lg border bg-muted/40 p-2">
+          <b>Lý do về sớm (nhân viên ghi):</b> {r.early_note}
+        </div>
+      )}
       {r && <History r={r} />}
       {extra === "ot" && r && <OtForm r={r} onDone={() => setExtra(null)} />}
       {extra === "leave" && <LeaveForm s={s} onDone={() => setExtra(null)} />}
