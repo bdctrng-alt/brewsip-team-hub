@@ -539,11 +539,6 @@ function EarlyMark({ r }: { r: AttendanceRecord }) {
           <b>Lý do nhân viên ghi:</b> {r.early_note}
         </p>
       )}
-      {!st && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          Có xin phép trước và được đồng ý thì bấm “{yes}”. Tự về không xin thì bấm “{no}”.
-        </p>
-      )}
       {r.early_status === undefined ? (
         <p className="text-xs text-muted-foreground">
           Chưa dùng được. Tải lại trang, nếu vẫn vậy thì báo Owner.

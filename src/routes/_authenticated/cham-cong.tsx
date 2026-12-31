@@ -297,12 +297,14 @@ function CheckIn() {
                     <div className="mb-3 space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
                       {outIsEarly(s) ? (
                         <p>
-                          Bạn về sớm <b>{hoursText(s.out_early ?? 0)}</b> so với giờ hết ca (ca{" "}
-                          {s.open.start}–{s.open.end}). <b>Về sớm phải xin phép Quản lý trước.</b>{" "}
-                          Chưa xin thì nhắn nhóm và chờ Quản lý đồng ý rồi hãy Ra ca
-                          {(s.out_early ?? 0) > (s.note_after ?? 10) &&
-                            ", tự về sớm thì bị trừ điểm"}
-                          . Lương chỉ tính đến lúc bạn Ra ca.
+                          Bạn về sớm{" "}
+                          <b>
+                            {(s.out_early ?? 0) < 60
+                              ? `${s.out_early} phút`
+                              : hoursText(s.out_early ?? 0)}
+                          </b>{" "}
+                          so với giờ hết ca (ca {s.open.start}–{s.open.end}). Về sớm thì nhớ xin
+                          phép Quản lý trước nhé. Lương tính đến lúc bạn Ra ca.
                         </p>
                       ) : (
                         <p>
@@ -313,7 +315,7 @@ function CheckIn() {
                       )}
                       <Label htmlFor="out-note">
                         {outIsEarly(s)
-                          ? "Vì sao bạn về sớm, đã xin phép ai? (bắt buộc)"
+                          ? "Vì sao bạn về sớm? (bắt buộc)"
                           : "Vì sao bạn ra ca muộn (hoặc vào ca sớm)? (bắt buộc)"}
                       </Label>
                       <Textarea
@@ -323,7 +325,7 @@ function CheckIn() {
                         maxLength={500}
                         placeholder={
                           outIsEarly(s)
-                            ? "Ví dụ: bị ốm, đã nhắn nhóm và Quản lý đồng ý"
+                            ? "Ví dụ: bị ốm, việc gia đình"
                             : "Ví dụ: khách đông, ở lại dọn quầy"
                         }
                         value={outNote}
