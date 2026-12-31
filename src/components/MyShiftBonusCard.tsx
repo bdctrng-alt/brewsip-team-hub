@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { PartyPopper } from "lucide-react";
-import { getMyShiftBonus } from "@/lib/shift-revenue.functions";
+import { getMyRevenueWaiting, getMyShiftBonus } from "@/lib/shift-revenue.functions";
 import { vnd } from "@/lib/revenue";
 import { localDate } from "@/lib/performance";
 import { useAuth } from "@/components/AuthProvider";
@@ -22,7 +22,16 @@ export function MyShiftBonusCard() {
     retry: false,
   });
   const rows = (q.data ?? []).filter((r) => r.total > 0);
-  if (!rows.length) return null;
+  const waitFn = useServerFn(getMyRevenueWaiting);
+  const waiting =
+    useQuery({
+      queryKey: ["v1-my-revenue-waiting", access?.userId, month],
+      queryFn: () => waitFn({ data: { month } }),
+      // Shift bonus counts from 01/2027.
+      enabled: !!access && month >= "2027-01",
+      retry: false,
+    }).data ?? 0;
+  if (!rows.length && !waiting) return null;
   const yesterday = new Date(`${today}T00:00:00Z`);
   yesterday.setUTCDate(yesterday.getUTCDate() - 1);
   const recent = new Set([today, yesterday.toISOString().slice(0, 10)]);
@@ -51,6 +60,11 @@ export function MyShiftBonusCard() {
           </div>
         );
       })}
+      {waiting > 0 && (
+        <p className="text-sm">
+          {waiting} ca bạn làm đang chờ duyệt doanh thu. Duyệt xong, ca nào đạt mới cộng thưởng.
+        </p>
+      )}
     </section>
   );
 }
