@@ -10,6 +10,7 @@ import { OperationError } from "./OperationalUI";
 import { AmountFields, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
 import { MorningResult } from "./StockMorning";
 import { CupDays, CupHandling } from "./StockCups";
+import { StockIn } from "./StockIn";
 import { MissedCounts } from "./StockMissed";
 import { CountLeft, CountUsed, usedLines } from "./StockResult";
 import { useSave } from "./useSave";
@@ -103,6 +104,22 @@ export function StockToday({
   if (!day.data || !report.data) return <p role="status">Đang tải…</p>;
   const d = day.data;
   const r = report.data;
+  const back = (
+    <Button
+      variant="ghost"
+      className="-ml-2 min-h-11 gap-1 px-2 text-primary"
+      onClick={() => onPart(undefined)}
+    >
+      <ChevronLeft aria-hidden /> Quay lại Xem kho
+    </Button>
+  );
+  if (part === IN_PERIOD)
+    return (
+      <div className="space-y-2">
+        {back}
+        <StockIn key={store} store={store} today={d.today} onDate={(x) => onDate(x, "in")} />
+      </div>
+    );
   const isToday = d.date === d.today;
   const need = r.need.filter((n) => n.why);
   const blank = r.missing?.length ?? 0;
@@ -138,6 +155,15 @@ export function StockToday({
             />
           ))}
           {bills && <BillList d={d} show="done" />}
+          {a === "in" && (
+            <Button
+              variant="outline"
+              className="mt-3 h-11 w-full"
+              onClick={() => onPart(IN_PERIOD)}
+            >
+              Xem theo tuần, theo tháng
+            </Button>
+          )}
         </>
       ),
     };
@@ -254,13 +280,7 @@ export function StockToday({
       <DayNav date={d.date} today={d.today} onDate={(x) => onDate(x, part)} />
       {part ? (
         <section aria-label={shown?.title ?? "Mục đang xem"} className="space-y-2">
-          <Button
-            variant="ghost"
-            className="-ml-2 min-h-11 gap-1 px-2 text-primary"
-            onClick={() => onPart(undefined)}
-          >
-            <ChevronLeft aria-hidden /> Quay lại Xem kho
-          </Button>
+          {back}
           <div
             className="rounded-xl border bg-card p-4"
             data-jump={shown?.jump === "no_count" ? "no_count" : undefined}
@@ -291,6 +311,14 @@ export function StockToday({
             <Tiles list={written} onPart={onPart} />
           </Group>
           <Group title="Xem lại">
+            <button
+              type="button"
+              className="flex min-h-14 w-full items-center gap-3 rounded-xl border bg-card px-4 py-2 text-left hover:bg-accent"
+              onClick={() => onPart(IN_PERIOD)}
+            >
+              <span className="min-w-0 flex-1">Hàng nhập theo tuần, theo tháng</span>
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            </button>
             {extra.length > 0 && (
               <ul className="divide-y rounded-xl border bg-card">
                 {extra.map((b) => (
@@ -323,6 +351,8 @@ export function StockToday({
     </div>
   );
 }
+/** The part that is about many days, so the arrows of the day are not on it. */
+const IN_PERIOD = "nhap-ky";
 const toneOf = (b: Block) =>
   b.muted
     ? "text-muted-foreground"

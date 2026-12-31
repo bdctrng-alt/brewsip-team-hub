@@ -243,6 +243,16 @@ export type CupDay = {
   lines: { item: string; sub_unit: string; diff: number }[];
   handled: { note: string; by: string; at: string } | null;
 };
+/** SQL 111: what came in over some days, per item, newest delivery first. */
+export type StockInPeriod = {
+  items: (Amount & {
+    item_id: string;
+    item: string;
+    moves: { id: string; date: string; by: string; qty: number; sub: number; supplier: string }[];
+  })[];
+  /** Bills of those days whose numbers nobody typed yet. */
+  waiting: number;
+};
 export type StockReport = {
   date: string;
   count_id: string | null;
@@ -524,6 +534,7 @@ export const handleCupInput = z.object({
 });
 export type HandleCupInput = z.infer<typeof handleCupInput>;
 export const missedInput = z.object({ store: z.uuid() });
+export const inInput = z.object({ store: z.uuid(), from: z.iso.date(), to: z.iso.date() });
 export const dayInput = z.object({ store: z.uuid(), date: z.iso.date().optional() });
 /** "Ghi bù": it happened earlier, today (0) or yesterday (1). The day of the shop runs from 05:00 to 05:00. */
 const back = z.object({
