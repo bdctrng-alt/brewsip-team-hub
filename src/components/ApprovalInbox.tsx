@@ -96,7 +96,7 @@ function SeenButton({ r, store, days }: { r: InboxItem; store: string; days: str
     doing: "Đang tắt thông báo…",
     done: () =>
       kind === "cup_diff"
-        ? "Đã tắt. Xem lại ở Kho hàng, mục Cốc lẻ."
+        ? "Đã tắt. Xem lại ở Kho hàng, mục Cốc."
         : "Đã tắt. Xem lại ở Kho hàng, mục Những tối không kiểm hàng.",
   });
   return (

@@ -12,13 +12,14 @@ import { dm, hm } from "@/lib/checklist";
 import { addDays } from "@/lib/schedule";
 import { vnTime } from "@/lib/attendance";
 import {
-  entryHint,
-  entryState,
-  looseItems,
+  amount,
+  countLines,
+  cupHint,
+  cupItems,
+  cupsOff,
   morningDue,
   morningText,
   num,
-  parseQty,
   type CountDraft,
   type Morning,
   type MorningReport,
@@ -29,23 +30,23 @@ import { sendMorning } from "@/lib/stock.functions";
 const EMPTY = { qty: "", sub: "" };
 
 /**
- * Before opening, ca sáng counts the loose cups on the bar shelf (Owner 2026-12-29). The evening
- * number is not shown here, so what is typed is what was really counted.
+ * Before opening, ca sáng counts every cup in the store: shelf, boxes, storeroom (Owner 2026-12-31).
+ * The evening number is not shown here, so what is typed is what was really counted.
  */
 export function MorningCount({ store, d, m }: { store: string; d: StockDay; m: Morning }) {
   const [again, setAgain] = useState(false);
   if (m.sent && !again)
     return (
-      <section className={CARD} aria-label="Cốc lẻ trên kệ">
-        <h2 className="font-semibold text-green-800">Đã đếm cốc lẻ trên kệ</h2>
+      <section className={CARD} aria-label="Đếm cốc ca sáng">
+        <h2 className="font-semibold text-green-800">Đã đếm cốc sáng nay</h2>
         <p className="mt-1 text-sm">
           {m.sent.by} gửi lúc {hm(m.sent.at)}.
         </p>
         {m.sent.mine && (
           <p className="mt-1 text-sm">
-            {looseItems(d)
+            {cupItems(d)
               .filter((i) => m.sent!.mine![i.id] !== undefined)
-              .map((i) => `${i.name}: ${num(m.sent!.mine![i.id]!)} ${i.unit}`)
+              .map((i) => `${i.name}: ${cups(m.sent!.mine_qty?.[i.id], m.sent!.mine![i.id]!, i)}`)
               .join(", ")}
           </p>
         )}
@@ -59,7 +60,7 @@ export function MorningCount({ store, d, m }: { store: string; d: StockDay; m: M
   // Correcting what was sent stays possible after the 60 minutes for a first count (SQL 109).
   if (!m.open && !m.sent) return null;
   return (
-    <section className={CARD} aria-label="Cốc lẻ trên kệ">
+    <section className={CARD} aria-label="Đếm cốc ca sáng">
       <h2 className="text-lg font-semibold">{TITLE}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         <How />
@@ -68,11 +69,20 @@ export function MorningCount({ store, d, m }: { store: string; d: StockDay; m: M
     </section>
   );
 }
-const TITLE = "Đếm cốc lẻ trên kệ quầy pha";
+const TITLE = "Đếm hết cốc trong quán";
+/** "3 dây + 12 cái"; only the loose cups when the full dây were not counted. */
+const cups = (
+  qty: number | null | undefined,
+  sub: number,
+  l: { unit?: string | null; sub_unit: string | null },
+) =>
+  qty === null || qty === undefined
+    ? `${num(sub)} ${l.sub_unit} lẻ`
+    : `${num(qty)} ${l.unit} + ${num(sub)} ${l.sub_unit}`;
 const How = () => (
   <>
-    Đếm trước khi bán ly đầu tiên. Chỉ đếm cốc đã lấy ra kệ, <b>không đếm dây còn nguyên</b>. Hết
-    thì gõ 0.
+    Đếm trước khi bán ly đầu tiên. Đếm cả cốc <b>trên kệ, trong thùng và trong kho</b>: mấy dây còn
+    nguyên, mấy cái lẻ. Hết thì gõ 0.
   </>
 );
 
@@ -119,7 +129,7 @@ export function MorningReminder({ store }: { store: string }) {
       className="mb-4 flex min-h-14 items-center gap-2 rounded-xl border border-amber-400 bg-amber-50 p-4 text-amber-950"
     >
       <span>
-        <span className="block font-semibold">Chưa đếm cốc lẻ trên kệ</span>
+        <span className="block font-semibold">Chưa đếm cốc sáng nay</span>
         <span className="block text-sm">Xong khách là đếm ngay, bấm vào đây</span>
       </span>
       <ChevronRight className="ml-auto size-5 shrink-0" />
@@ -138,22 +148,25 @@ function MorningForm({
   m: Morning;
   onDone: () => void;
 }) {
-  const items = looseItems(d);
+  const items = cupItems(d);
   // Sent again after a lost connection it keeps its id, so it is written once.
   const [id] = useState(() => crypto.randomUUID());
   const [draft, setDraft] = useState<CountDraft>(() =>
     Object.fromEntries(
-      Object.entries(m.sent?.mine ?? {}).map(([k, n]) => [k, { qty: num(n), sub: "" }]),
+      Object.entries(m.sent?.mine ?? {}).map(([k, n]) => [
+        k,
+        { qty: m.sent?.mine_qty?.[k]?.toString() ?? "", sub: String(n) },
+      ]),
     ),
   );
   const [tried, setTried] = useState(false);
   const fn = useServerFn(sendMorning);
   const save = useSave(
-    (lines: Record<string, number>) => fn({ data: { id, store, lines } }),
+    (lines: Record<string, { qty: number; sub: number }>) => fn({ data: { id, store, lines } }),
     [STOCK],
     onDone,
   );
-  const wrong = items.filter((i) => entryState(i, draft[i.id]) !== "ok");
+  const wrong = items.filter((i) => cupHint(i, draft[i.id]));
   return (
     <div onKeyDown={toNextBox}>
       <ul className="mt-2 divide-y">
@@ -162,7 +175,7 @@ function MorningForm({
             key={i.id}
             i={i}
             e={draft[i.id] ?? EMPTY}
-            warn={tried ? entryHint(entryState(i, draft[i.id]), i) : ""}
+            warn={tried ? cupHint(i, draft[i.id]) : ""}
             light={false}
             onChange={(e) => setDraft((x) => ({ ...x, [i.id]: e }))}
           />
@@ -174,8 +187,7 @@ function MorningForm({
         disabled={save.pending || d.must_punch}
         onClick={() => {
           setTried(true);
-          if (!wrong.length)
-            save.run(Object.fromEntries(items.map((i) => [i.id, parseQty(draft[i.id]!.qty)!])));
+          if (!wrong.length) save.run(countLines(items, draft));
         }}
       >
         {save.pending ? "Đang gửi…" : "Gửi số cốc"}
@@ -186,6 +198,17 @@ function MorningForm({
     </div>
   );
 }
+
+/** "đã ghi bỏ 3 cái, " or nothing. */
+const between = (
+  word: string,
+  qty: number | undefined,
+  sub: number | undefined,
+  l: { unit?: string | null; sub_unit: string },
+) =>
+  qty || sub
+    ? `${word} ${amount({ qty: qty ?? 0, sub: sub ?? 0, unit: l.unit ?? "", sub_unit: l.sub_unit })}, `
+    : null;
 
 /** Khớp or how many off, with both names, for Quản lý and up. */
 export function MorningResult({
@@ -200,8 +223,8 @@ export function MorningResult({
   if (!r || (!r.at && !today)) return null;
   const night = dm(addDays(date, -1));
   return (
-    <section className={CARD} aria-label="Cốc lẻ trên kệ" data-jump="cup_diff" data-plain>
-      <h2 className="text-lg font-semibold">Cốc lẻ trên kệ: sáng so với tối</h2>
+    <section className={CARD} aria-label="Đếm cốc ca sáng" data-jump="cup_diff" data-plain>
+      <h2 className="text-lg font-semibold">Cốc: sáng so với tối</h2>
       {!r.at ? (
         <p className="text-sm text-muted-foreground">Sáng nay chưa ai đếm.</p>
       ) : (
@@ -218,13 +241,14 @@ export function MorningResult({
                 <span className="min-w-0">
                   {l.item}
                   <span className="block text-sm text-muted-foreground">
-                    {l.evening !== null && `Tối còn ${num(l.evening)}, `}
-                    {l.evening !== null && l.gone > 0 && `đã ghi bỏ ${num(l.gone)}, `}
-                    {l.evening !== null ? "sáng" : "Sáng"} đếm {num(l.morning)}
+                    {l.evening !== null && `Tối còn ${cups(l.evening_qty, l.evening, l)}, `}
+                    {l.evening !== null && between("đã ghi bỏ", l.gone_qty, l.gone, l)}
+                    {l.evening !== null && between("nhập thêm", l.came_qty, l.came, l)}
+                    {l.evening !== null ? "sáng" : "Sáng"} đếm {cups(l.morning_qty, l.morning, l)}
                   </span>
                 </span>
                 <b
-                  className={`shrink-0 text-right ${l.diff === null ? "text-sm font-normal text-muted-foreground" : l.diff === 0 ? "text-green-700" : "text-lg text-red-700"}`}
+                  className={`shrink-0 text-right ${l.diff === null ? "text-sm font-normal text-muted-foreground" : !cupsOff(l) ? "text-green-700" : "text-lg text-red-700"}`}
                 >
                   {morningText(l)}
                 </b>

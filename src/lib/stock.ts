@@ -134,7 +134,7 @@ export type StockDay = {
   } | null;
   /** The evening a count sent now belongs to: yesterday while last night's is missing, until 12:00. */
   count_day: string;
-  /** Loose cups on the bar shelf, counted again before opening (SQL 99). null = no item with loose pieces. */
+  /** Every cup in the store, counted again before opening (SQL 99, 117). null = no item with loose pieces. */
   morning?: Morning | null;
 };
 export type Morning = {
@@ -146,11 +146,13 @@ export type Morning = {
     by: string;
     /** The sender for 10 minutes, Quản lý and up until 12:00. */
     redo: boolean;
-    /** Only for whoever sent it: item id → pieces. */
+    /** Only for whoever sent it: item id → loose pieces. */
     mine: Record<string, number> | null;
+    /** The same for full dây; null inside = sent by the app of before SQL 117. */
+    mine_qty?: Record<string, number | null> | null;
   } | null;
 };
-/** Ca sáng against ca tối of the evening before, loose pieces only. For Quản lý and up. */
+/** Ca sáng against ca tối of the evening before. For Quản lý and up. */
 export type MorningReport = {
   at: string | null;
   by?: string;
@@ -168,6 +170,15 @@ export type MorningLine = {
   /** Thrown away or sent to the other store in between. */
   gone: number;
   diff: number | null;
+  /** Full dây (SQL 117); morning_qty null = only the loose cups were counted that morning. */
+  unit?: string | null;
+  morning_qty?: number | null;
+  evening_qty?: number | null;
+  gone_qty?: number;
+  /** Delivered in between. */
+  came?: number;
+  came_qty?: number;
+  diff_qty?: number | null;
 };
 /** `sub` and `qty` as typed, so with the empty box when it was weighed. */
 export type MyLine = Pick<Line, "item_id" | "item" | "qty" | "sub" | "tare" | "unit" | "sub_unit">;
@@ -235,12 +246,12 @@ export const notCounted = (d: StockDay): MissingLine[] =>
     }));
 /** SQL 107: an evening without a closing count. skipped = reminded at Ra ca, left anyway. */
 export type MissedDay = { date: string; by: string | null; at: string | null; skipped: boolean };
-/** SQL 107: a morning whose loose cups did not match the evening before, and what the manager did. */
+/** SQL 107: a morning whose cups did not match the evening before, and what the manager did. */
 export type CupDay = {
   date: string;
   evening_by: string | null;
   morning_by: string | null;
-  lines: { item: string; sub_unit: string; diff: number }[];
+  lines: ({ item: string } & CupDiff)[];
   handled: { note: string; by: string; at: string } | null;
 };
 /** SQL 111: what came in over some days, per item, newest delivery first. */
@@ -455,20 +466,29 @@ export function countBlocks(items: Item[]) {
 /** The cups still have to be counted this morning. */
 export const morningDue = (d: Pick<StockDay, "morning"> | undefined) =>
   !!d?.morning?.open && !d.morning.sent;
-/** Only the loose pieces, so each cup has one box: "cái". */
-export const looseItems = (d: Pick<StockDay, "items" | "morning">): Item[] =>
+/** Full dây and loose pieces, like the closing count: one box each, whole numbers. */
+export const cupItems = (d: Pick<StockDay, "items" | "morning">): Item[] =>
   (d.morning?.items ?? []).flatMap((id) => {
     const i = d.items.find((x) => x.id === id);
-    return i?.sub_unit
-      ? [{ ...i, unit: i.sub_unit, sub_unit: null, tare: null, decimals: false }]
-      : [];
+    return i?.sub_unit ? [{ ...i, tare: null, decimals: false }] : [];
   });
-export const morningText = (l: Pick<MorningLine, "diff" | "sub_unit">) =>
-  l.diff === null
-    ? "Không có số để so"
-    : l.diff === 0
-      ? "Khớp"
-      : `${l.diff < 0 ? "Thiếu" : "Dư"} ${num(Math.abs(l.diff))} ${l.sub_unit}`;
+/** Every cup has to be counted, so a blank dây or cái is asked for; "hết" is a 0. */
+export const cupHint = (i: Item, e: CountEntry | undefined) =>
+  !e?.qty.trim() || !e.sub.trim()
+    ? `Gõ cả số ${i.unit} và số ${i.sub_unit}, hết thì gõ 0`
+    : entryHint(entryState(i, e), i);
+export type CupDiff = Pick<MorningLine, "diff" | "sub_unit" | "diff_qty" | "unit">;
+export const cupsOff = (l: CupDiff) => !!l.diff || !!l.diff_qty;
+/** "Thiếu 1 dây, dư 3 cái" */
+export const morningText = (l: CupDiff) => {
+  if (l.diff === null) return "Không có số để so";
+  const one = (n: number, unit: string) => `${n < 0 ? "thiếu" : "dư"} ${num(Math.abs(n))} ${unit}`;
+  const text = [
+    ...(l.diff_qty ? [one(l.diff_qty, l.unit ?? "")] : []),
+    ...(l.diff ? [one(l.diff, l.sub_unit)] : []),
+  ].join(", ");
+  return text ? text[0]!.toUpperCase() + text.slice(1) : "Khớp";
+};
 /** Made items nobody wrote down today: asked about before the closing count is sent. */
 export const notMade = (d: Pick<StockDay, "items" | "moves">) =>
   d.items.filter(
@@ -575,7 +595,8 @@ export type CountInput = z.infer<typeof countInput>;
 export const morningInput = z.object({
   id: z.uuid(),
   store: z.uuid(),
-  lines: z.record(z.uuid(), qty.int()),
+  // A plain number comes from a page opened before SQL 117: loose cups only.
+  lines: z.record(z.uuid(), z.union([z.object({ qty: qty.int(), sub: qty.int() }), qty.int()])),
 });
 export type MorningInput = z.infer<typeof morningInput>;
 export const countFixInput = z.object({
