@@ -10,7 +10,7 @@ import { OperationError } from "./OperationalUI";
 import { AmountFields, moveInfo, readAmount, STOCK, useStockDay } from "./StockQuick";
 import { MorningResult } from "./StockMorning";
 import { CupDays, CupHandling } from "./StockCups";
-import { StockIn } from "./StockIn";
+import { InViews, StockIn, type InView } from "./StockIn";
 import { MissedCounts } from "./StockMissed";
 import { CountLeft, CountUsed, usedLines } from "./StockResult";
 import { useSave } from "./useSave";
@@ -113,11 +113,26 @@ export function StockToday({
       <ChevronLeft aria-hidden /> Quay lại Xem kho
     </Button>
   );
-  if (part === IN_PERIOD)
+  const view = part === undefined ? undefined : IN_VIEWS[part];
+  const views = view && (
+    <InViews
+      view={view}
+      onView={(v) => onPart(Object.keys(IN_VIEWS).find((k) => IN_VIEWS[k] === v))}
+    />
+  );
+  if (view && view !== "day")
     return (
-      <div className="space-y-2">
+      <div className="space-y-4">
         {back}
-        <StockIn key={store} store={store} today={d.today} onDate={(x) => onDate(x, "in")} />
+        {views}
+        <StockIn
+          key={store}
+          store={store}
+          kind={view}
+          date={d.date}
+          today={d.today}
+          onDate={(x) => onDate(x, "in")}
+        />
       </div>
     );
   const isToday = d.date === d.today;
@@ -134,7 +149,7 @@ export function StockToday({
     return {
       id: a,
       title: TITLES[a],
-      sub: names(list),
+      sub: names(list) || (a === "in" ? "Xem theo tuần, tháng" : ""),
       value: list.length
         ? a === "in"
           ? `${new Set(list.map((m) => m.item_id)).size} món`
@@ -155,15 +170,6 @@ export function StockToday({
             />
           ))}
           {bills && <BillList d={d} show="done" />}
-          {a === "in" && (
-            <Button
-              variant="outline"
-              className="mt-3 h-11 w-full"
-              onClick={() => onPart(IN_PERIOD)}
-            >
-              Xem theo tuần, theo tháng
-            </Button>
-          )}
         </>
       ),
     };
@@ -277,10 +283,12 @@ export function StockToday({
   const shown = [...written, ...counted, ...extra].find((b) => b.id === part);
   return (
     <div className="space-y-4">
+      {views && back}
+      {views}
       <DayNav date={d.date} today={d.today} onDate={(x) => onDate(x, part)} />
       {part ? (
         <section aria-label={shown?.title ?? "Mục đang xem"} className="space-y-2">
-          {back}
+          {!views && back}
           <div
             className="rounded-xl border bg-card p-4"
             data-jump={shown?.jump === "no_count" ? "no_count" : undefined}
@@ -311,14 +319,6 @@ export function StockToday({
             <Tiles list={written} onPart={onPart} />
           </Group>
           <Group title="Xem lại">
-            <button
-              type="button"
-              className="flex min-h-14 w-full items-center gap-3 rounded-xl border bg-card px-4 py-2 text-left hover:bg-accent"
-              onClick={() => onPart(IN_PERIOD)}
-            >
-              <span className="min-w-0 flex-1">Hàng nhập theo tuần, theo tháng</span>
-              <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            </button>
             {extra.length > 0 && (
               <ul className="divide-y rounded-xl border bg-card">
                 {extra.map((b) => (
@@ -351,8 +351,8 @@ export function StockToday({
     </div>
   );
 }
-/** The part that is about many days, so the arrows of the day are not on it. */
-const IN_PERIOD = "nhap-ky";
+/** "Hàng đã nhập" by day, week or month: each has its own address (?mo=), so going back works. */
+const IN_VIEWS: Record<string, InView> = { in: "day", "nhap-tuan": "week", "nhap-thang": "month" };
 const toneOf = (b: Block) =>
   b.muted
     ? "text-muted-foreground"

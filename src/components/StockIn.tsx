@@ -14,20 +14,54 @@ import { getStockIn } from "@/lib/stock.functions";
 
 type Kind = Extract<Period, "week" | "month">;
 
+const VIEWS = [
+  ["day", "Ngày"],
+  ["week", "Tuần"],
+  ["month", "Tháng"],
+] as const;
+export type InView = (typeof VIEWS)[number][0];
+
+/** The one switch of "Hàng đã nhập": a day, a week or a month (Owner 2026-12-31: all in one place). */
+export function InViews({ view, onView }: { view: InView; onView: (v: InView) => void }) {
+  return (
+    <div
+      className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+      role="group"
+      aria-label="Xem hàng đã nhập theo"
+    >
+      {VIEWS.map(([k, label]) => (
+        <Button
+          key={k}
+          variant="ghost"
+          className={`h-11 rounded-lg ${k === view ? "bg-card font-semibold shadow-sm hover:bg-card" : "text-muted-foreground"}`}
+          aria-pressed={k === view}
+          onClick={() => k !== view && onView(k)}
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 /** What came in over a week or a month, one line per item (Owner 2026-12-31). A tap shows each delivery. */
 export function StockIn({
   store,
+  kind,
+  date,
   today,
   onDate,
 }: {
   store: string;
+  kind: Kind;
+  /** The day looked at before: its week or month comes first. */
+  date: string;
   today: string;
   onDate: (d: string) => void;
 }) {
   const { access } = useAuth();
-  const [kind, setKind] = useState<Kind>("week");
   /** Any day inside the week or month on screen. */
-  const [at, setAt] = useState(today);
+  const [at, setAt] = useState(date);
   const { from, to } = periodRange(kind, at);
   const now = from <= today && today <= to;
   const fetch = useServerFn(getStockIn);
@@ -41,22 +75,6 @@ export function StockIn({
   const d = q.data;
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
-        {(["week", "month"] as const).map((k) => (
-          <Button
-            key={k}
-            variant="ghost"
-            className={`h-11 rounded-lg ${k === kind ? "bg-card font-semibold shadow-sm hover:bg-card" : "text-muted-foreground"}`}
-            aria-pressed={k === kind}
-            onClick={() => {
-              setKind(k);
-              setAt(today);
-            }}
-          >
-            {k === "week" ? "Theo tuần" : "Theo tháng"}
-          </Button>
-        ))}
-      </div>
       <div className="flex items-center gap-2" role="group" aria-label={`Chọn ${name}`}>
         <Button
           variant="outline"

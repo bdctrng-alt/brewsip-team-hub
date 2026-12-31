@@ -3,7 +3,11 @@ import { useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ getStockDay: vi.fn(), getStockReport: vi.fn() }));
+const h = vi.hoisted(() => ({
+  getStockDay: vi.fn(),
+  getStockReport: vi.fn(),
+  getStockIn: vi.fn(),
+}));
 vi.mock("@tanstack/react-start", async (original) => ({
   ...(await original<object>()),
   useServerFn: (f: unknown) => f,
@@ -59,6 +63,7 @@ const days: Record<string, StockDay> = {
 beforeEach(() => {
   h.getStockDay.mockImplementation(async ({ data }) => days[data.date ?? "2026-12-29"]);
   h.getStockReport.mockResolvedValue(report);
+  h.getStockIn.mockResolvedValue({ items: [], waiting: 0 });
 });
 function Days() {
   const [date, setDate] = useState<string>();
@@ -86,6 +91,17 @@ it("Quản lý sees what came in, also from a bill; the opened part stays open o
   expect(screen.queryByText("Sữa tươi")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Quay lại Xem kho" }));
   await screen.findByRole("button", { name: /Hàng đã nhập/ });
+});
+it("day, week and month of what came in are one place", async () => {
+  show(<Days />);
+  fireEvent.click(await screen.findByRole("button", { name: /Hàng đã nhập/ }));
+  await screen.findByLabelText("Sửa Sữa tươi");
+  fireEvent.click(screen.getByRole("button", { name: "Tuần" }));
+  await screen.findByText("Tuần này chưa ghi nhập hàng.");
+  fireEvent.click(screen.getByRole("button", { name: "Tháng" }));
+  await screen.findByText("Tháng này chưa ghi nhập hàng.");
+  fireEvent.click(screen.getByRole("button", { name: "Ngày" }));
+  await screen.findByLabelText("Sửa Sữa tươi");
 });
 it("the shift sees today only; the way to earlier days is for Quản lý", () => {
   const onDays = vi.fn();
