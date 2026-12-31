@@ -28,11 +28,13 @@ it("adds up a week or a month and opens the day of a delivery", async () => {
     waiting: 1,
   });
   const onDate = vi.fn();
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <StockIn store="s" today="2026-12-31" onDate={onDate} />
-    </QueryClientProvider>,
+  const client = new QueryClient();
+  const ui = (kind: "week" | "month") => (
+    <QueryClientProvider client={client}>
+      <StockIn store="s" kind={kind} date="2026-12-31" today="2026-12-31" onDate={onDate} />
+    </QueryClientProvider>
   );
+  const { rerender } = render(ui("week"));
   expect(await screen.findByText("36 hộp")).toBeInTheDocument();
   expect(screen.getByText(/Còn 1 bill chưa nhập số/)).toBeInTheDocument();
   const asked = () => call.mock.lastCall![0].data;
@@ -40,7 +42,7 @@ it("adds up a week or a month and opens the day of a delivery", async () => {
   expect(screen.getByRole("button", { name: "Tuần sau" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: /30\/12/ }));
   expect(onDate).toHaveBeenCalledWith("2026-12-30");
-  fireEvent.click(screen.getByRole("button", { name: "Theo tháng" }));
+  rerender(ui("month"));
   await vi.waitFor(() => expect(asked()).toMatchObject({ from: "2026-12-01", to: "2026-12-31" }));
   fireEvent.click(screen.getByRole("button", { name: "Tháng trước" }));
   await vi.waitFor(() => expect(asked()).toMatchObject({ from: "2026-11-01", to: "2026-11-30" }));
