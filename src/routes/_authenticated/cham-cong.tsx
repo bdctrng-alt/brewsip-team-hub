@@ -303,8 +303,8 @@ function CheckIn() {
                               ? `${s.out_early} phút`
                               : hoursText(s.out_early ?? 0)}
                           </b>{" "}
-                          so với giờ hết ca (ca {s.open.start}–{s.open.end}). Về sớm thì nhớ xin
-                          phép Quản lý trước nhé. Lương tính đến lúc bạn Ra ca.
+                          so với giờ hết ca (ca {s.open.start}–{s.open.end}). Lương tính đến lúc bạn
+                          Ra ca.
                         </p>
                       ) : (
                         <p>
