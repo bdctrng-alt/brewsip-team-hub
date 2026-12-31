@@ -297,9 +297,9 @@ function CheckIn() {
                       {outIsEarly(s) ? (
                         <p>
                           Bạn về sớm <b>{hoursText(s.out_early ?? 0)}</b> so với giờ hết ca (ca{" "}
-                          {s.open.start}–{s.open.end}). Về sớm quá {s.note_after ?? 10} phút thì
-                          phải ghi lý do. Quản lý sẽ xem và cho phép hoặc không. Lương chỉ tính đến
-                          lúc bạn Ra ca.
+                          {s.open.start}–{s.open.end}). <b>Về sớm phải xin phép Quản lý trước.</b>{" "}
+                          Chưa xin thì nhắn nhóm và chờ Quản lý đồng ý rồi hãy Ra ca, tự về sớm thì
+                          bị trừ điểm. Lương chỉ tính đến lúc bạn Ra ca.
                         </p>
                       ) : (
                         <p>
@@ -310,7 +310,7 @@ function CheckIn() {
                       )}
                       <Label htmlFor="out-note">
                         {outIsEarly(s)
-                          ? "Vì sao bạn về sớm? (bắt buộc)"
+                          ? "Vì sao bạn về sớm, đã xin phép ai? (bắt buộc)"
                           : "Vì sao bạn ra ca muộn (hoặc vào ca sớm)? (bắt buộc)"}
                       </Label>
                       <Textarea
@@ -320,7 +320,7 @@ function CheckIn() {
                         maxLength={500}
                         placeholder={
                           outIsEarly(s)
-                            ? "Ví dụ: ốm, việc gia đình, quản lý cho về"
+                            ? "Ví dụ: bị ốm, đã nhắn nhóm và Quản lý đồng ý"
                             : "Ví dụ: khách đông, ở lại dọn quầy"
                         }
                         value={outNote}
