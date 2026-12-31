@@ -128,7 +128,7 @@ export function AttendanceTab({
           </div>
           <p className="text-sm text-muted-foreground">
             {dayLabel(date)}. Muộn = vào ca trễ quá 10 phút (trễ từ 1 đến 10 phút không tính); chọn
-            mức theo lúc bạn đó nhắn xin trên Zalo, app tự trừ đúng số điểm. Giờ công chỉ tính trong
+            mức theo lúc bạn đó nhắn nhóm để xin, app tự trừ đúng số điểm. Giờ công chỉ tính trong
             giờ ca; quên Ra ca hoặc chấm công ngoài lịch thì chưa tính giờ cho tới khi quản lý duyệt
             (không ai tự duyệt cho mình, trừ Owner); làm ngoài giờ ca không quá 10 phút được tự
             duyệt tăng ca, quá 10 phút thì quản lý duyệt. Làm liền nhiều ca thì chỉ cần Vào ca đầu

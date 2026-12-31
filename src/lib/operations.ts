@@ -192,3 +192,50 @@ export const operationalRoles: Exclude<Role, "owner" | "operating_partner">[] = 
   "shift_leader",
   "staff",
 ];
+
+/** Questions at the end of a material (SQL 108). `right` counts from 0 and only reaches whoever edits them. */
+export const quizInput = z.object({
+  id: z.uuid(),
+  questions: z
+    .array(
+      z.object({
+        q: z.string().trim().min(1, "Câu hỏi còn trống").max(500),
+        options: z.array(z.string().trim().min(1, "Đáp án còn trống").max(300)).min(2).max(5),
+        right: z.number().int().min(0).max(4),
+        hint: z.string().trim().max(300),
+      }),
+    )
+    .max(30),
+});
+export type QuizDraft = z.infer<typeof quizInput>["questions"][number];
+export type Quiz = { questions: Pick<QuizDraft, "q" | "options">[]; can_answer: boolean };
+export type QuizResult = { passed: boolean; wrong: { i: number; hint: string }[] };
+export type MaterialReaders = {
+  people: { user_id: string; name: string; role: string; done_at: string | null; tries: number }[];
+};
+type Block = { kind: "head" | "text"; text: string } | { kind: "list"; items: string[] };
+/** Splits a material's text into headings ("## "), bullets ("- ") and paragraphs. */
+/** A text with three headings or more is read as cards, one per heading (Owner 2026-12-31: a long page puts staff off). null = one page. */
+export function bodyCards(text: string): string[] | null {
+  const cards = text
+    .split(/\r?\n(?=## )/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return cards.filter((x) => x.startsWith("## ")).length >= 3 ? cards : null;
+}
+export function bodyBlocks(text: string): Block[] {
+  const out: Block[] = [];
+  let fresh = true;
+  for (const line of text.split(/\r?\n/)) {
+    const last = out[out.length - 1];
+    if (!line.trim()) fresh = true;
+    else if (line.startsWith("## ")) out.push({ kind: "head", text: line.slice(3).trim() });
+    else if (line.startsWith("- ")) {
+      if (last?.kind === "list") last.items.push(line.slice(2).trim());
+      else out.push({ kind: "list", items: [line.slice(2).trim()] });
+    } else if (last?.kind === "text" && !fresh) last.text += `\n${line}`;
+    else out.push({ kind: "text", text: line });
+    if (line.trim()) fresh = false;
+  }
+  return out;
+}

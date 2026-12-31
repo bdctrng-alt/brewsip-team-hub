@@ -6,14 +6,16 @@ import { z } from "zod";
 import { PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
-import { can } from "@/lib/access";
+import { can, isFrontline } from "@/lib/access";
 import {
   decideMaterial,
+  getReaders,
   listTraining,
   saveCategory,
   saveMaterial,
 } from "@/lib/operations.functions";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { LoadError } from "@/components/LoadError";
 import { PersonName } from "@/components/PersonName";
 import {
   statuses,
@@ -22,6 +24,7 @@ import {
   type Material,
   type Category,
 } from "@/lib/operations";
+import { ReadersButton } from "@/components/TrainingQuiz";
 import { MaterialForm, CategoryForm, MaterialDetails } from "@/components/TrainingForms";
 import {
   OperationError,
@@ -78,6 +81,13 @@ function Training() {
     enabled: !!access,
     retry: false,
   });
+  const readersFn = useServerFn(getReaders);
+  const readers = useQuery({
+    queryKey: ["v1-training", "readers", access?.userId, store],
+    queryFn: () => readersFn({ data: store && store !== "all" ? { store } : {} }),
+    enabled: !!access && !isFrontline(access),
+    retry: false,
+  });
   const manage = store !== "all" && can(access, "content.manage", store);
   const [edit, setEdit] = useState<Material | null | undefined>();
   const save = useServerFn(saveMaterial);
@@ -95,6 +105,10 @@ function Training() {
   const done = materials.filter(
     (m) => m.status === "published" && currentCompletion(m, rows.data?.completions ?? []),
   ).length;
+  const learned = (m: Material) => currentCompletion(m, rows.data?.completions ?? []);
+  // The Owner writes and approves the rules, so nothing is asked of them.
+  const mine = (m: Material) => m.status === "published" && !access?.owner;
+  const readersOf = (m: Material) => readers.data?.find((r) => r.material_id === m.id)?.people;
   const published = materials.filter((m) => m.status === "published").length;
   return (
     <>
@@ -181,7 +195,10 @@ function Training() {
                 ))}
             </select>
           </div>
-          {rows.data && (
+          {readers.error && (
+            <LoadError text={readers.error.message} onRetry={() => void readers.refetch()} />
+          )}
+          {rows.data && !access?.owner && (
             <p className="mb-4 rounded-lg bg-muted p-3 text-sm">
               Bạn đã học {done}/{published} tài liệu.
             </p>
@@ -243,15 +260,23 @@ function Training() {
                   {rows.data?.categories.find((c) => c.id === m.category_id)?.name ??
                     "Chưa phân loại"}
                 </p>
-                <p className="text-xs">
-                  {currentCompletion(m, rows.data?.completions ?? [])
-                    ? "✓ Bạn đã học xong"
-                    : "Bạn chưa học"}
-                </p>
+                {mine(m) && (
+                  <p className="text-xs">
+                    {learned(m) ? (
+                      "✓ Bạn đã học xong"
+                    ) : (
+                      <b className="text-amber-700">Bạn chưa học</b>
+                    )}
+                  </p>
+                )}
                 <div className="mt-auto flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => setDetail(m)}>
+                  <Button
+                    variant={mine(m) && !learned(m) ? "default" : "outline"}
+                    onClick={() => setDetail(m)}
+                  >
                     Đọc tài liệu
                   </Button>
+                  {readersOf(m) && <ReadersButton title={m.title} people={readersOf(m)!} />}
                   {can(access, "content.manage", m.store_id) && (
                     <Button variant="ghost" onClick={() => setEdit(m)}>
                       Chỉnh sửa
