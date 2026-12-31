@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { formatDay } from "@/lib/employee-labels";
 import { getHolidays, removeHoliday, saveHoliday } from "@/lib/payroll.functions";
-import { parseMultiplier, type Holiday } from "@/lib/payroll";
+import { parseMultiplier, timesText as times, type Holiday } from "@/lib/payroll";
 import { vnd } from "@/lib/revenue";
 import { useAuth } from "./AuthProvider";
 import { ConfirmButton } from "./ConfirmButton";
@@ -14,7 +14,6 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { useSave } from "./useSave";
 
-const times = (n: number) => String(n).replace(".", ",");
 const EXAMPLE = 25_000;
 
 /** Lương ngày lễ (SQL 106): the Owner picks the day, the stores and how many times the hourly pay counts. */

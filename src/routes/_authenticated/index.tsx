@@ -13,6 +13,7 @@ import { getDashboard, getMyPay } from "@/lib/v1.functions";
 import { getMyShifts } from "@/lib/schedule.functions";
 import { addDays, dayLabel } from "@/lib/schedule";
 import { BirthdayNotice } from "@/components/BirthdayNotice";
+import { HolidayNotice } from "@/components/HolidayNotice";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ViolationNotice } from "@/components/ViolationNotice";
 import { StaffHome, TrainingLeft } from "@/components/StaffHome";
@@ -165,6 +166,7 @@ function StoreDashboard() {
         desc={storeName ? `Cửa hàng Brewsip ${storeName}` : "Toàn bộ chuỗi Brewsip Coffee"}
       />
       <BirthdayNotice />
+      <HolidayNotice />
       <PushPrompt />
       {!access?.owner && <TrainingLeft />}
       <NoPayNotice />

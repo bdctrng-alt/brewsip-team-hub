@@ -214,6 +214,28 @@ export function parseMultiplier(s: string) {
     .replace(",", ".");
   return /^\d+(\.\d{1,2})?$/.test(t) ? Number(t) : NaN;
 }
+/** 1.5 → "1,5" */
+export const timesText = (n: number) => String(n).replace(".", ",");
+/** SQL 113: what everybody at the store may see of it. */
+export type HolidayDay = Omit<Holiday, "id">;
+export const holidayDaysInput = z.object({ from: z.iso.date(), to: z.iso.date() });
+/** One line per day and multiplier: "Ngày 1/1 (hôm nay): lương giờ x3 ở Cát Linh, Thái Phiên". */
+export function holidayLines(list: HolidayDay[], today: string, withStore: boolean) {
+  const lines = new Map<string, { text: string; stores: string[] }>();
+  for (const h of list) {
+    const k = `${h.day}|${h.multiplier}`;
+    const [, m, d] = h.day.split("-").map(Number);
+    const line = lines.get(k) ?? {
+      text: `Ngày ${d}/${m}${h.day === today ? " (hôm nay)" : ""}: lương giờ x${timesText(h.multiplier)}`,
+      stores: [],
+    };
+    line.stores.push(h.store_name);
+    lines.set(k, line);
+  }
+  return [...lines.values()].map((l) =>
+    withStore ? `${l.text} ở ${l.stores.join(", ")}` : l.text,
+  );
+}
 export const holidaySaveInput = z.object({
   stores: z.array(z.uuid()).min(1, "Chọn ít nhất một cửa hàng").max(50),
   day: z.iso.date("Chọn ngày lễ"),

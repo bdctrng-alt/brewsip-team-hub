@@ -10,6 +10,8 @@ import type {
   advanceSettingsInput,
   advanceStoreInput,
   Holiday,
+  HolidayDay,
+  holidayDaysInput,
   holidaySaveInput,
   MealDay,
   mealDaysInput,
@@ -177,6 +179,14 @@ export async function holidays() {
   if (r.error?.code === "PGRST202") return null;
   fail(r.error, "Không tải được ngày lễ.");
   return r.data as Holiday[] | null;
+}
+/** Holidays at the person's own stores, for everybody; none while SQL 113 is missing. */
+export async function holidayDays(input: z.infer<typeof holidayDaysInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_holiday_days", { _from: input.from, _to: input.to });
+  if (r.error?.code === "PGRST202") return [];
+  fail(r.error, "Không tải được ngày lễ.");
+  return (r.data ?? []) as HolidayDay[];
 }
 export async function holidaySave(input: z.infer<typeof holidaySaveInput>) {
   const { supabase } = await caller();

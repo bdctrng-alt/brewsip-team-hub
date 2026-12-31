@@ -18,6 +18,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { BirthdayNotice } from "@/components/BirthdayNotice";
 import { useChecklistDay } from "@/components/ChecklistDay";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
+import { HolidayNotice } from "@/components/HolidayNotice";
 import { LoadError } from "@/components/LoadError";
 import { MyKpiCard } from "@/components/MyKpiCard";
 import { MyShiftBonusCard } from "@/components/MyShiftBonusCard";
@@ -77,6 +78,7 @@ export function StaffHome() {
       <PageHeader title="Tổng quan" desc={`Hôm nay, ${dayLabel(today)}`} />
       <BirthdayNotice />
       <RevenueDueCard />
+      <HolidayNotice />
       <PushPrompt />
       <TrainingLeft />
       <RegisterReminder today={today} />

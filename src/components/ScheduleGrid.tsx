@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowDown, ArrowUp, ListOrdered, Plus, Star } from "lucide-react";
+import { HolidayMark, useHolidayMarks } from "@/components/HolidayNotice";
 import { Help } from "@/components/Help";
 import { useAttendanceDays } from "@/components/useAttendanceDays";
 import { saveRowOrder } from "@/lib/schedule.functions";
@@ -110,6 +111,7 @@ export function ScheduleGrid({
 }) {
   const days = weekDays(d.week_start);
   const phone = usePhoneDay(days, today);
+  const holiday = useHolidayMarks(d.week_start, store);
   // Real check-in/out only exists up to today; a future week needs no request.
   const last = days[days.length - 1]!;
   const att = useAttendanceDays(store, days[0]!, last < today ? last : today);
@@ -241,6 +243,7 @@ export function ScheduleGrid({
                     {isToday && (
                       <Star className="ml-1 inline size-3.5 fill-current" aria-label="hôm nay" />
                     )}
+                    <HolidayMark times={holiday.get(day)} />
                   </th>
                 );
               })}
@@ -498,9 +501,18 @@ function dayPart(start: string): keyof typeof PART_CLASS {
   return h < 12 ? "sang" : h < 17 ? "chieu" : "toi";
 }
 
-export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
+export function ScheduleView({
+  d,
+  store,
+  today,
+}: {
+  d: ScheduleWeek;
+  store: string;
+  today: string;
+}) {
   const days = weekDays(d.week_start);
   const phone = usePhoneDay(days, today);
+  const holiday = useHolidayMarks(d.week_start, store);
   const withShift = new Set(d.assignments.map((a) => a.employee_id));
   // Same order as Xếp lịch (set by the manager); your own row is highlighted.
   const people = d.employees.filter((e) => withShift.has(e.id));
@@ -547,6 +559,7 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
                     {isToday && (
                       <Star className="ml-1 inline size-3.5 fill-current" aria-label="hôm nay" />
                     )}
+                    <HolidayMark times={holiday.get(day)} />
                     <span className="block text-[11px] font-normal text-muted-foreground">
                       {perDay(day)} ca
                     </span>
