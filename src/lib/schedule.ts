@@ -247,19 +247,24 @@ export type ShiftState =
   | "working" // checked in, shift still running
   | "ontime" // checked in ≤10 min late and checked out
   | "late" // checked in more than 10 minutes late
-  | "open" // shift over, no Ra ca
+  | "open" // more than 10 minutes past the shift end, no Ra ca
   | "absent" // shift over (or started), no Vào ca, no approved leave
   | "leave"; // nghỉ có phép
 export function shiftState(s: {
   started: boolean;
   ended: boolean;
   leave_reason?: string | null;
-  record: { check_in: string | null; check_out: string | null; late: boolean } | null;
+  record: {
+    check_in: string | null;
+    check_out: string | null;
+    late: boolean;
+    forgot_out: boolean;
+  } | null;
 }): ShiftState {
   const r = s.record;
   if (s.leave_reason && !r?.check_in) return "leave";
   if (!r?.check_in) return s.started ? "absent" : "upcoming";
-  if (!r.check_out) return s.ended ? "open" : "working";
+  if (!r.check_out) return r.forgot_out ? "open" : "working";
   return r.late ? "late" : "ontime";
 }
 export const SHIFT_STATE_LABEL: Record<ShiftState, string> = {

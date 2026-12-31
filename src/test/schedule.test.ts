@@ -102,17 +102,20 @@ describe("lịch làm: rảnh theo các ca đã đăng ký", () => {
 
 describe("week grid helpers (Owner 2026-12-18)", () => {
   const base = { started: true, ended: true, leave_reason: null };
-  const rec = (i: string | null, o: string | null, late = false) => ({
+  const rec = (i: string | null, o: string | null, late = false, forgot_out = false) => ({
     check_in: i,
     check_out: o,
     late,
+    forgot_out,
   });
   it("colours each shift by what happened", () => {
     expect(shiftState({ ...base, started: false, ended: false, record: null })).toBe("upcoming");
     expect(shiftState({ ...base, record: null })).toBe("absent");
     expect(shiftState({ ...base, leave_reason: "Ốm", record: null })).toBe("leave");
     expect(shiftState({ ...base, ended: false, record: rec("x", null) })).toBe("working");
-    expect(shiftState({ ...base, record: rec("x", null) })).toBe("open");
+    // Up to 10 minutes past the end the database does not say "quên Ra ca" yet (SQL 116).
+    expect(shiftState({ ...base, record: rec("x", null) })).toBe("working");
+    expect(shiftState({ ...base, record: rec("x", null, false, true) })).toBe("open");
     expect(shiftState({ ...base, record: rec("x", "y") })).toBe("ontime");
     expect(shiftState({ ...base, record: rec("x", "y", true) })).toBe("late");
   });
