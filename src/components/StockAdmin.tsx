@@ -22,6 +22,7 @@ import { jumpTo } from "@/lib/jump";
 import {
   ACTIONS,
   amount,
+  cupsOff,
   num,
   type Action,
   type Change,
@@ -139,7 +140,7 @@ export function StockToday({
   const need = r.need.filter((n) => n.why);
   const blank = r.missing?.length ?? 0;
   const used = usedLines(r).length;
-  const cupsOff = !!r.morning?.lines.some((l) => l.diff);
+  const cupsDiffer = !!r.morning?.lines.some(cupsOff);
 
   const moves = (a: Action): Block | null => {
     const list = d.moves.filter((m) => m.action === a);
@@ -220,10 +221,10 @@ export function StockToday({
     !!r.morning &&
       (!!r.morning.at || isToday || part === "cups") && {
         id: "cups",
-        title: "Cốc lẻ: sáng so với tối",
-        value: !r.morning.at ? "Chưa đếm" : cupsOff ? "Có lệch" : "Xem",
+        title: "Cốc: sáng so với tối",
+        value: !r.morning.at ? "Chưa đếm" : cupsDiffer ? "Có lệch" : "Xem",
         muted: !r.morning.at,
-        alert: cupsOff,
+        alert: cupsDiffer,
         // Inside, the comparison itself carries the mark.
         jump: "cup_diff",
         body: (

@@ -11,7 +11,7 @@ import {
   countBlocks,
   logInput,
   logText,
-  looseItems,
+  cupItems,
   moved,
   mustWeigh,
   netAmount,
@@ -70,7 +70,7 @@ describe("Kho", () => {
     expect(entryState(i("gói", "g", true), { qty: "1,5", sub: "20" })).toBe("part");
     const cup = { id: "c", ...i("dây", "cái", true) } as Item;
     const morning = { items: ["c"] } as NonNullable<StockDay["morning"]>;
-    const loose = looseItems({ items: [cup], morning })[0];
+    const loose = cupItems({ items: [cup], morning })[0];
     expect(entryState(loose!, { qty: "1,5", sub: "" })).toBe("part");
     expect(amount({ qty: 1.25, sub: 0, unit: "gói", sub_unit: null })).toBe("1,25 gói");
   });

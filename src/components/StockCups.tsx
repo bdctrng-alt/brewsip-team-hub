@@ -10,7 +10,7 @@ import { useSave } from "./useSave";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { dm, dmhm } from "@/lib/checklist";
-import { num, type CupDay } from "@/lib/stock";
+import { morningText, type CupDay } from "@/lib/stock";
 import { getCupDays, handleCups } from "@/lib/stock.functions";
 
 function useCupDays(store: string) {
@@ -23,13 +23,11 @@ function useCupDays(store: string) {
     retry: false,
   });
 }
-/** "Cốc M thiếu 7, Cốc L dư 2" */
+/** "Cốc M thiếu 7 cái; Cốc L dư 2 cái" */
 const offBy = (x: CupDay) =>
-  x.lines
-    .map((l) => `${l.item} ${l.diff < 0 ? "thiếu" : "dư"} ${num(Math.abs(l.diff))}`)
-    .join(", ");
+  x.lines.map((l) => `${l.item} ${morningText(l).toLowerCase()}`).join("; ");
 
-/** Every morning the loose cups did not match, by how much, and what the manager did (Owner 2026-12-31). */
+/** Every morning the cups did not match, by how much, and what the manager did (Owner 2026-12-31). */
 export function CupDays({ store, onDate }: { store: string; onDate: (d: string) => void }) {
   const q = useCupDays(store);
   if (q.error) return <LoadError text={q.error.message} onRetry={() => void q.refetch()} />;

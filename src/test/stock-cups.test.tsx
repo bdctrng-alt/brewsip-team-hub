@@ -35,7 +35,7 @@ it("lists each day, how much it was off and what the manager did", async () => {
   const onDate = vi.fn();
   show(<CupDays store="s" onDate={onDate} />);
   expect(await screen.findByText("2 ngày")).toBeInTheDocument();
-  expect(screen.getAllByText("Cốc M thiếu 7, Cốc L dư 2")).toHaveLength(2);
+  expect(screen.getAllByText("Cốc M thiếu 7 cái; Cốc L dư 2 cái")).toHaveLength(2);
   expect(screen.getByText("Chưa ghi xử lý")).toBeInTheDocument();
   expect(screen.getByText("Đã xử lý: Đã nhắc Khải (Tâm)")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /29\/12/ }));
