@@ -62,16 +62,30 @@ beforeEach(() => {
 });
 function Days() {
   const [date, setDate] = useState<string>();
-  return <StockToday store="s" date={date} first="in" onDate={setDate} />;
+  const [part, setPart] = useState<string>();
+  return (
+    <StockToday
+      store="s"
+      date={date}
+      part={part}
+      onPart={setPart}
+      onDate={(d, p) => {
+        setDate(d);
+        setPart(p);
+      }}
+    />
+  );
 }
 
-it("Quản lý sees what came in, also from a bill; the row stays open on the day before", async () => {
+it("Quản lý sees what came in, also from a bill; the opened part stays open on the day before", async () => {
   show(<Days />);
-  expect((await screen.findByLabelText("Sửa Sữa tươi")).closest("details")?.open).toBe(true);
+  fireEvent.click(await screen.findByRole("button", { name: /Hàng đã nhập/ }));
+  await screen.findByLabelText("Sửa Sữa tươi");
   fireEvent.click(screen.getByRole("button", { name: "Ngày trước" }));
-  const other = await screen.findByLabelText("Sửa Cốc giấy");
-  expect(other.closest("details")?.open).toBe(true);
+  await screen.findByLabelText("Sửa Cốc giấy");
   expect(screen.queryByText("Sữa tươi")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Quay lại Xem kho" }));
+  await screen.findByRole("button", { name: /Hàng đã nhập/ });
 });
 it("the shift sees today only; the way to earlier days is for Quản lý", () => {
   const onDays = vi.fn();

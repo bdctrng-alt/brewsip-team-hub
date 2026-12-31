@@ -159,7 +159,7 @@ function SortItems({
           </ul>
         </section>
       ))}
-      <div className="sticky bottom-0 -mx-4 flex gap-2 border-t bg-background p-4">
+      <div className="sticky bottom-[var(--bottom-bar)] -mx-4 flex gap-2 border-t bg-background p-4">
         <Button
           className="h-12 flex-1"
           disabled={save.pending}

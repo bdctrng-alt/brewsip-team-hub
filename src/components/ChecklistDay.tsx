@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Camera, Check, ChevronDown, Clock, Snowflake } from "lucide-react";
 import { useAuth } from "./AuthProvider";
+import { Help } from "./Help";
 import { LoadError } from "./LoadError";
 import { FileUpload, OperationError, PrivateFile } from "./OperationalUI";
 import { Button } from "./ui/button";
@@ -272,8 +273,8 @@ function ShortList({ tasks, d }: { tasks: Task[]; d: Day }) {
 
 function Tile({ label, value, tone = "" }: { label: string; value: ReactNode; tone?: string }) {
   return (
-    <div className="rounded-xl border bg-card p-3">
-      <p className="text-xs text-muted-foreground">{label}</p>
+    <div className="flex flex-col justify-between gap-1 rounded-xl border bg-card p-3">
+      <p className="text-[13px] leading-tight text-muted-foreground">{label}</p>
       <p className={`text-2xl font-bold tabular-nums ${tone}`}>{value}</p>
     </div>
   );
@@ -285,24 +286,17 @@ function ManagerDay({ d }: { d: Day }) {
   return (
     <>
       <section
-        className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
+        className="mb-4 grid grid-cols-3 gap-2 lg:grid-cols-6"
         aria-label="Tổng quan checklist"
       >
-        <Tile label="Tổng số việc trong ngày" value={n.total} />
+        <Tile label="Tổng số việc" value={n.total} />
         <Tile label="Đã xong" value={n.done} tone="text-green-700" />
         <Tile label="Chưa xong" value={n.open} />
         <Tile label="Đang tồn đọng" value={n.backlog} tone={n.backlog ? "text-amber-700" : ""} />
         <Tile label="Ca khác làm trước" value={n.early} tone="text-teal-700" />
         <Tile label="Chờ kết luận" value={n.review} tone={n.review ? "text-violet-700" : ""} />
       </section>
-      <section className="mb-5 grid gap-2 md:grid-cols-3" aria-label="Mức độ bận từng ca">
-        {d.slots.map((s) => (
-          <SlotCard key={s.slot} s={s} tasks={d.tasks.filter((t) => ofSlot(t, d.date, s.slot))} />
-        ))}
-        <p className="text-xs text-muted-foreground md:col-span-3">
-          Số người chỉ để tham khảo khi xem lý do chưa xong, không tự miễn trách nhiệm.
-        </p>
-      </section>
+      <BySlot d={d} />
       {backlog.length > 0 && (
         <Section
           title={`Việc tồn từ hôm trước (${backlog.length})`}
@@ -311,70 +305,88 @@ function ManagerDay({ d }: { d: Day }) {
           <ShortList tasks={backlog} d={d} />
         </Section>
       )}
-      <BySlot d={d} />
     </>
   );
 }
 const ofSlot = (t: Task, date: string, slot: Slot) =>
   t.origin_date === date && t.origin_slot === slot;
 
-function SlotCard({ s, tasks }: { s: SlotInfo; tasks: Task[] }) {
-  const all = tasks.filter((t) => t.status !== "cancelled");
-  const done = all.filter(isDone).length;
-  return (
-    <div className="rounded-xl border bg-card p-3 text-sm">
-      <p className="flex items-baseline justify-between font-semibold">
-        {SLOTS[s.slot]}
-        <span className="text-xs font-normal text-muted-foreground">
-          {s.start}–{s.end}
-        </span>
-      </p>
-      <div
-        className="my-2 h-2 overflow-hidden rounded-full bg-muted"
-        role="img"
-        aria-label={`Xong ${done} trong ${all.length} việc`}
-      >
-        <div
-          className="h-full bg-green-600"
-          style={{ width: `${all.length ? (done / all.length) * 100 : 0}%` }}
-        />
-      </div>
-      <p>
-        Xong {done}/{all.length} việc
-      </p>
-      <p>
-        Nhân viên: {s.present} người đã chấm công
-        {s.scheduled ? ` / ${s.scheduled} người trong lịch` : ""}
-      </p>
-      {s.busy && <p className="font-medium text-amber-800">Ca đã báo khách đông</p>}
-    </div>
-  );
-}
-
+/** One line per shift; the shift of this hour opens by itself, the others on a tap. */
 function BySlot({ d }: { d: Day }) {
+  const shifts = d.slots
+    .map((s) => ({ s, list: sortTasks(d.tasks.filter((t) => ofSlot(t, d.date, s.slot))) }))
+    .filter((x) => x.list.length > 0);
   return (
     <>
-      {d.slots.map((s) => {
-        const list = sortTasks(d.tasks.filter((t) => ofSlot(t, d.date, s.slot)));
-        if (!list.length) return null;
-        return (
-          <Section
-            key={s.slot}
-            title={`Checklist ${SLOTS[s.slot].toLowerCase()}`}
-            note={`Xong ${list.filter(isDone).length}/${list.filter((t) => t.status !== "cancelled").length} việc`}
-          >
-            {list.map((t) => (
-              <TaskCard key={t.id} t={t} d={d} />
-            ))}
-          </Section>
-        );
-      })}
+      <div className="mb-5 space-y-2">
+        {shifts.map(({ s, list }) => (
+          <SlotFold key={s.slot} s={s} list={list} d={d} />
+        ))}
+        {d.can_report && shifts.length > 0 && (
+          <Help title="Số người trong ca dùng để làm gì?">
+            <p>Chỉ để tham khảo khi xem lý do chưa xong, không tự miễn trách nhiệm.</p>
+          </Help>
+        )}
+      </div>
       {d.has_templates && !d.tasks.length && (
         <p className="rounded-xl border p-6 text-center text-muted-foreground">
           Ngày này không có việc nào.
         </p>
       )}
     </>
+  );
+}
+
+function SlotFold({ s, list, d }: { s: SlotInfo; list: Task[]; d: Day }) {
+  // Kept from the first look, so the list does not close by itself when the next shift starts.
+  const [open, setOpen] = useState(d.date === d.today && d.now_slot === s.slot);
+  const all = list.filter((t) => t.status !== "cancelled");
+  const done = all.filter(isDone).length;
+  return (
+    <section className="rounded-xl border bg-card" aria-label={`Checklist ${SLOTS[s.slot]}`}>
+      <button
+        type="button"
+        aria-expanded={open}
+        className="block w-full p-3 text-left"
+        onClick={() => setOpen(!open)}
+      >
+        <span className="flex items-baseline gap-2">
+          <span className="font-semibold">{SLOTS[s.slot]}</span>
+          <span className="flex-1 text-sm text-muted-foreground">
+            {s.start}–{s.end}
+          </span>
+          <span className="text-sm font-medium">
+            Xong {done}/{all.length} việc
+          </span>
+          <ChevronDown
+            aria-hidden
+            className={`size-4 self-center text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+          />
+        </span>
+        <span className="my-2 block h-2 overflow-hidden rounded-full bg-muted">
+          <span
+            className="block h-full bg-green-600"
+            style={{ width: `${all.length ? (done / all.length) * 100 : 0}%` }}
+          />
+        </span>
+        {d.can_report && (
+          <span className="block text-sm text-muted-foreground">
+            {s.present} người đã chấm công
+            {s.scheduled ? ` / ${s.scheduled} người trong lịch` : ""}
+          </span>
+        )}
+        {s.busy && (
+          <span className="block text-sm font-medium text-amber-800">Ca đã báo khách đông</span>
+        )}
+      </button>
+      {open && (
+        <div className="space-y-2 px-3 pb-3">
+          {list.map((t) => (
+            <TaskCard key={t.id} t={t} d={d} inShift />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -407,7 +419,18 @@ function Section({
 type Panel = "done" | "block" | "explain" | "detail" | null;
 
 /** ahead: listed under its own shift as optional work, so no shift label and nothing to report. */
-export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boolean }) {
+export function TaskCard({
+  t,
+  d,
+  ahead = false,
+  inShift = false,
+}: {
+  t: Task;
+  d: Day;
+  ahead?: boolean;
+  /** Listed under the name of its own shift, so the shift is not repeated on the card. */
+  inShift?: boolean;
+}) {
   const [panel, setPanel] = useState<Panel>(null);
   const { act, pending, error } = useTaskAction((r) => {
     setPanel(null);
@@ -463,7 +486,7 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
             {isOld(t) && (
               <span className={`${CHIP} bg-red-600 text-white`}>Tồn quá lâu, báo quản lý</span>
             )}
-            {away && !ahead && !(isOpen(t) && first) && (
+            {away && !ahead && !inShift && !(isOpen(t) && first) && (
               <span className={`${CHIP} bg-muted`}>
                 Của {SLOTS[t.origin_slot].toLowerCase()}
                 {t.origin_date !== d.today ? ` ${dm(t.origin_date)}` : ""}
@@ -546,40 +569,40 @@ export function TaskCard({ t, d, ahead = false }: { t: Task; d: Day; ahead?: boo
               {x.note ? ` (${x.note})` : ""}
             </p>
           ))}
+          <div className="-mb-2 -ml-3 mt-0.5 flex flex-wrap">
+            {d.can_perform && open && !locked && !ahead && !t.block_reason && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="min-h-10 px-3 font-medium text-primary"
+                disabled={pending}
+                onClick={() => setPanel(panel === "block" ? null : "block")}
+              >
+                Chưa làm được
+              </Button>
+            )}
+            {d.can_perform && (missing || addTo) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="min-h-10 px-3 font-medium text-primary"
+                disabled={pending}
+                onClick={() => setPanel(panel === "explain" ? null : "explain")}
+              >
+                {addTo ? "Bổ sung lý do" : "Ghi lý do"}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-10 px-3 font-medium text-muted-foreground"
+              onClick={() => setPanel("detail")}
+              aria-label={`Chi tiết: ${t.label}`}
+            >
+              Chi tiết
+            </Button>
+          </div>
         </div>
-      </div>
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {d.can_perform && open && !locked && !ahead && !t.block_reason && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="min-h-11 px-3"
-            disabled={pending}
-            onClick={() => setPanel(panel === "block" ? null : "block")}
-          >
-            Chưa làm được
-          </Button>
-        )}
-        {d.can_perform && (missing || addTo) && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="min-h-11 px-3"
-            disabled={pending}
-            onClick={() => setPanel(panel === "explain" ? null : "explain")}
-          >
-            {addTo ? "Bổ sung lý do" : "Ghi lý do"}
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="min-h-11 px-3"
-          onClick={() => setPanel("detail")}
-          aria-label={`Chi tiết: ${t.label}`}
-        >
-          Chi tiết
-        </Button>
       </div>
       {panel !== "detail" && error && <OperationError error={error} />}
       {panel === "done" && (

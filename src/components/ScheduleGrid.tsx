@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowDown, ArrowUp, ListOrdered, Plus, Star } from "lucide-react";
+import { Help } from "@/components/Help";
 import { useAttendanceDays } from "@/components/useAttendanceDays";
 import { saveRowOrder } from "@/lib/schedule.functions";
 import type { DayShift } from "@/lib/attendance";
@@ -198,24 +199,26 @@ export function ScheduleGrid({
         )}
         {orderErr && <span className="text-sm text-red-700">{orderErr}</span>}
       </div>
-      <div className="flex flex-wrap gap-2 text-xs">
-        {(["upcoming", "working", "ontime", "late", "open", "leave"] as const).map((s) => (
-          <span key={s} className={`rounded-md border px-2 py-0.5 ${STATE_CLASS[s]}`}>
-            {s === "open" ? "Quên Ra ca / vắng" : SHIFT_STATE_LABEL[s]}
+      <Help title="Màu của ca nghĩa là gì?">
+        <div className="flex flex-wrap gap-2 text-xs">
+          {(["upcoming", "working", "ontime", "late", "open", "leave"] as const).map((s) => (
+            <span key={s} className={`rounded-md border px-2 py-0.5 ${STATE_CLASS[s]}`}>
+              {s === "open" ? "Quên Ra ca / vắng" : SHIFT_STATE_LABEL[s]}
+            </span>
+          ))}
+          <span className={`rounded-md border px-2 py-0.5 ${STATE_CLASS.new}`}>
+            Mới xếp, chưa lưu
           </span>
-        ))}
-        <span className={`rounded-md border px-2 py-0.5 ${STATE_CLASS.new}`}>
-          Mới xếp, chưa lưu
-        </span>
-        {suggested.size > 0 && (
-          <span className={`rounded-md border px-2 py-0.5 ${STATE_CLASS.suggested}`}>
-            App gợi ý, chưa lưu
+          {suggested.size > 0 && (
+            <span className={`rounded-md border px-2 py-0.5 ${STATE_CLASS.suggested}`}>
+              App gợi ý, chưa lưu
+            </span>
+          )}
+          <span className="px-1 py-0.5 text-muted-foreground">
+            “ngoài giờ ĐK” = xếp vào giờ người đó không đăng ký
           </span>
-        )}
-        <span className="px-1 py-0.5 text-muted-foreground">
-          “ngoài giờ ĐK” = xếp vào giờ người đó không đăng ký
-        </span>
-      </div>
+        </div>
+      </Help>
       {phone.tabs}
       <div className="overflow-x-auto rounded-xl border bg-card">
         <table
@@ -509,17 +512,19 @@ export function ScheduleView({ d, today }: { d: ScheduleWeek; today: string }) {
     d.assignments.filter((a) => a.date === day && !a.leave_reason).length;
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2 text-xs">
-        {(["sang", "chieu", "toi"] as const).map((p) => (
-          <span key={p} className={`rounded-md border px-2 py-0.5 ${PART_CLASS[p]}`}>
-            {PART_LABEL[p]}
+      <Help title="Màu của ca nghĩa là gì?">
+        <div className="flex flex-wrap gap-2 text-xs">
+          {(["sang", "chieu", "toi"] as const).map((p) => (
+            <span key={p} className={`rounded-md border px-2 py-0.5 ${PART_CLASS[p]}`}>
+              {PART_LABEL[p]}
+            </span>
+          ))}
+          <span className={`rounded-md border px-2 py-0.5 ${STATE_CLASS.leave}`}>Nghỉ phép</span>
+          <span className="px-1 py-0.5 text-muted-foreground">
+            “xếp thêm” = ca ngoài giờ người đó đã đăng ký
           </span>
-        ))}
-        <span className={`rounded-md border px-2 py-0.5 ${STATE_CLASS.leave}`}>Nghỉ phép</span>
-        <span className="px-1 py-0.5 text-muted-foreground">
-          “xếp thêm” = ca ngoài giờ người đó đã đăng ký
-        </span>
-      </div>
+        </div>
+      </Help>
       {phone.tabs}
       <div className="overflow-x-auto rounded-xl border bg-card">
         <table

@@ -27,6 +27,8 @@ import { localDate } from "@/lib/performance";
 import { can } from "@/lib/access";
 import { useAuth } from "@/components/AuthProvider";
 import { useStore } from "@/components/StoreContext";
+import { DayNav } from "@/components/StockDayNav";
+import { Help } from "@/components/Help";
 import { LoadError } from "@/components/LoadError";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -74,44 +76,19 @@ export function ShiftRevenueTab() {
   const [y, m] = date.split("-");
   return (
     <section aria-label="Doanh thu ca" className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Cuối ngày, Trưởng ca xem doanh thu từng ca trên FABi rồi nhập vào đây, Quản lý trở lên kiểm
-        tra và duyệt. Chỉ số đã duyệt mới được tính. Ca đạt mục tiêu thì mỗi bạn làm ca được cộng
-        10.000 đ cho mỗi giờ làm trong ca đó, tối đa {vnd(d?.shift_bonus ?? 50000)}, vào lương cuối
-        tháng (nếu làm xong việc được giao và không có vi phạm trong ca). Thưởng ca tính từ
-        01/01/2027.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          aria-label="Ngày hôm trước"
-          onClick={() => valid && setDate(addDays(date, -1))}
-        >
-          <ChevronLeft className="size-4" /> Hôm trước
-        </Button>
-        <Input
-          aria-label="Ngày"
-          type="date"
-          className="w-44"
-          value={date}
-          max={today}
-          onChange={(e) => setDate(e.target.value)}
-        />
-        <Button
-          variant="outline"
-          aria-label="Ngày hôm sau"
-          disabled={!valid || date >= today}
-          onClick={() => setDate(addDays(date, 1))}
-        >
-          Hôm sau <ChevronRight className="size-4" />
-        </Button>
-        {date !== today && (
-          <Button variant="ghost" onClick={() => setDate(today)}>
-            Hôm nay
-          </Button>
-        )}
-        {valid && <span className="text-sm text-muted-foreground">{weekday(date)}</span>}
-      </div>
+      <Help title="Nhập thế nào, thưởng ra sao?">
+        <ul className="list-disc space-y-1 pl-4">
+          <li>Cuối ngày, Trưởng ca xem doanh thu từng ca trên FABi rồi nhập vào đây.</li>
+          <li>Quản lý trở lên kiểm tra và duyệt. Chỉ số đã duyệt mới được tính.</li>
+          <li>
+            Ca đạt mục tiêu thì mỗi bạn làm ca được cộng 10.000 đ cho mỗi giờ làm trong ca đó, tối
+            đa {vnd(d?.shift_bonus ?? 50000)}, vào lương cuối tháng (nếu làm xong việc được giao và
+            không có vi phạm trong ca).
+          </li>
+          <li>Thưởng ca tính từ 01/01/2027.</li>
+        </ul>
+      </Help>
+      <DayNav date={date} today={today} onDate={setDate} />
       {q.isPending && valid && <p role="status">Đang tải…</p>}
       {q.error && <LoadError text={q.error.message} onRetry={() => void q.refetch()} />}
       {d && (
@@ -331,17 +308,19 @@ function RevenueSummary({
   });
   const rows = q.data?.rows ?? [];
   const sum = summarize(rows, slot);
-  const days = [...new Set(rows.map((r) => r.date))].reverse();
+  // Days nobody typed are counted in the line above; a month of dashes hides the figures.
+  const all = [...new Set(rows.map((r) => r.date))].reverse();
+  const days = all.filter((d) => rows.some((r) => r.date === d && r.revenue !== null));
   const cell = (d: string, s: Slot) => rows.find((r) => r.date === d && r.slot === s);
   const shown: Slot[] = slot === "all" ? [...SLOTS] : [slot];
   return (
     <section aria-label="Doanh thu theo tuần, tháng" className="rounded-xl border bg-card p-4">
       <h3 className="mb-2 font-semibold">Xem doanh thu theo tuần / tháng</h3>
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="mb-2 grid grid-cols-2 gap-2 sm:flex">
         {(Object.keys(PERIOD_LABEL) as Period[]).map((p) => (
           <Button
             key={p}
-            size="sm"
+            className="min-h-11"
             variant={p === period ? "default" : "outline"}
             onClick={() => setPeriod(p)}
           >
@@ -349,11 +328,11 @@ function RevenueSummary({
           </Button>
         ))}
       </div>
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="mb-3 grid grid-cols-4 gap-2 sm:flex">
         {(["all", ...SLOTS] as const).map((s) => (
           <Button
             key={s}
-            size="sm"
+            className="min-h-11 px-2 sm:px-4"
             variant={s === slot ? "default" : "outline"}
             onClick={() => setSlot(s)}
           >
@@ -376,8 +355,14 @@ function RevenueSummary({
             {sum.pending ? ` · ${sum.pending} ca chờ duyệt (chưa cộng)` : ""}
             {sum.missing ? ` · ${sum.missing} ca chưa nhập` : ""}
           </p>
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-sm">
+          {days.length === 0 && (
+            <p className="mt-3 rounded-lg bg-muted p-3 text-sm">Chưa có ngày nào nhập doanh thu.</p>
+          )}
+          {days.length < all.length && days.length > 0 && (
+            <p className="mt-3 text-sm text-muted-foreground">Chỉ hiện các ngày đã nhập.</p>
+          )}
+          <div className={`mt-3 overflow-x-auto ${days.length ? "" : "hidden"}`}>
+            <table className="w-full whitespace-nowrap text-[13px] sm:text-sm">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
                   <th className="py-1 pr-2 font-medium">Ngày</th>
@@ -401,7 +386,7 @@ function RevenueSummary({
                       <td className="py-1 pr-2">
                         <button
                           type="button"
-                          className="underline-offset-2 hover:underline"
+                          className="min-h-9 text-primary underline-offset-2 hover:underline"
                           onClick={() => onPick(d)}
                         >
                           {weekday(d)} {dayText(d).slice(0, 5)}
@@ -415,7 +400,7 @@ function RevenueSummary({
                       {slot === "all" && (
                         <td className="py-1 text-right font-medium">
                           {cells.some((c) => c?.revenue != null && c.status !== "pending")
-                            ? vnd(dayTotal)
+                            ? bare(dayTotal)
                             : "–"}
                         </td>
                       )}
@@ -431,10 +416,13 @@ function RevenueSummary({
   );
 }
 
+/** In the table: no "đ" behind every figure, so four columns fit a phone. */
+const bare = (n: number) => vnd(n).replace(/\s*đ$/, "");
+
 function Amount({ c }: { c: ShiftRevenueRangeRow | undefined }) {
   if (!c || c.revenue === null) return <span className="text-muted-foreground">–</span>;
   if (c.status === "pending")
-    return <span className="text-amber-700">{vnd(c.revenue)} (chờ duyệt)</span>;
+    return <span className="text-amber-700">{bare(c.revenue)} (chờ duyệt)</span>;
   const ok = c.revenue >= c.target;
-  return <span className={ok ? "text-green-700" : undefined}>{vnd(c.revenue)}</span>;
+  return <span className={ok ? "text-green-700" : undefined}>{bare(c.revenue)}</span>;
 }

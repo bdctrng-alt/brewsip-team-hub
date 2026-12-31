@@ -6,10 +6,13 @@ import { addDays, dayLabel, shortDate } from "@/lib/schedule";
 export function DayNav({
   date,
   today,
+  future = false,
   onDate,
 }: {
   date: string;
   today: string;
+  /** Also the days to come. */
+  future?: boolean;
   onDate: (d: string) => void;
 }) {
   const near = date === today ? "Hôm nay" : date === addDays(today, -1) ? "Hôm qua" : "";
@@ -35,7 +38,7 @@ export function DayNav({
             aria-label="Chọn ngày"
             className="absolute inset-0 size-full cursor-pointer opacity-0"
             value={date}
-            max={today}
+            max={future ? undefined : today}
             onClick={(e) => {
               try {
                 e.currentTarget.showPicker();
@@ -50,7 +53,7 @@ export function DayNav({
           variant="outline"
           className="size-12 shrink-0 px-0"
           aria-label="Ngày sau"
-          disabled={date >= today}
+          disabled={!future && date >= today}
           onClick={() => onDate(addDays(date, 1))}
         >
           <ChevronRight />

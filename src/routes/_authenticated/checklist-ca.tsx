@@ -14,6 +14,8 @@ import { kinds, weekdayText, type Template } from "@/lib/operations";
 import { TemplateForm } from "@/components/ChecklistForms";
 import { OperationError, Pagination, useOperationalWrite } from "@/components/OperationalUI";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { DayNav } from "@/components/StockDayNav";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChecklistDay, useChecklistDay } from "@/components/ChecklistDay";
 import { ChecklistBacklog } from "@/components/ChecklistBacklog";
 import { MorningReminder } from "@/components/StockMorning";
@@ -108,38 +110,35 @@ function Checklists() {
       <PickStoreNotice what="xem và làm checklist" />
       {!manager && <MorningReminder store={store} />}
       {tabs.length > 1 && (
-        <nav className="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Các mục của checklist">
-          {tabs.map(([k, v]) => (
-            <Button
-              key={k}
-              className="min-h-11 shrink-0"
-              variant={tab === k ? "default" : "outline"}
-              aria-current={tab === k ? "page" : undefined}
-              onClick={() => void navigate({ search: { tab: k } })}
-            >
-              {v}
-              {k === "ton-dong" && !!waiting && (
-                <span className="ml-1 rounded-full bg-violet-600 px-2 text-xs text-white">
-                  {waiting}
-                </span>
-              )}
-            </Button>
-          ))}
-        </nav>
+        <Tabs
+          activationMode="manual"
+          value={tab}
+          onValueChange={(k) => void navigate({ search: { tab: k } })}
+        >
+          <TabsList className="mb-4" aria-label="Các mục của checklist">
+            {tabs.map(([k, v]) => (
+              <TabsTrigger key={k} value={k}>
+                {v}
+                {k === "ton-dong" && !!waiting && (
+                  <span className="ml-1 rounded-full bg-violet-600 px-2 text-xs text-white">
+                    {waiting}
+                  </span>
+                )}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
       )}
       {tab === "today" && store !== "all" && (
         <>
           {reports && (
-            <Input
-              type="date"
-              aria-label="Xem ngày"
-              className="mb-4 h-11 max-w-44"
-              value={date}
-              max={localDate()}
-              onChange={(e) =>
-                e.target.value && void navigate({ search: { tab: "today", date: e.target.value } })
-              }
-            />
+            <div className="mb-4">
+              <DayNav
+                date={date}
+                today={localDate()}
+                onDate={(d) => void navigate({ search: { tab: "today", date: d } })}
+              />
+            </div>
           )}
           <ChecklistDay store={store} {...(date !== localDate() ? { date } : {})} />
         </>

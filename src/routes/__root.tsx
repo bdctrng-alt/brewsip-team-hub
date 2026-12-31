@@ -151,7 +151,10 @@ function RootComponent() {
       <AuthProvider>
         <Outlet />
       </AuthProvider>
-      <Toaster position="bottom-center" />
+      <Toaster
+        position="bottom-center"
+        mobileOffset={{ bottom: "calc(var(--bottom-bar) + 0.75rem)" }}
+      />
     </QueryClientProvider>
   );
 }

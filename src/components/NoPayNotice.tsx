@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronRight, Wallet } from "lucide-react";
+import { ChevronDown, ChevronRight, Wallet } from "lucide-react";
 import { getNoPay } from "@/lib/overview.functions";
 import { useAuth } from "@/components/AuthProvider";
 import { useStore } from "@/components/StoreContext";
@@ -21,14 +21,20 @@ export function NoPayNotice() {
   // Only a reminder: when it cannot be read, Tổng quan simply goes without it.
   if (!q.data?.length) return null;
   return (
-    <section
+    // One line until it is tapped: the names pushed the whole Tổng quan off the screen.
+    <details
       aria-label="Chưa nhập lương"
-      className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:bg-amber-950/30"
+      className="group mb-4 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30"
     >
-      <h2 className="mb-2 flex items-center gap-2 font-semibold">
-        <Wallet className="size-5" /> {q.data.length} người chưa nhập lương
-      </h2>
-      <ul className="divide-y rounded-lg border bg-card">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 py-2 font-semibold [&::-webkit-details-marker]:hidden">
+        <Wallet aria-hidden className="size-5 shrink-0" />
+        <span className="flex-1">{q.data.length} người chưa nhập lương</span>
+        <ChevronDown
+          aria-hidden
+          className="size-4 shrink-0 transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <ul className="mx-4 mb-4 divide-y rounded-lg border bg-card">
         {q.data.map((e) => (
           <li key={e.id}>
             <button
@@ -50,6 +56,6 @@ export function NoPayNotice() {
           </li>
         ))}
       </ul>
-    </section>
+    </details>
   );
 }

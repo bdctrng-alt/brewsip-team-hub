@@ -17,7 +17,7 @@ export const Route = createFileRoute("/_authenticated/kho")({
     tab: z.string().optional(),
     date: z.string().optional(),
     bu: z.boolean().optional(),
-    /** The row that opens in Xem kho. */
+    /** The part on screen in Xem kho; none = all of them as tiles. */
     mo: z.string().optional(),
   }),
   head: () => ({
@@ -139,8 +139,11 @@ function Stock() {
                 key={store}
                 store={store}
                 date={date}
-                first={search.mo}
-                onDate={(x) => void navigate({ search: { tab: "hom-nay", date: x } })}
+                part={search.mo}
+                onDate={(x, mo) => void navigate({ search: { tab: "hom-nay", date: x, mo } })}
+                onPart={(mo) => {
+                  void navigate({ search: { tab: "hom-nay", date, mo } });
+                }}
               />
             )}
             {part && (

@@ -42,6 +42,7 @@ import { ScheduleGrid, ScheduleView } from "@/components/ScheduleGrid";
 import { AttendanceTab } from "@/components/AttendanceAdmin";
 import { RegisterReminder } from "@/components/RegisterReminder";
 import { RequestsNotice, ShiftRequestsTab } from "@/components/ShiftRequests";
+import { Help } from "@/components/Help";
 import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
@@ -123,15 +124,53 @@ function SchedulePage() {
     queryFn: () => fetchWeek({ data: { store, week } }),
     enabled: !!access && !!store && store !== "all",
     retry: false,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === store ? prev : undefined),
   });
   const go = (w: string) => navigate({ search: (p) => ({ ...p, week: w }) });
   const d = q.data;
+  // While another week loads, the tabs and the week stay in place and only the content waits.
+  const fresh = !!d && !q.isPlaceholderData;
+  const weekNav = (
+    <div className="mb-4 max-w-xl space-y-2" role="group" aria-label="Chọn tuần">
+      <div className="flex items-center gap-2">
+        <Button
+          variant="outline"
+          className="size-12 shrink-0 px-0"
+          aria-label="Tuần trước"
+          onClick={() => go(addDays(week, -7))}
+        >
+          <ChevronLeft />
+        </Button>
+        <span className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-md border bg-card px-2 text-center">
+          <span>
+            {week === thisWeek && <b>Tuần này, </b>}
+            {week === nextWeek && <b>Tuần sau, </b>}
+            {week !== thisWeek && week !== nextWeek && "Tuần "}
+            {weekLabel(week)}
+          </span>
+        </span>
+        <Button
+          variant="outline"
+          className="size-12 shrink-0 px-0"
+          aria-label="Tuần sau"
+          onClick={() => go(addDays(week, 7))}
+        >
+          <ChevronRight />
+        </Button>
+      </div>
+      {week !== thisWeek && (
+        <Button variant="link" className="h-11 w-full" onClick={() => go(thisWeek)}>
+          Quay về tuần này
+        </Button>
+      )}
+    </div>
+  );
   const defaultTab = d?.can_manage ? "xep-lich" : "lich";
   const tab = s.tab || defaultTab;
 
   return (
     <>
-      <PageHeader title="Lịch làm" desc="Đăng ký ca, xếp lịch và xem lịch làm theo tuần" />
+      <PageHeader title="Lịch làm" desc="Đăng ký ca, xếp lịch, xem lịch theo tuần" />
       <PickStoreNotice what="xem lịch làm" />
       <RegisterReminder
         today={today}
@@ -139,40 +178,8 @@ function SchedulePage() {
       />
       {store !== "all" && (
         <>
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Tuần trước"
-              onClick={() => go(addDays(week, -7))}
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
-            <span className="min-w-40 text-center font-semibold">Tuần {weekLabel(week)}</span>
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Tuần sau"
-              onClick={() => go(addDays(week, 7))}
-            >
-              <ChevronRight className="size-4" />
-            </Button>
-            <Button
-              variant={week === thisWeek ? "default" : "outline"}
-              size="sm"
-              onClick={() => go(thisWeek)}
-            >
-              Tuần này
-            </Button>
-            <Button
-              variant={week === nextWeek ? "default" : "outline"}
-              size="sm"
-              onClick={() => go(nextWeek)}
-            >
-              Tuần sau
-            </Button>
-          </div>
-          {q.isLoading && <p className="text-sm text-muted-foreground">Đang tải…</p>}
+          {!d && weekNav}
+          {!fresh && !q.error && <p className="text-sm text-muted-foreground">Đang tải…</p>}
           {q.error && <p role="alert">{q.error.message}</p>}
           {d && tab !== "xin-nghi" && (
             <RequestsNotice
@@ -187,7 +194,7 @@ function SchedulePage() {
               value={tab}
               onValueChange={(v) => navigate({ search: (p) => ({ ...p, tab: v as never }) })}
             >
-              <TabsList className="mb-4 flex-wrap">
+              <TabsList className="mb-4">
                 {d.my_employee_id && <TabsTrigger value="dang-ky">Đăng ký ca</TabsTrigger>}
                 {d.can_manage && <TabsTrigger value="xep-lich">Xếp lịch</TabsTrigger>}
                 <TabsTrigger value="lich">Lịch làm</TabsTrigger>
@@ -197,48 +204,54 @@ function SchedulePage() {
                 {d.can_manage && <TabsTrigger value="cham-cong">Duyệt công</TabsTrigger>}
                 {d.can_manage && <TabsTrigger value="khung-ca">Khung ca</TabsTrigger>}
               </TabsList>
-              <TabsContent value="dang-ky">
-                <RegisterTab key={`${store}-${week}`} d={d} store={store} />
-              </TabsContent>
-              {d.can_manage && (
-                <TabsContent value="xep-lich">
-                  <ScheduleTab
-                    key={`${store}-${week}`}
-                    d={d}
-                    store={store}
-                    onNeeds={() => navigate({ search: (p) => ({ ...p, tab: "khung-ca" }) })}
-                  />
-                </TabsContent>
-              )}
-              <TabsContent value="lich">
-                <ExtraShiftNotice
-                  shifts={d.assignments.filter(
-                    (a) =>
-                      a.employee_id === d.my_employee_id &&
-                      a.extra &&
-                      !a.seen &&
-                      d.status === "published",
+              {/* Duyệt công has its own day or month, and requests are not listed by week. */}
+              {!["cham-cong", "xin-nghi"].includes(tab) && weekNav}
+              {fresh && (
+                <>
+                  <TabsContent value="dang-ky">
+                    <RegisterTab key={`${store}-${week}`} d={d} store={store} />
+                  </TabsContent>
+                  {d.can_manage && (
+                    <TabsContent value="xep-lich">
+                      <ScheduleTab
+                        key={`${store}-${week}`}
+                        d={d}
+                        store={store}
+                        onNeeds={() => navigate({ search: (p) => ({ ...p, tab: "khung-ca" }) })}
+                      />
+                    </TabsContent>
                   )}
-                />
-                <WeekView d={d} />
-              </TabsContent>
-              <TabsContent value="xin-nghi">
-                <ShiftRequestsTab store={store} />
-              </TabsContent>
-              {d.can_manage && (
-                <TabsContent value="cham-cong">
-                  <AttendanceTab
-                    store={store}
-                    onSchedule={(date) =>
-                      navigate({ search: { week: weekStartOf(date), tab: "xep-lich" } })
-                    }
-                  />
-                </TabsContent>
-              )}
-              {d.can_manage && (
-                <TabsContent value="khung-ca">
-                  <ShiftTypesTab d={d} store={store} />
-                </TabsContent>
+                  <TabsContent value="lich">
+                    <ExtraShiftNotice
+                      shifts={d.assignments.filter(
+                        (a) =>
+                          a.employee_id === d.my_employee_id &&
+                          a.extra &&
+                          !a.seen &&
+                          d.status === "published",
+                      )}
+                    />
+                    <WeekView d={d} />
+                  </TabsContent>
+                  <TabsContent value="xin-nghi">
+                    <ShiftRequestsTab store={store} />
+                  </TabsContent>
+                  {d.can_manage && (
+                    <TabsContent value="cham-cong">
+                      <AttendanceTab
+                        store={store}
+                        onSchedule={(date) =>
+                          navigate({ search: { week: weekStartOf(date), tab: "xep-lich" } })
+                        }
+                      />
+                    </TabsContent>
+                  )}
+                  {d.can_manage && (
+                    <TabsContent value="khung-ca">
+                      <ShiftTypesTab d={d} store={store} />
+                    </TabsContent>
+                  )}
+                </>
               )}
             </Tabs>
           )}
@@ -271,12 +284,17 @@ function Chip({
       title={hint}
       disabled={disabled}
       onClick={onClick}
-      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm transition disabled:opacity-50 ${
+      className={`flex min-h-12 items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-sm transition disabled:opacity-50 ${
         on ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"
       }`}
     >
-      {on && <Check className="size-3.5" />}
-      {children}
+      <span
+        aria-hidden
+        className={`grid size-5 shrink-0 place-items-center rounded border ${on ? "border-primary-foreground" : ""}`}
+      >
+        {on && <Check className="size-3.5" />}
+      </span>
+      <span className="min-w-0 leading-tight">{children}</span>
     </button>
   );
 }
@@ -382,12 +400,12 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
         {weekDays(d.week_start).map((day) => (
           <section key={day} className="rounded-xl border bg-card p-4" aria-label={dayLabel(day)}>
             <h3 className="mb-2 font-semibold">{dayLabel(day)}</h3>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {types.map((t) => {
                 const k = cellKey(day, t.id);
                 return (
                   <Chip key={k} on={picked.has(k)} disabled={locked} onClick={() => toggle(k)}>
-                    {t.name} <span className="opacity-75">{timeOf(t)}</span>
+                    {t.name} <span className="block text-[13px] opacity-75">{timeOf(t)}</span>
                   </Chip>
                 );
               })}
@@ -395,8 +413,9 @@ function RegisterTab({ d, store }: { d: ScheduleWeek; store: string }) {
           </section>
         ))}
       </div>
-      <div className="flex items-center gap-3">
+      <div className="sticky bottom-[calc(var(--bottom-bar)+0.5rem)] z-20 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow">
         <Button
+          className="min-h-11"
           disabled={locked || m.isPending || !who}
           onClick={() =>
             m.mutate({
@@ -545,12 +564,19 @@ function ScheduleTab({
             <b className="text-amber-700">Bản nháp, nhân viên chưa thấy</b>
           )}
         </p>
-        <p className="mt-1 text-muted-foreground">
-          Mỗi hàng là một người, mỗi cột là một ngày. Bấm vào ô để chọn ca: tích một hoặc nhiều ca
-          (ca người đó đã đăng ký rảnh hiện ở trên cùng), bỏ tích để bỏ ca. Thẻ ca hiện giờ Vào ca /
-          Ra ca thật và đổi màu theo trạng thái. Xếp xong bấm <b>Lưu lịch</b>, rồi{" "}
-          <b>Công bố lịch</b> để nhân viên thấy.
-        </p>
+        <Help title="Cách xếp lịch">
+          <ol className="list-decimal space-y-1 pl-4">
+            <li>Mỗi hàng là một người, mỗi cột là một ngày. Bấm vào ô để chọn ca.</li>
+            <li>
+              Tích một hoặc nhiều ca, bỏ tích để bỏ ca. Ca người đó đã đăng ký rảnh hiện ở trên
+              cùng.
+            </li>
+            <li>
+              Xếp xong bấm <b>Lưu lịch</b>, rồi <b>Công bố lịch</b> để nhân viên thấy.
+            </li>
+          </ol>
+          <p>Thẻ ca hiện giờ Vào ca / Ra ca thật và đổi màu theo trạng thái.</p>
+        </Help>
       </div>
       <SuggestSchedule
         d={d}
@@ -582,7 +608,7 @@ function ScheduleTab({
         suggested={suggested}
         onToggle={toggle}
       />
-      <div className="sticky bottom-2 z-20 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow">
+      <div className="sticky bottom-[calc(var(--bottom-bar)+0.5rem)] z-20 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow">
         <Button
           disabled={ms.isPending || hasClash || newer}
           onClick={() =>
@@ -648,19 +674,53 @@ function WeekView({ d }: { d: ScheduleWeek }) {
 // ───────── Khung ca (Quản lý trở lên) ─────────
 function ShiftTypesTab({ d, store }: { d: ScheduleWeek; store: string }) {
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState("");
   return (
     <div className="space-y-3">
       <StaffingNeeds key={store} store={store} week={d.week_start} />
       <h3 className="pt-2 font-semibold">Khung ca</h3>
-      <p className="text-sm text-muted-foreground">
-        Giờ của từng ca ở cửa hàng này. Sửa giờ ca chỉ áp dụng cho lịch xếp sau đó; lịch đã xếp giữ
-        giờ cũ. Ca không dùng nữa thì bấm "Ngừng dùng", không xóa.
-      </p>
-      {d.shift_types.map((t) => (
-        <ShiftTypeRow key={t.id} t={t} store={store} />
-      ))}
+      <Help title="Sửa giờ ca thì lịch đã xếp có đổi không?">
+        <p>
+          Không. Giờ mới chỉ áp dụng cho lịch xếp sau đó, lịch đã xếp giữ giờ cũ. Ca không dùng nữa
+          thì bấm "Ngừng dùng", không xóa.
+        </p>
+      </Help>
+      <ul className="divide-y rounded-xl border bg-card">
+        {d.shift_types.map((t) => (
+          <li key={t.id} className="p-3">
+            {editing === t.id ? (
+              <ShiftTypeRow t={t} store={store} onClose={() => setEditing("")} />
+            ) : (
+              <div className="flex items-center gap-3">
+                <span className={`min-w-0 flex-1 ${t.active ? "" : "opacity-60"}`}>
+                  <span className="block font-medium">
+                    {t.name}
+                    {!t.active && " (đã ngừng dùng)"}
+                  </span>
+                  <span className="block text-sm text-muted-foreground">
+                    {timeOf(t)} · {shiftHours(t.start, t.end).toLocaleString("vi-VN")} giờ
+                  </span>
+                </span>
+                <Button
+                  variant="outline"
+                  aria-label={`Sửa ${t.name}`}
+                  onClick={() => setEditing(t.id)}
+                >
+                  Sửa
+                </Button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
       {adding ? (
-        <ShiftTypeRow store={store} onDone={() => setAdding(false)} />
+        <div className="rounded-xl border bg-card p-3">
+          <ShiftTypeRow
+            store={store}
+            onDone={() => setAdding(false)}
+            onClose={() => setAdding(false)}
+          />
+        </div>
       ) : (
         <Button variant="outline" onClick={() => setAdding(true)}>
           <Plus className="size-4" /> Thêm ca
@@ -670,7 +730,17 @@ function ShiftTypesTab({ d, store }: { d: ScheduleWeek; store: string }) {
   );
 }
 
-function ShiftTypeRow({ t, store, onDone }: { t?: ShiftType; store: string; onDone?: () => void }) {
+function ShiftTypeRow({
+  t,
+  store,
+  onDone,
+  onClose,
+}: {
+  t?: ShiftType;
+  store: string;
+  onDone?: () => void;
+  onClose: () => void;
+}) {
   const [name, setName] = useState(t?.name ?? "");
   const [start, setStart] = useState(t?.start ?? "07:00");
   const [end, setEnd] = useState(t?.end ?? "12:00");
@@ -691,15 +761,13 @@ function ShiftTypeRow({ t, store, onDone }: { t?: ShiftType; store: string; onDo
     });
   return (
     <form
-      className={`grid items-end gap-2 rounded-xl border bg-card p-3 sm:grid-cols-[1fr_7rem_7rem_5rem_auto] ${
-        t && !t.active ? "opacity-60" : ""
-      }`}
+      className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_7rem_7rem_5rem]"
       onSubmit={(e) => {
         e.preventDefault();
         submit(t?.active ?? true);
       }}
     >
-      <div>
+      <div className="col-span-2 sm:col-span-1">
         <Label htmlFor={`n-${id}`}>Tên ca{t && !t.active ? " (đã ngừng dùng)" : ""}</Label>
         <Input
           id={`n-${id}`}
@@ -730,7 +798,7 @@ function ShiftTypeRow({ t, store, onDone }: { t?: ShiftType; store: string; onDo
         />
       </div>
       <div>
-        <Label htmlFor={`o-${id}`}>Thứ tự</Label>
+        <Label htmlFor={`o-${id}`}>Thứ tự hiện</Label>
         <Input
           id={`o-${id}`}
           inputMode="numeric"
@@ -738,13 +806,10 @@ function ShiftTypeRow({ t, store, onDone }: { t?: ShiftType; store: string; onDo
           onChange={(e) => setSort(e.target.value)}
         />
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={m.isPending}>
-          Lưu
-        </Button>
+      <div className="col-span-full flex flex-wrap gap-2">
+        <Button disabled={m.isPending}>Lưu</Button>
         {t && (
           <Button
-            size="sm"
             type="button"
             variant="outline"
             disabled={m.isPending}
@@ -753,13 +818,11 @@ function ShiftTypeRow({ t, store, onDone }: { t?: ShiftType; store: string; onDo
             {t.active ? "Ngừng dùng" : "Dùng lại"}
           </Button>
         )}
-        {!t && (
-          <Button size="sm" type="button" variant="ghost" onClick={onDone}>
-            Hủy
-          </Button>
-        )}
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Đóng
+        </Button>
       </div>
-      <p className="text-xs text-muted-foreground sm:col-span-5">
+      <p className="col-span-full text-sm text-muted-foreground">
         {hours > 0 ? `${hours.toLocaleString("vi-VN")} giờ` : "Giờ kết thúc phải sau giờ bắt đầu"}
         {m.saved && !m.error && <span className="ml-2 text-green-700">Đã lưu.</span>}
         {m.error && (

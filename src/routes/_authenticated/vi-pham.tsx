@@ -44,6 +44,16 @@ export const Route = createFileRoute("/_authenticated/vi-pham")({
   component: Violations,
 });
 
+/** The rules under their own headings, in the order the headings first appear. */
+function byCategory(rules: Rule[]) {
+  const groups = new Map<string, Rule[]>();
+  for (const r of rules) {
+    const k = r.category || "Lỗi khác";
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  return [...groups];
+}
+
 function Violations() {
   const { access } = useAuth();
   const { store } = useStore();
@@ -182,7 +192,7 @@ function Violations() {
         </>
       )}
       <>
-        <p className="mb-4 text-xs text-muted-foreground">
+        <p className="mb-3 text-sm text-muted-foreground">
           Chỉ biên bản đã duyệt mới bị trừ điểm KPI (ảnh hưởng tiền thưởng). Không trừ lương.
         </p>
         {query.isPending && <p role="status">Đang tải vi phạm…</p>}
@@ -228,34 +238,56 @@ function Violations() {
               />
             )}
             {onRules
-              ? rules.map((r) => (
-                  <article key={r.id} className="rounded-xl border bg-card p-4">
-                    <h2 className="font-medium">{r.violation_name}</h2>
-                    <p className="text-sm text-muted-foreground">
-                      Trừ {r.point_deduction} điểm · mức {r.severity}
-                      {r.category ? ` · ${r.category}` : ""} ·{" "}
-                      {r.active ? "Đang dùng" : "Ngừng dùng"} ·{" "}
-                      {r.store_id ? "Riêng cửa hàng này" : "Mọi cửa hàng"}
-                    </p>
-                    {canManageRule(access, r.store_id) && (
-                      <Button size="sm" variant="ghost" onClick={() => setHistory(r.id)}>
-                        Các lần sửa
-                      </Button>
-                    )}
-                    {canManageRule(access, r.store_id) && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-2"
-                        onClick={() => {
-                          setEditing(r);
-                          setForm("rule");
-                        }}
-                      >
-                        Sửa
-                      </Button>
-                    )}
-                  </article>
+              ? byCategory(rules).map(([category, list]) => (
+                  <section key={category} aria-label={category}>
+                    <h2 className="mb-1 mt-3 text-sm font-semibold text-muted-foreground">
+                      {category}
+                    </h2>
+                    <ul className="divide-y rounded-xl border bg-card">
+                      {list.map((r) => (
+                        <li key={r.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
+                          <div className={`min-w-0 flex-1 ${r.active ? "" : "opacity-60"}`}>
+                            <h3 className="font-medium">{r.violation_name}</h3>
+                            <p className="text-sm text-muted-foreground">
+                              Mức {r.severity}
+                              {r.active ? "" : " · Ngừng dùng"}
+                              {r.store_id ? "" : " · Mọi cửa hàng"}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 whitespace-nowrap text-sm font-semibold ${r.active ? "text-red-700" : "text-muted-foreground"}`}
+                          >
+                            Trừ {r.point_deduction} điểm
+                          </span>
+                          {canManageRule(access, r.store_id) && (
+                            <div className="-mr-2 flex shrink-0 flex-col sm:flex-row">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="px-2 text-primary"
+                                aria-label={`Sửa ${r.violation_name}`}
+                                onClick={() => {
+                                  setEditing(r);
+                                  setForm("rule");
+                                }}
+                              >
+                                Sửa
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="hidden px-2 sm:inline-flex"
+                                aria-label={`Các lần sửa ${r.violation_name}`}
+                                onClick={() => setHistory(r.id)}
+                              >
+                                Các lần sửa
+                              </Button>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 ))
               : query.data?.records.map((r) => (
                   <div key={r.id} data-jump={r === approvable[0] ? "violation" : undefined}>
@@ -314,6 +346,18 @@ function Violations() {
             {form && (
               <Button variant="ghost" onClick={() => setForm(null)}>
                 Đóng
+              </Button>
+            )}
+            {form === "rule" && editing && (
+              <Button
+                variant="link"
+                className="sm:hidden"
+                onClick={() => {
+                  setForm(null);
+                  setHistory(editing.id);
+                }}
+              >
+                Xem các lần sửa lỗi này
               </Button>
             )}
             {form === "rule" && (
