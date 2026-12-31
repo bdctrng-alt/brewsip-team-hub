@@ -16,6 +16,7 @@ import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ReportForm } from "@/components/ReportForm";
+import { ShipFees } from "@/components/ShipFees";
 import { RuleForm, ViolationDetail, RuleHistory } from "@/components/ViolationForms";
 import { ViolationCard, statusLabels } from "@/components/ViolationCard";
 import { formatDay } from "@/lib/employee-labels";
@@ -235,6 +236,12 @@ function Violations() {
                   })
                 }
                 keys={["v1-violations", "v1-violation", "v1-performance", "v1-inbox"]}
+              />
+            )}
+            {!onRules && !!store && (
+              <ShipFees
+                month={(search.from || localDate()).slice(0, 7)}
+                store={store === "all" ? undefined : store}
               />
             )}
             {onRules

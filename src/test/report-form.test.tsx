@@ -4,6 +4,7 @@ import { ReportForm } from "@/components/ReportForm";
 import { localDate, reportGroups, type Rule } from "@/lib/performance";
 
 const mutate = vi.fn();
+const ship = vi.fn();
 vi.mock("@tanstack/react-start", async (load) => ({
   ...(await load<object>()),
   useServerFn: (f: unknown) => f,
@@ -14,7 +15,12 @@ vi.mock("@tanstack/react-router", async (load) => ({
 }));
 vi.mock("@/lib/performance.functions", () => ({ createViolation: vi.fn() }));
 vi.mock("@/lib/customer-mistake.functions", () => ({ saveMistake: vi.fn() }));
-vi.mock("@/components/AuthProvider", () => ({ useAuth: () => ({ access: null }) }));
+vi.mock("@/lib/ship-fee.functions", () => ({ saveShipFee: vi.fn() }));
+let access: unknown = null;
+vi.mock("@/components/AuthProvider", () => ({ useAuth: () => ({ access }) }));
+vi.mock("@/components/useSave", () => ({
+  useSave: () => ({ run: ship, pending: false, error: "" }),
+}));
 vi.mock("@/components/PerformanceUI", () => ({
   usePerformanceWrite: () => ({ mutate, isPending: false, error: null }),
 }));
@@ -42,7 +48,11 @@ const rules = [
   rule("other", "Cửa hàng khác", "Đồng phục", { store_id: "s2" }),
   rule("all", "Mọi cửa hàng", "Đồng phục", { store_id: null }),
 ];
-beforeEach(() => mutate.mockClear());
+beforeEach(() => {
+  mutate.mockClear();
+  ship.mockClear();
+  access = null;
+});
 
 it("groups the faults and leaves out what does not belong here", () => {
   const { groups, attendance } = reportGroups(rules, "s1");
@@ -105,4 +115,35 @@ it("a mistake with a customer also asks what and in which shift", () => {
     found_by: "manager",
     note: "",
   });
+});
+
+it("owned up and shipped to the customer: only the cost, and only for Quản lý and up", () => {
+  const form = () => (
+    <ReportForm
+      store="s1"
+      rules={rules}
+      employees={[{ id: "e1", store_id: "s1", full_name: "Lan" }]}
+      onSaved={vi.fn()}
+    />
+  );
+  const { unmount } = render(form());
+  expect(screen.queryByRole("radio", { name: /ship bù/ })).toBeNull();
+  unmount();
+  access = { owner: true, active: true, memberships: [], stores: [{ id: "s1" }] };
+  render(form());
+  fireEvent.change(screen.getByLabelText("Ai vi phạm?"), { target: { value: "e1" } });
+  fireEvent.click(screen.getByRole("radio", { name: /ship bù/ }));
+  fireEvent.change(screen.getByLabelText("Tiền ship hết bao nhiêu?"), {
+    target: { value: "32000" },
+  });
+  expect(screen.getByText(/thưởng tháng giảm/).textContent).toMatch(/20\.000.*quán chịu 12\.000/);
+  fireEvent.click(screen.getByRole("button", { name: "Lưu tiền ship" }));
+  expect(ship).toHaveBeenCalledWith({
+    store: "s1",
+    employee: "e1",
+    date: localDate(),
+    fee: 32000,
+    note: "",
+  });
+  expect(mutate).not.toHaveBeenCalled();
 });

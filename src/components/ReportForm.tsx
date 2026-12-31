@@ -5,16 +5,23 @@ import { can } from "@/lib/access";
 import { type Slot } from "@/lib/checklist";
 import { MISTAKES, type MistakeInput, type MistakeKind } from "@/lib/customer-mistake";
 import { saveMistake } from "@/lib/customer-mistake.functions";
+import { formatDay } from "@/lib/employee-labels";
 import { createViolation } from "@/lib/performance.functions";
 import { localDate, reportGroups, type Rule } from "@/lib/performance";
+import { dots, vnd } from "@/lib/revenue";
+import { SHIP_CAP, SHIP_FROM, shipCut, type ShipFeeInput } from "@/lib/ship-fee";
+import { saveShipFee } from "@/lib/ship-fee.functions";
 import { cn } from "@/lib/utils";
 import { useAuth } from "./AuthProvider";
 import { usePerformanceWrite } from "./PerformanceUI";
+import { useSave } from "./useSave";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
 
+/** Picked instead of a fault: the person owned up and the item was shipped to the customer (SQL 114). */
+const SHIP = "ship";
 const SHIFT: Record<Slot, string> = { morning: "Sáng", afternoon: "Chiều", evening: "Tối" };
 
 /** "Lập biên bản": pick the person, tap the fault, save. The day is today and the story is optional. */
@@ -57,7 +64,16 @@ export function ReportForm({
     (data: MistakeInput) => mistake({ data }),
     () => onSaved(),
   );
-  const pending = m.isPending || c.isPending;
+  const shipping = rule === SHIP;
+  const [fee, setFee] = useState("");
+  const cost = Number(fee.replace(/\D/g, ""));
+  const shipFn = useServerFn(saveShipFee);
+  const s = useSave(
+    (data: ShipFeeInput) => shipFn({ data }),
+    ["v1-ship-fees", "v1-bonus"],
+    () => onSaved(),
+  );
+  const pending = m.isPending || c.isPending || s.pending;
   const chips = <K extends string>(
     name: string,
     all: Record<K, string>,
@@ -97,11 +113,59 @@ export function ReportForm({
       </span>
     </label>
   );
+  // Quản lý and up only: it changes somebody's bonus at once.
+  const canShip = can(access, "violations.approve", store);
+  const shipGroup = groups.find((g) => g.items.some((r) => r.customer_fault));
+  const shipChoice = (
+    <>
+      <label
+        className={cn(
+          "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm",
+          shipping && "border-primary bg-primary/5 ring-1 ring-primary",
+        )}
+      >
+        <input
+          type="radio"
+          name="report-rule"
+          required
+          checked={shipping}
+          onChange={() => setRule(SHIP)}
+        />
+        <span className="min-w-0 flex-1 break-words">Tự báo và ship bù cho khách</span>
+        <span className="shrink-0 whitespace-nowrap font-medium text-muted-foreground">
+          Không trừ điểm
+        </span>
+      </label>
+      {shipping && (
+        <div className="space-y-1 rounded-lg bg-muted p-3">
+          <Label htmlFor="report-ship">Tiền ship hết bao nhiêu?</Label>
+          <Input
+            id="report-ship"
+            className="h-11 bg-background"
+            inputMode="numeric"
+            required
+            maxLength={9}
+            placeholder="Ví dụ: 18.000"
+            value={fee}
+            onChange={(e) => setFee(dots(e.target.value))}
+          />
+          <p className="text-xs text-muted-foreground">
+            Giảm thưởng tháng đúng bằng tiền ship, tối đa {vnd(SHIP_CAP)} một lần. Không trừ vào
+            lương. Tính từ {formatDay(SHIP_FROM)}.
+          </p>
+        </div>
+      )}
+    </>
+  );
   return (
     <form
       className="space-y-4 rounded-xl border bg-card p-5"
       onSubmit={(e) => {
         e.preventDefault();
+        if (shipping) {
+          s.run({ store, employee, date, fee: cost, note: text.trim() });
+          return;
+        }
         if (!picked) return;
         if (customer) {
           if (kind && slot)
@@ -167,12 +231,15 @@ export function ReportForm({
                   </div>
                 </fieldset>
                 <p className="text-xs text-muted-foreground">
-                  Bạn ấy đã tự nhắn nhóm để ship bù cho khách thì không lập biên bản.
+                  Bạn ấy đã tự nhắn nhóm để ship bù cho khách thì không lập biên bản
+                  {canShip ? ", chọn “Tự báo và ship bù cho khách”." : "."}
                 </p>
               </div>
             )}
+            {canShip && g === shipGroup && shipChoice}
           </div>
         ))}
+        {canShip && !shipGroup && shipChoice}
         <div className="space-y-1.5">
           <p className="text-xs font-semibold text-muted-foreground">Ghi ở chỗ khác</p>
           <Link
@@ -210,17 +277,19 @@ export function ReportForm({
         <Textarea
           id="report-text"
           value={text}
-          maxLength={customer ? 1000 : 4000}
+          maxLength={customer || shipping ? 1000 : 4000}
           placeholder={
-            customer
+            customer || shipping
               ? "Ví dụ: thiếu trân châu, khách đánh giá 1 sao"
               : "Ví dụ: đã nhắc 2 lần trong ca"
           }
           onChange={(e) => setText(e.target.value)}
         />
-        <p className="text-xs text-muted-foreground">
-          Muốn thêm ảnh: lưu biên bản trước, rồi thêm ảnh ở phần chi tiết.
-        </p>
+        {!shipping && (
+          <p className="text-xs text-muted-foreground">
+            Muốn thêm ảnh: lưu biên bản trước, rồi thêm ảnh ở phần chi tiết.
+          </p>
+        )}
       </div>
       {person && picked && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
@@ -232,9 +301,16 @@ export function ReportForm({
             : " khi biên bản được duyệt."}
         </p>
       )}
-      {(m.error || c.error) && <p role="alert">{m.error || c.error}</p>}
+      {person && shipping && cost > 0 && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
+          <b>{person.full_name}</b>: thưởng tháng giảm <b>{vnd(shipCut(cost))}</b>
+          {cost > SHIP_CAP && `, quán chịu ${vnd(cost - SHIP_CAP)}`}. Không trừ điểm, vẫn giữ thưởng
+          ca.
+        </p>
+      )}
+      {(m.error || c.error || s.error) && <p role="alert">{m.error || c.error || s.error}</p>}
       <Button className="h-11 w-full sm:w-auto" disabled={pending}>
-        Lưu biên bản
+        {shipping ? "Lưu tiền ship" : "Lưu biên bản"}
       </Button>
     </form>
   );
