@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, ChevronLeft, ChevronRight, CircleDashed } from "lucide-react";
 import {
+  approveManyRevenue,
   approveShiftRevenue,
   getShiftRevenueDay,
   getShiftRevenueRange,
@@ -28,6 +29,7 @@ import { can } from "@/lib/access";
 import { useAuth } from "@/components/AuthProvider";
 import { useStore } from "@/components/StoreContext";
 import { DayNav } from "@/components/StockDayNav";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { Help } from "@/components/Help";
 import { LoadError } from "@/components/LoadError";
 import { Input } from "@/components/ui/input";
@@ -78,8 +80,15 @@ export function ShiftRevenueTab() {
     <section aria-label="Doanh thu ca" className="space-y-4">
       <Help title="Nhập thế nào, thưởng ra sao?">
         <ul className="list-disc space-y-1 pl-4">
-          <li>Cuối ngày, Trưởng ca xem doanh thu từng ca trên FABi rồi nhập vào đây.</li>
-          <li>Quản lý trở lên kiểm tra và duyệt. Chỉ số đã duyệt mới được tính.</li>
+          <li>
+            Hết Ca sáng, Ca chiều, Ca tối: bạn nào hết ca đúng lúc đó nhập doanh thu khi Ra ca. Nếu
+            chỉ có ca dài (Full sáng, Full tối) thì các bạn đang làm được nhắc nhập ngay trên app.
+          </li>
+          <li>Trưởng ca trở lên cũng nhập được ở đây.</li>
+          <li>
+            Quản lý trở lên so với FABi rồi duyệt, từng ca hoặc cả tuần, cả tháng một lần ở bảng bên
+            dưới. Chỉ số đã duyệt mới được tính.
+          </li>
           <li>
             Ca đạt mục tiêu thì mỗi bạn làm ca được cộng 10.000 đ cho mỗi giờ làm trong ca đó, tối
             đa {vnd(d?.shift_bonus ?? 50000)}, vào lương cuối tháng (nếu làm xong việc được giao và
@@ -164,7 +173,7 @@ export function ShiftRevenueTab() {
           </div>
         </>
       )}
-      <RevenueSummary store={store} today={today} onPick={setDate} />
+      <RevenueSummary store={store} today={today} onPick={setDate} canApprove={!!d?.can_approve} />
     </section>
   );
 }
@@ -290,11 +299,14 @@ function RevenueSummary({
   store,
   today,
   onPick,
+  canApprove,
 }: {
   store: string;
   today: string;
   onPick: (d: string) => void;
+  canApprove: boolean;
 }) {
+  const qc = useQueryClient();
   const { access } = useAuth();
   const [period, setPeriod] = useState<Period>("this-month");
   const [slot, setSlot] = useState<Slot | "all">("all");
@@ -308,6 +320,26 @@ function RevenueSummary({
   });
   const rows = q.data?.rows ?? [];
   const sum = summarize(rows, slot);
+  // Owner 2026-12-31: compares a week or a month with FABi, then approves it in one go.
+  const waiting = rows.filter(
+    (r) => r.status === "pending" && r.revenue !== null && (slot === "all" || r.slot === slot),
+  );
+  const waitingSum = waiting.reduce((t, r) => t + (r.revenue ?? 0), 0);
+  const approveFn = useServerFn(approveManyRevenue);
+  const approve = useMutation({
+    mutationFn: () =>
+      approveFn({
+        data: {
+          store,
+          rows: waiting.map((r) => ({ date: r.date, slot: r.slot, revenue: r.revenue ?? 0 })),
+        },
+      }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["v1-shift-revenue"] });
+      void qc.invalidateQueries({ queryKey: ["v1-shift-revenue-range"] });
+      void qc.invalidateQueries({ queryKey: ["v1-inbox"] });
+    },
+  });
   // Days nobody typed are counted in the line above; a month of dashes hides the figures.
   const all = [...new Set(rows.map((r) => r.date))].reverse();
   const days = all.filter((d) => rows.some((r) => r.date === d && r.revenue !== null));
@@ -347,27 +379,56 @@ function RevenueSummary({
           <p className="text-sm">
             {slot === "all" ? "Tổng doanh thu" : `Doanh thu ${SLOT_LABEL[slot].toLowerCase()}`}{" "}
             {dayText(range.from).slice(0, 5)} – {dayText(range.to).slice(0, 5)}:{" "}
-            <b className="text-base">{vnd(sum.total)}</b>
+            <b className="text-base">{vnd(sum.total + waitingSum)}</b>
+            {waitingSum > 0 && ` (đã duyệt ${vnd(sum.total)}, chờ duyệt ${vnd(waitingSum)})`}
           </p>
           <p className="text-sm text-muted-foreground">
-            {sum.typed} ca đã nhập · {sum.reached} ca đạt mục tiêu
-            {sum.average !== null ? ` · trung bình ${vnd(sum.average)} / ca` : ""}
-            {sum.pending ? ` · ${sum.pending} ca chờ duyệt (chưa cộng)` : ""}
+            {sum.typed + sum.pending} ca đã nhập · {sum.reached} ca đã duyệt đạt mục tiêu
             {sum.missing ? ` · ${sum.missing} ca chưa nhập` : ""}
           </p>
+          {canApprove && waiting.length > 0 && (
+            <div
+              data-jump="shift_revenue"
+              className="mt-3 space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+            >
+              <p>
+                <b>{waiting.length} ca chờ duyệt.</b> So tổng và từng ngày với FABi. Số nào sai thì
+                bấm vào ngày đó để sửa trước. Nhớ soi kỹ các ca có dấu ★ vì ca đó được thưởng.
+              </p>
+              <ConfirmButton
+                label={`Duyệt cả ${waiting.length} ca`}
+                title={`Duyệt ${waiting.length} ca, tổng ${vnd(waitingSum)}?`}
+                disabled={approve.isPending}
+                onConfirm={() => approve.mutate()}
+              >
+                <p>
+                  {waiting.filter(reached).length} ca đạt mục tiêu, các bạn làm ca đó được tính
+                  thưởng ca.
+                </p>
+              </ConfirmButton>
+            </div>
+          )}
+          {approve.error && (
+            <p role="alert" className="mt-2 text-sm text-red-600">
+              {approve.error.message}
+            </p>
+          )}
           {days.length === 0 && (
             <p className="mt-3 rounded-lg bg-muted p-3 text-sm">Chưa có ngày nào nhập doanh thu.</p>
           )}
-          {days.length < all.length && days.length > 0 && (
-            <p className="mt-3 text-sm text-muted-foreground">Chỉ hiện các ngày đã nhập.</p>
+          {days.length > 0 && (
+            <p className="mt-3 text-sm text-muted-foreground">
+              ★ = đạt mục tiêu, chữ cam = chờ duyệt.
+              {days.length < all.length ? " Chỉ hiện các ngày đã nhập." : ""}
+            </p>
           )}
           <div className={`mt-3 overflow-x-auto ${days.length ? "" : "hidden"}`}>
-            <table className="w-full whitespace-nowrap text-[13px] sm:text-sm">
+            <table className="w-full whitespace-nowrap text-xs tracking-tight sm:text-sm sm:tracking-normal">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
-                  <th className="py-1 pr-2 font-medium">Ngày</th>
+                  <th className="py-1 pr-1 font-medium sm:pr-2">Ngày</th>
                   {shown.map((s) => (
-                    <th key={s} className="py-1 pr-2 text-right font-medium">
+                    <th key={s} className="py-1 pr-1 text-right sm:pr-2 font-medium">
                       {SLOT_LABEL[s]}
                     </th>
                   ))}
@@ -377,13 +438,11 @@ function RevenueSummary({
               <tbody>
                 {days.map((d) => {
                   const cells = shown.map((s) => cell(d, s));
-                  const dayTotal = cells.reduce(
-                    (t, c) => t + (c?.status === "pending" ? 0 : (c?.revenue ?? 0)),
-                    0,
-                  );
+                  // With the waiting figures: this is the number to compare with FABi.
+                  const dayTotal = cells.reduce((t, c) => t + (c?.revenue ?? 0), 0);
                   return (
                     <tr key={d} className="border-b last:border-0">
-                      <td className="py-1 pr-2">
+                      <td className="py-1 pr-1 sm:pr-2">
                         <button
                           type="button"
                           className="min-h-9 text-primary underline-offset-2 hover:underline"
@@ -393,15 +452,13 @@ function RevenueSummary({
                         </button>
                       </td>
                       {cells.map((c, i) => (
-                        <td key={shown[i]} className="py-1 pr-2 text-right">
+                        <td key={shown[i]} className="py-1 pr-1 text-right sm:pr-2">
                           <Amount c={c} />
                         </td>
                       ))}
                       {slot === "all" && (
                         <td className="py-1 text-right font-medium">
-                          {cells.some((c) => c?.revenue != null && c.status !== "pending")
-                            ? bare(dayTotal)
-                            : "–"}
+                          {cells.some((c) => c?.revenue != null) ? bare(dayTotal) : "–"}
                         </td>
                       )}
                     </tr>
@@ -421,8 +478,15 @@ const bare = (n: number) => vnd(n).replace(/\s*đ$/, "");
 
 function Amount({ c }: { c: ShiftRevenueRangeRow | undefined }) {
   if (!c || c.revenue === null) return <span className="text-muted-foreground">–</span>;
-  if (c.status === "pending")
-    return <span className="text-amber-700">{bare(c.revenue)} (chờ duyệt)</span>;
-  const ok = c.revenue >= c.target;
-  return <span className={ok ? "text-green-700" : undefined}>{bare(c.revenue)}</span>;
+  const ok = reached(c);
+  return (
+    <span
+      className={c.status === "pending" ? "text-amber-700" : ok ? "text-green-700" : undefined}
+      title={c.status === "pending" ? "Chờ duyệt" : undefined}
+    >
+      {ok && <span aria-label="đạt mục tiêu">★</span>}
+      {bare(c.revenue)}
+      {c.status === "pending" && <span className="sr-only"> (chờ duyệt)</span>}
+    </span>
+  );
 }
