@@ -69,6 +69,25 @@ export type MyShiftBonus = {
   awards: { date: string; shift: string; amount: number }[];
 };
 
+/** SQL 112: a part of the day whose revenue the signed-in person is asked for. */
+export type RevenueDue = {
+  store_id: string;
+  store_name: string;
+  date: string;
+  slot: Slot;
+  from: string;
+  to: string;
+};
+/** saved = false: somebody else typed it first; nothing was changed. */
+export type RevenueSaved = { saved: boolean; revenue: number; by?: string | null };
+/** What is typed at Ra ca, per part; skip = "chưa xem được số". */
+export type RevenueDraft = Partial<Record<Slot, { text: string; skip?: boolean }>>;
+export const draftMissing = (v: RevenueDraft[Slot]) => {
+  if (v?.skip) return false;
+  const n = parseMoney(v?.text ?? "");
+  return n === null || n === "bad" || n <= 0;
+};
+
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const shiftRevenueDayInput = z.object({ store: z.uuid(), date: day });
 export const shiftRevenueSaveInput = z.object({
@@ -76,6 +95,19 @@ export const shiftRevenueSaveInput = z.object({
   date: day,
   slot: z.enum(SLOTS),
   revenue: z.number().int().min(0).max(10_000_000_000).nullable(),
+});
+export const myRevenueSaveInput = z.object({
+  store: z.uuid(),
+  date: day,
+  slot: z.enum(SLOTS),
+  revenue: z.number().int().min(1).max(10_000_000_000),
+});
+export const approveManyInput = z.object({
+  store: z.uuid(),
+  rows: z
+    .array(z.object({ date: day, slot: z.enum(SLOTS), revenue: z.number().int().min(0) }))
+    .min(1)
+    .max(300),
 });
 export const shiftRevenueRangeInput = z.object({ store: z.uuid(), from: day, to: day });
 

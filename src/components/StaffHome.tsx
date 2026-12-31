@@ -22,6 +22,7 @@ import { LoadError } from "@/components/LoadError";
 import { MyKpiCard } from "@/components/MyKpiCard";
 import { MyShiftBonusCard } from "@/components/MyShiftBonusCard";
 import { PushPrompt } from "@/components/PushNotices";
+import { RevenueDueCard } from "@/components/RevenueDue";
 import { RegisterReminder } from "@/components/RegisterReminder";
 import { RequestsNotice } from "@/components/ShiftRequests";
 import { MorningReminder } from "@/components/StockMorning";
@@ -75,6 +76,7 @@ export function StaffHome() {
     <>
       <PageHeader title="Tổng quan" desc={`Hôm nay, ${dayLabel(today)}`} />
       <BirthdayNotice />
+      <RevenueDueCard />
       <PushPrompt />
       <TrainingLeft />
       <RegisterReminder today={today} />

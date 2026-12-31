@@ -30,6 +30,15 @@ import { CountOrLeave, LeavingStock } from "@/components/LeavingStock";
 import { OtNoteBox } from "@/components/OtNoteBox";
 import { MorningPrompt } from "@/components/StockMorning";
 import { STOCK } from "@/components/StockQuick";
+import {
+  MY_REVENUE,
+  RevenueAtOut,
+  RevenueDueCard,
+  sentText,
+  useRevenueDue,
+} from "@/components/RevenueDue";
+import { saveMyRevenue } from "@/lib/shift-revenue.functions";
+import { draftMissing, parseMoney, type RevenueDraft } from "@/lib/shift-revenue";
 import { RegisterReminder } from "@/components/RegisterReminder";
 
 export const Route = createFileRoute("/_authenticated/cham-cong")({
@@ -129,6 +138,8 @@ function CheckIn() {
   const [done, setDone] = useState<{
     action: "in" | "out";
     r: AttendanceRecord & { checklists_opened?: number; handed_over?: number };
+    /** Doanh thu ca sent together with Ra ca. */
+    revenue?: string[];
   } | null>(null);
   const status = useQuery({
     queryKey: ["v1-attendance-scan", access?.userId, c],
@@ -151,9 +162,22 @@ function CheckIn() {
   const [outNote, setOutNote] = useState("");
   const [why, setWhy] = useState<LeavingReasons>({});
   const [tried, setTried] = useState(false);
+  const revenueFn = useServerFn(saveMyRevenue);
+  const [money, setMoney] = useState<RevenueDraft>({});
+  const revenue = useRevenueDue(true, !!status.data?.open && !done).data ?? [];
   const m = useMutation({
     mutationFn: async (action: "in" | "out") => {
       try {
+        // Before Ra ca: afterwards the shift is closed. Somebody else's figure is no reason to stop.
+        const told: string[] = [];
+        for (const d of action === "out" ? revenue : []) {
+          const n = parseMoney(money[d.slot]?.text ?? "");
+          if (money[d.slot]?.skip || typeof n !== "number") continue;
+          const r = await revenueFn({
+            data: { store: d.store_id, date: d.date, slot: d.slot, revenue: n },
+          });
+          told.push(sentText(d.slot, r));
+        }
         const note = action === "out" && outNote.trim() ? outNote.trim() : undefined;
         const reasons =
           action === "out"
@@ -168,7 +192,8 @@ function CheckIn() {
             ? { done: true as const, no_count: status.data.count_first ? NO_COUNT : "" }
             : undefined;
         const r = await punchFn({ data: { code: codeToSend(c), action, note, reasons, stock } });
-        setDone({ action, r });
+        setDone({ action, r, revenue: told });
+        void client.invalidateQueries({ queryKey: [MY_REVENUE] });
         // On shift now: Kho takes what this person writes down.
         void client.invalidateQueries({ queryKey: [STOCK] });
         setError("");
@@ -193,6 +218,7 @@ function CheckIn() {
   const missing = [
     ...leaving.tasks.filter((t) => reasonMissing(why[t.id])).map((t) => `why-${t.id}`),
     ...(noNote ? ["out-note"] : []),
+    ...revenue.filter((d) => draftMissing(money[d.slot])).map((d) => `rev-${d.slot}`),
   ];
   // The button stays tappable and leads to the empty box: a greyed one looked broken (Owner 2026-12-26).
   const leave = () => {
@@ -232,6 +258,11 @@ function CheckIn() {
           {done.action === "out" && !!done.r.handed_over && (
             <p className="mt-2">Đã chuyển {done.r.handed_over} việc chưa xong sang ca sau.</p>
           )}
+          {done.revenue?.map((x) => (
+            <p key={x} className="mt-2">
+              {x}
+            </p>
+          ))}
           {done.action === "out" && <OtNoteBox r={done.r} />}
           {done.action === "in" && (
             <p className="mt-2">
@@ -246,6 +277,7 @@ function CheckIn() {
       )}
       {done?.action === "in" && done.r.store_id && <MorningPrompt store={done.r.store_id} />}
       {/* Not while a scanned code waits for Vào ca / Ra ca: leaving the page would lose it. */}
+      {!c && !done && <RevenueDueCard />}
       {(!c || done) && <RegisterReminder today={today} />}
       {!c && !done && (
         <section className="mb-5 rounded-xl border bg-card p-5 text-sm">
@@ -338,12 +370,14 @@ function CheckIn() {
                       )}
                     </div>
                   )}
+                  <RevenueAtOut due={revenue} value={money} onChange={setMoney} tried={tried} />
                   {s.stock && s.open.store_id && s.open.check_in && (
                     <LeavingStock store={s.open.store_id} since={s.open.check_in} />
                   )}
                   {tried && missing.length > 0 && (
                     <p role="alert" className="mb-2 text-sm font-semibold text-red-700">
-                      Chưa Ra ca được: còn {missing.length} ô lý do ở trên chưa điền.
+                      Chưa Ra ca được: còn {missing.length} ô
+                      {missing.some((x) => x.startsWith("rev-")) ? "" : " lý do"} ở trên chưa điền.
                     </p>
                   )}
                   {/* Only a reminder, nothing to tick (Owner 2026-12-31). */}
