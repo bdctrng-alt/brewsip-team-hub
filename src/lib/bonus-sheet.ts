@@ -81,6 +81,9 @@ export type BonusPerson = {
   shift_bonus: number;
   shift_awards: ShiftAward[];
   birthday_bonus: number;
+  /** SQL 114: items shipped again to customers, and what they take off this bonus (never below 0). */
+  ship_fees?: { date: string; fee: number; cut: number; note: string }[];
+  ship_cut?: number;
   total: number;
 };
 export type BonusSettings = {
