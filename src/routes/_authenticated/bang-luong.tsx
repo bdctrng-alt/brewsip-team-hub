@@ -37,6 +37,7 @@ import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { Holidays } from "@/components/Holidays";
 import { LoadError } from "@/components/LoadError";
 import { MealDays } from "@/components/MealDays";
 import { MonthNotOver } from "@/components/MonthNotOver";
@@ -114,6 +115,7 @@ function Payroll() {
       {data.error && <Err text={(data.error as Error).message} />}
       {d && (d.can_prepare || d.can_approve) && <Sheet key={`${store}-${month}`} d={d} />}
       <MyPayslips />
+      <Holidays />
       <Settings />
     </>
   );
