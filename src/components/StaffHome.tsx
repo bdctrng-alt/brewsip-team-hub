@@ -27,6 +27,7 @@ import { RevenueDueCard } from "@/components/RevenueDue";
 import { RegisterReminder } from "@/components/RegisterReminder";
 import { RequestsNotice } from "@/components/ShiftRequests";
 import { MorningReminder } from "@/components/StockMorning";
+import { ShipFees } from "@/components/ShipFees";
 import { useStore } from "@/components/StoreContext";
 import { ViolationNotice } from "@/components/ViolationNotice";
 
@@ -170,6 +171,7 @@ export function StaffHome() {
       </Link>
       <PaySoFar month={today.slice(0, 7)} />
       <MyShiftBonusCard />
+      <ShipFees month={today.slice(0, 7)} mine />
       <MyKpiCard compact />
     </>
   );

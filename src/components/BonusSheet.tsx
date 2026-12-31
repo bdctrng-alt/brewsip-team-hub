@@ -39,6 +39,7 @@ import {
   type Kind,
   type StoreBonus,
 } from "@/lib/bonus-sheet";
+import { formatDay } from "@/lib/employee-labels";
 import { dots, vnd } from "@/lib/revenue";
 import { getAttendanceMonth } from "@/lib/attendance.functions";
 import { HOURS_COLS, hoursPayload, hoursRow, withQr, type HoursField } from "@/lib/hours-form";
@@ -399,6 +400,11 @@ function StoreSheet({
                   className="stack-key whitespace-nowrap text-right font-semibold"
                 >
                   {vnd(p.total)}
+                  {!!p.ship_cut && (
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      đã giảm {vnd(p.ship_cut)} ship bù
+                    </span>
+                  )}
                 </TableCell>
               </TableRow>
             ))}
@@ -590,6 +596,21 @@ function PersonDetail({
             ca đạt)
           </li>
           {p.birthday_bonus > 0 && <li>Sinh nhật: {vnd(p.birthday_bonus)}</li>}
+          {!!p.ship_fees?.length && (
+            <li>
+              Ship bù món thiếu cho khách: giảm {vnd(p.ship_cut ?? 0)}
+              <ul className="list-disc pl-5 text-muted-foreground">
+                {p.ship_fees.map((f, i) => (
+                  <li key={i}>
+                    {formatDay(f.date)}: ship {vnd(f.fee)}, giảm {vnd(f.cut)}
+                    {f.note && ` (${f.note})`}
+                  </li>
+                ))}
+              </ul>
+              {(p.ship_cut ?? 0) < p.ship_fees.reduce((t, f) => t + f.cut, 0) &&
+                "Thưởng tháng này không đủ để giảm hết, phần còn lại quán chịu."}
+            </li>
+          )}
           <li>
             <b>Tổng: {vnd(p.total)}</b>
           </li>
