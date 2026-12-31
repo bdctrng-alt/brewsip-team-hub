@@ -474,3 +474,6 @@ Staging (gives back 360e946b…). Production: 2026-12-28, v1_84_94_release.
 
 ## Hàng nhập theo tuần, theo tháng (111) — on Staging and Production 2026-12-31 (migration v1_111_stock_in_period on both)
 `111-stock-in-period.draft.sql` (inverse `111-stock-in-period.rollback.draft.sql`), Owner 2026-12-31. One read-only function, `brewsip_stock_in(store, from, to)`: what came in per item with each delivery, and how many bills of those days still wait for their numbers. Quản lý of the store and above. **SQL before the app**: the page calls it.
+
+## Báo ngày lễ cho nhân viên (113) — on Staging 2026-12-31 (migration v1_113_holiday_days); Production: not yet
+`113-holiday-days.draft.sql` (inverse `113-holiday-days.rollback.draft.sql`), Owner 2026-12-31. Runs after 106. One read-only function, `brewsip_holiday_days(from, to)`: day and multiplier of the holidays at the stores the signed-in person has access to or works at, no money. For the line on Tổng quan (today and the next 14 days) and on Lịch làm (the week shown). SQL first or the app first: without the SQL the app shows nothing new.
