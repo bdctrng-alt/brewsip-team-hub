@@ -193,7 +193,7 @@ export function StoreScope({ store, onClose }: { store: AdminStore; onClose: () 
               <span className="min-w-0 truncate">
                 {item.kind === "material" ? "Tài liệu" : "Checklist"}: {item.title}
               </span>
-              {item.kind === "material" && item.owner_store !== store.id ? (
+              {item.kind === "material" ? (
                 <label className="flex shrink-0 items-center gap-2">
                   <input
                     type="checkbox"

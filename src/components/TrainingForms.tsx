@@ -30,9 +30,15 @@ export function MaterialForm({
   storeId,
   categories,
   onClose,
+  copied,
+  viewing,
 }: {
   material: Material | null;
   storeId: string;
+  /** Just made with "Sao chép": what could not be copied along. */
+  copied?: string[] | undefined;
+  /** The store chosen at the top of the page: a material saved for another one leaves this list. */
+  viewing?: string | undefined;
   categories: Category[];
   onClose: () => void;
 }) {
@@ -59,6 +65,13 @@ export function MaterialForm({
   );
   const [saved, setSaved] = useState<Material | null>(material);
   const { access } = useAuth();
+  // Only the Owner decides which stores use a material (SQL 115); others write for their own store.
+  const [stores, setStores] = useState<string[]>(
+    material?.use?.stores.map((s) => s.id) ?? [storeId],
+  );
+  const choices = (access?.stores ?? []).filter((s) => s.is_active || stores.includes(s.id));
+  const picks = !!access?.owner && choices.length > 1;
+  const names = choices.filter((s) => stores.includes(s.id)).map((s) => s.store_name);
   const approver = canApproveMaterial(access, material, storeId);
   const [validation, setValidation] = useState("");
   const save = useServerFn(saveMaterial);
@@ -67,12 +80,20 @@ export function MaterialForm({
     (r) => {
       setSaved(r);
       setForm({ ...r, status: formStatus(r.status), expected_revision: r.revision });
-      setValidation("Đã lưu tài liệu.");
+      setValidation(
+        picks && viewing && viewing !== "all" && !stores.includes(viewing)
+          ? `Đã lưu tài liệu. Muốn xem lại bài này, chọn ${names.join(" hoặc ")} ở ô cửa hàng đầu trang.`
+          : "Đã lưu tài liệu.",
+      );
     },
   );
   function submit(e: FormEvent) {
     e.preventDefault();
-    const parsed = materialInput.safeParse(form);
+    if (picks && !stores.length) {
+      setValidation("Chọn ít nhất một cửa hàng dùng bài này.");
+      return;
+    }
+    const parsed = materialInput.safeParse(picks ? { ...form, stores } : form);
     if (!parsed.success) {
       setValidation(
         "Kiểm tra lại tên tài liệu, link video (phải bắt đầu bằng https://) và chọn ai cần học.",
@@ -90,12 +111,46 @@ export function MaterialForm({
       }}
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogTitle>{saved ? "Chỉnh sửa tài liệu" : "Thêm tài liệu"}</DialogTitle>
+        <DialogTitle>
+          {copied ? "Sửa bản sao" : saved ? "Chỉnh sửa tài liệu" : "Thêm tài liệu"}
+        </DialogTitle>
         <DialogDescription>
           Muốn đính kèm tệp: bấm Lưu trước, rồi tải tệp lên. Nếu sửa nội dung, mọi người sẽ phải học
           lại.
         </DialogDescription>
+        {copied && (
+          <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+            Đây là bản nháp, nhân viên chưa thấy. Bài gốc vẫn giữ nguyên. Sửa xong, đổi Trạng thái
+            thành {approver ? "“Đã duyệt”" : "“Gửi duyệt”"} rồi bấm Lưu.
+            {copied.length > 0 && ` Chưa chép được ${copied.join(" và ")}, bạn thêm lại giúp.`}
+          </p>
+        )}
         <form onSubmit={submit} className="space-y-4">
+          {picks && (
+            <fieldset className="rounded-lg border p-3">
+              <legend className="px-1 font-semibold">Cửa hàng nào dùng bài này?</legend>
+              {choices.map((s) => (
+                <label key={s.id} className="flex min-h-11 cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    className="size-5 shrink-0"
+                    checked={stores.includes(s.id)}
+                    onChange={(e) =>
+                      setStores(
+                        e.target.checked ? [...stores, s.id] : stores.filter((x) => x !== s.id),
+                      )
+                    }
+                  />
+                  {s.store_name}
+                </label>
+              ))}
+              <p className="text-xs text-muted-foreground">
+                {names.length > 1
+                  ? `Một bài dùng chung: sửa một lần là đổi ở cả ${names.join(" và ")}.`
+                  : "Chỉ nhân viên của cửa hàng được tích mới thấy bài này."}
+              </p>
+            </fieldset>
+          )}
           <label className="block space-y-1">
             <span>Tên tài liệu</span>
             <Input

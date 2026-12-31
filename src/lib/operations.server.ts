@@ -14,6 +14,7 @@ import {
   type QuizDraft,
   type QuizResult,
   type MaterialReaders,
+  type MaterialUse,
 } from "./operations";
 async function caller() {
   const ctx = await v1Caller();
@@ -47,24 +48,20 @@ export async function readTraining(input: {
 }) {
   const { supabase, access } = await caller();
   const page = Math.min(10000, input.page ?? 1);
+  // Which stores use each material (SQL 115): one lesson may be for one store, the other, or both.
+  const used = await supabase.rpc("brewsip_training_uses", { _store: input.store ?? null });
+  failure(used.error, "Không tải được thư viện đào tạo.");
+  const uses = (used.data ?? []) as ({ material_id: string } & MaterialUse)[];
+  const usedHere = uses
+    .filter((u) => u.stores.some((s) => s.id === input.store))
+    .map((u) => u.material_id);
   let query = supabase
     .from("training_materials")
     .select("*", { count: "exact" })
     .order("sort_order")
     .order("id")
     .range((page - 1) * 20, page * 20 - 1);
-  if (input.store) {
-    // Materials shared to this store (admin draft 06); RLS still decides what is readable.
-    const linked = await supabase
-      .from("training_material_stores")
-      .select("material_id")
-      .eq("store_id", input.store)
-      .limit(500);
-    const ids = linked.error ? [] : (linked.data ?? []).map((l) => l.material_id as string);
-    query = ids.length
-      ? query.or(`store_id.eq.${input.store},id.in.(${ids.join(",")})`)
-      : query.eq("store_id", input.store);
-  }
+  if (input.store) query = query.in("id", usedHere);
   if (input.q) query = query.ilike("title", `%${input.q.replace(/[%_]/g, "")}%`);
   // Deleting a material switches it off: it leaves the list and shows only under "Ngừng dùng / đã xóa".
   query = input.status ? query.eq("status", input.status) : query.neq("status", "archived");
@@ -74,13 +71,13 @@ export async function readTraining(input: {
     .select("id,store_id,name,is_archived")
     .order("name");
   if (input.store) categories = categories.eq("store_id", input.store);
-  let history = supabase
+  // What somebody has learned is theirs, whichever store it was written in.
+  const history = supabase
     .from("training_completions")
     .select("id,material_id,material_revision,completed_at,material_snapshot,user_id")
     .eq("user_id", access.userId)
     .order("completed_at", { ascending: false })
     .limit(100);
-  if (input.store) history = history.eq("store_id", input.store);
   const [m, c, h] = await Promise.all([query, categories, history]);
   [m, c, h].forEach((r) => failure(r.error, "Không tải được thư viện đào tạo."));
   const ids = (m.data ?? []).map((r) => r.id);
@@ -93,7 +90,10 @@ export async function readTraining(input: {
     : { data: [], error: null };
   failure(done.error);
   return {
-    materials: (m.data ?? []) as Material[],
+    materials: ((m.data ?? []) as Material[]).map((x) => {
+      const u = uses.find((y) => y.material_id === x.id);
+      return u ? { ...x, use: { stores: u.stores, learn: u.learn, can_edit: u.can_edit } } : x;
+    }),
     categories: (c.data ?? []) as Category[],
     history: (h.data ?? []) as Completion[],
     completions: (done.data ?? []) as Completion[],
@@ -113,7 +113,13 @@ export async function writeMaterial(input: MaterialInput) {
     if (current?.data?.status !== "published")
       throw new Error('Tài liệu cần Owner hoặc người được ủy quyền duyệt. Hãy chọn "Gửi duyệt".');
   }
-  const { id, expected_revision, ...fields } = input;
+  const { id, expected_revision, stores, ...fields } = input;
+  if (stores && !access.owner) throw new Error("Chỉ Owner chọn được cửa hàng dùng bài này.");
+  if (id && stores) await setStores(supabase, id, stores);
+  // A new material goes in use only after its stores are set, so the phone notice reaches the right people.
+  const later =
+    !id && !!stores && fields.status === "published" && stores.join() !== input.store_id;
+  if (later) fields.status = "draft";
   const q = id
     ? supabase
         .from("training_materials")
@@ -124,7 +130,106 @@ export async function writeMaterial(input: MaterialInput) {
     : supabase.from("training_materials").insert(fields);
   const r = await q.select("*").single();
   failure(r.error, "Không lưu được tài liệu; có thể phiên bản đã thay đổi. Tải lại trước khi sửa.");
-  return r.data as Material;
+  if (id || !stores) return r.data as Material;
+  const made = r.data as Material;
+  await setStores(supabase, made.id, stores);
+  if (!later) return made;
+  const on = await supabase
+    .from("training_materials")
+    .update({ status: "published" })
+    .eq("id", made.id)
+    .select("*")
+    .single();
+  failure(on.error, "Đã lưu bản nháp nhưng chưa áp dụng được. Mở lại bài rồi đổi trạng thái.");
+  return on.data as Material;
+}
+async function setStores(
+  supabase: Awaited<ReturnType<typeof caller>>["supabase"],
+  id: string,
+  stores: string[],
+) {
+  const r = await supabase.rpc("brewsip_training_set_stores", { _material: id, _stores: stores });
+  failure(r.error, "Không lưu được cửa hàng dùng bài này. Thử lại.");
+}
+/** "Sao chép": a draft at one store with the same text, files and questions. The original stays as it is. */
+export async function duplicateMaterial(input: { id: string; store_id: string }) {
+  const { supabase, access } = await caller();
+  if (!can(access, "content.manage", input.store_id))
+    throw new Error("Không có quyền quản lý tài liệu tại cửa hàng này.");
+  const from = await supabase.from("training_materials").select("*").eq("id", input.id).single();
+  failure(from.error, "Không mở được bài cần sao chép. Tải lại trang.");
+  const m = from.data as Material;
+  // Categories belong to a store: at another store, the one with the same name.
+  let category = m.store_id === input.store_id ? m.category_id : null;
+  if (m.category_id && !category) {
+    const own = await supabase
+      .from("training_categories")
+      .select("name")
+      .eq("id", m.category_id)
+      .maybeSingle();
+    const same = own.data
+      ? await supabase
+          .from("training_categories")
+          .select("id")
+          .eq("store_id", input.store_id)
+          .eq("name", own.data.name)
+          .eq("is_archived", false)
+          .maybeSingle()
+      : null;
+    category = (same?.data?.id as string | undefined) ?? null;
+  }
+  const made = await supabase
+    .from("training_materials")
+    .insert({
+      store_id: input.store_id,
+      category_id: category,
+      title: `${m.title.slice(0, 190)} (bản sao)`,
+      description: m.description,
+      body: m.body,
+      video_url: m.video_url,
+      status: "draft",
+      target_roles: m.target_roles,
+      attachment_paths: [],
+      sort_order: m.sort_order,
+    })
+    .select("*")
+    .single();
+  failure(made.error, "Không sao chép được bài này. Thử lại.");
+  let copy = made.data as Material;
+  // The copy keeps its own files and questions; what could not be taken along is said, not hidden.
+  const missing: string[] = [];
+  const paths: string[] = [];
+  for (const path of m.attachment_paths) {
+    const to = `${copy.store_id}/materials/${copy.id}/${crypto.randomUUID()}.${path.split(".").pop()}`;
+    const r = await supabase.storage.from("brewsip-training").copy(path, to);
+    if (!r.error) paths.push(to);
+  }
+  if (paths.length) {
+    const r = await supabase
+      .from("training_materials")
+      .update({ attachment_paths: paths })
+      .eq("id", copy.id)
+      .select("*")
+      .single();
+    if (r.data) copy = r.data as Material;
+  }
+  if (copy.attachment_paths.length < m.attachment_paths.length) missing.push("tệp đính kèm");
+  const quiz = await supabase.rpc("brewsip_training_quiz", { _material: m.id, _edit: true });
+  const questions = (quiz.data as { questions: unknown[] } | null)?.questions ?? [];
+  const saved = questions.length
+    ? await supabase.rpc("brewsip_training_quiz_save", {
+        _material: copy.id,
+        _questions: questions,
+      })
+    : quiz;
+  if (saved.error) missing.push("câu hỏi cuối bài");
+  const store = access.stores.find((s) => s.id === copy.store_id);
+  const use: MaterialUse = {
+    stores: [{ id: copy.store_id, name: store?.store_name ?? "" }],
+    learn: false,
+    can_edit: true,
+  };
+  return { material: { ...copy, use }, missing };
 }
 /** N2: Owner or delegated Operating Partner returns a material with a reason (never their own). */
 export async function decideMaterial(input: {

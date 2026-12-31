@@ -9,6 +9,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { can, isFrontline } from "@/lib/access";
 import {
+  copyMaterial,
   decideMaterial,
   getReaders,
   listTraining,
@@ -93,6 +94,22 @@ function Training() {
   // Nhân viên only ever get what is in use, a status filter would do nothing for them.
   const sees = !!access?.owner || !!access?.stores.some((s) => can(access, "content.manage", s.id));
   const [edit, setEdit] = useState<Material | null | undefined>();
+  const [copied, setCopied] = useState<string[] | undefined>();
+  const copyFn = useServerFn(copyMaterial);
+  const copy = useOperationalWrite(
+    (d: { id: string; store_id: string }) => copyFn({ data: d }),
+    (r) => {
+      setCopied(r.missing);
+      setEdit(r.material);
+    },
+    true,
+  );
+  /** A copy belongs to the store being viewed, else to the first one of this person that uses the original. */
+  const copyTo = (m: Material) =>
+    (store && store !== "all"
+      ? [store]
+      : [m.store_id, ...(m.use?.stores.map((s) => s.id) ?? [])]
+    ).find((s) => can(access, "content.manage", s));
   const save = useServerFn(saveMaterial);
   const approve = useOperationalWrite((m: Material) =>
     save({ data: { ...m, status: "published", expected_revision: m.revision } }),
@@ -106,13 +123,18 @@ function Training() {
     (m) => m.status === "review" && canApproveMaterial(access, m, m.store_id),
   );
   const done = materials.filter(
-    (m) => m.status === "published" && currentCompletion(m, rows.data?.completions ?? []),
+    (m) => m.use?.learn && currentCompletion(m, rows.data?.completions ?? []),
   ).length;
   const learned = (m: Material) => currentCompletion(m, rows.data?.completions ?? []);
-  // The Owner writes and approves the rules, so nothing is asked of them.
-  const mine = (m: Material) => m.status === "published" && !access?.owner;
+  // Only who the material is for; the Owner writes and approves the rules, so nothing is asked of them.
+  const mine = (m: Material) => !!m.use?.learn;
+  const editable = (m: Material) => !!m.use?.can_edit && can(access, "content.manage", m.store_id);
   const readersOf = (m: Material) => readers.data?.find((r) => r.material_id === m.id)?.people;
-  const published = materials.filter((m) => m.status === "published").length;
+  const published = materials.filter(mine).length;
+  const categoryOf = (m: Material) =>
+    m.category_id
+      ? rows.data?.categories.find((c) => c.id === m.category_id)?.name
+      : "Chưa phân loại";
   return (
     <>
       <PageHeader
@@ -191,7 +213,7 @@ function Training() {
           {readers.error && (
             <LoadError text={readers.error.message} onRetry={() => void readers.refetch()} />
           )}
-          {rows.data && !access?.owner && (
+          {rows.data && !access?.owner && published > 0 && (
             <p className="mb-3 text-sm">
               Bạn đã học{" "}
               <b>
@@ -202,7 +224,7 @@ function Training() {
           )}
         </>
       )}
-      <OperationError error={approve.error} />
+      <OperationError error={approve.error || copy.error} />
       {rows.isPending ? (
         <p role="status">Đang tải…</p>
       ) : rows.error ? (
@@ -267,9 +289,10 @@ function Training() {
                 {m.description && <p className="text-sm text-muted-foreground">{m.description}</p>}
                 <p className="text-sm text-muted-foreground">
                   {[
-                    store === "all" && access?.stores.find((s) => s.id === m.store_id)?.store_name,
-                    rows.data?.categories.find((c) => c.id === m.category_id)?.name ??
-                      "Chưa phân loại",
+                    sees &&
+                      !!m.use?.stores.length &&
+                      `Dùng ở: ${m.use.stores.map((s) => s.name).join(", ")}`,
+                    categoryOf(m),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -282,14 +305,21 @@ function Training() {
                     Đọc tài liệu
                   </Button>
                   {readersOf(m) && <ReadersButton title={m.title} people={readersOf(m)!} />}
-                  {can(access, "content.manage", m.store_id) && (
+                  {editable(m) && (
                     <Button variant="ghost" onClick={() => setEdit(m)}>
                       Chỉnh sửa
                     </Button>
                   )}
-                  {m.status !== "archived" && can(access, "content.manage", m.store_id) && (
-                    <DeleteMaterial m={m} />
+                  {copyTo(m) && (
+                    <Button
+                      variant="ghost"
+                      disabled={copy.isPending}
+                      onClick={() => copy.mutate({ id: m.id, store_id: copyTo(m)! })}
+                    >
+                      {copy.isPending && copy.variables?.id === m.id ? "Đang chép…" : "Sao chép"}
+                    </Button>
                   )}
+                  {m.status !== "archived" && editable(m) && <DeleteMaterial m={m} />}
                   {m.status === "review" && canApproveMaterial(access, m, m.store_id) && (
                     <Button disabled={approve.isPending} onClick={() => approve.mutate(m)}>
                       Duyệt và áp dụng
@@ -366,7 +396,12 @@ function Training() {
           material={edit}
           storeId={edit?.store_id ?? store}
           categories={rows.data?.categories ?? []}
-          onClose={() => setEdit(undefined)}
+          copied={copied}
+          viewing={store}
+          onClose={() => {
+            setEdit(undefined);
+            setCopied(undefined);
+          }}
         />
       )}
       {category !== undefined && (
@@ -403,6 +438,12 @@ export function DeleteMaterial({ m }: { m: Material }) {
         onConfirm={() => del.mutate(m)}
       >
         <p>Tài liệu sẽ không còn trong danh sách và nhân viên không thấy nữa.</p>
+        {(m.use?.stores.length ?? 0) > 1 && (
+          <p>
+            Bài này đang dùng ở {m.use!.stores.map((s) => s.name).join(" và ")}, xóa là mất ở tất
+            cả. Chỉ muốn bỏ ở một cửa hàng: bấm “Chỉnh sửa” rồi bỏ tích cửa hàng đó.
+          </p>
+        )}
         <p>
           Muốn lấy lại: chọn lọc trạng thái “Ngừng dùng / đã xóa”, bấm “Chỉnh sửa” rồi đổi trạng
           thái.

@@ -75,10 +75,19 @@ export const materialInput = z.object({
   target_roles: z.array(z.enum(["partner", "manager", "shift_leader", "staff"])).min(1),
   attachment_paths: z.array(pathSchema).max(20),
   sort_order: z.number().int().min(0),
+  /** Stores that use it (SQL 115). Only the Owner sends it. */
+  stores: z.array(z.uuid()).min(1).max(100).optional(),
 });
 export type MaterialInput = z.infer<typeof materialInput>;
-export type Material = Omit<MaterialInput, "id" | "status"> & {
+/** SQL 115: which stores use a material, whether the signed-in person has to learn it, and may change it. */
+export type MaterialUse = {
+  stores: { id: string; name: string }[];
+  learn: boolean;
+  can_edit: boolean;
+};
+export type Material = Omit<MaterialInput, "id" | "status" | "stores"> & {
   id: string;
+  use?: MaterialUse;
   status: MaterialStatus;
   review_note?: string | null;
   reviewed_by?: string | null;
