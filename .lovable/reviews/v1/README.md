@@ -472,5 +472,5 @@ Staging (gives back 360e946b…). Production: 2026-12-28, v1_84_94_release.
 ## Về sớm 1 phút cũng ghi lý do (110) — on Staging and Production 2026-12-31 (migration v1_110_early_reason_from_1_minute on both, backup_pre_110_20261231 on Production)
 `110-early-reason-from-1-minute.draft.sql` (inverse `110-early-reason-from-1-minute.rollback.draft.sql`), Owner 2026-12-31. Runs after 73. Ra ca before the shift end asks for the reason from 1 minute on, not only over 10 minutes. Up to 10 minutes there are still no points and nothing for Quản lý to decide; the reason shows on Duyệt công. No new table or column. **The app before the SQL**: the old app has no box for the reason below 10 minutes, so Ra ca would be refused with nowhere to write it.
 
-## Hàng nhập theo tuần, theo tháng (111) — on Staging 2026-12-31 (migration v1_111_stock_in_period)
+## Hàng nhập theo tuần, theo tháng (111) — on Staging and Production 2026-12-31 (migration v1_111_stock_in_period on both)
 `111-stock-in-period.draft.sql` (inverse `111-stock-in-period.rollback.draft.sql`), Owner 2026-12-31. One read-only function, `brewsip_stock_in(store, from, to)`: what came in per item with each delivery, and how many bills of those days still wait for their numbers. Quản lý of the store and above. **SQL before the app**: the page calls it.
