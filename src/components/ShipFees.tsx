@@ -40,12 +40,12 @@ export function ShipFees({
         Ship bù cho khách tháng {Number(m)}/{y}
       </h2>
       <p className="text-sm text-muted-foreground">
-        Không trừ điểm, vẫn giữ thưởng ca. Chỉ giảm trong tiền thưởng tháng này, không trừ vào
+        Không trừ điểm, vẫn giữ thưởng ca. Chỉ giảm trong tiền thưởng của tháng, không trừ vào
         lương.
       </p>
       <ul className="mt-2 divide-y">
         {list.map((f) => (
-          <li key={f.id} className="flex items-center gap-3 py-2 text-sm">
+          <li key={f.id} className="flex items-start gap-3 py-2 text-sm">
             <div className="min-w-0 flex-1">
               <p className="break-words font-medium">
                 {mine ? formatDay(f.date) : `${f.name}${f.mine ? " (bạn)" : ""}`}
@@ -62,23 +62,23 @@ export function ShipFees({
                   .join(" · ")}
               </p>
             </div>
-            <span className="shrink-0 whitespace-nowrap font-semibold">
-              Giảm thưởng {vnd(f.cut)}
-            </span>
-            {!mine && f.can_remove && (
-              <ConfirmButton
-                label="Xóa"
-                title={`Xóa lần ship bù của ${f.name}?`}
-                size="sm"
-                variant="ghost"
-                disabled={remove.pending}
-                onConfirm={() => remove.run({ data: { id: f.id } })}
-              >
-                <p>
-                  Tiền thưởng của {f.name} sẽ không bị giảm {vnd(f.cut)} nữa.
-                </p>
-              </ConfirmButton>
-            )}
+            <div className="shrink-0 text-right">
+              <p className="whitespace-nowrap font-semibold">−{vnd(f.cut)}</p>
+              {!mine && f.can_remove && (
+                <ConfirmButton
+                  label="Xóa"
+                  title={`Xóa lần ship bù của ${f.name}?`}
+                  size="sm"
+                  variant="ghost"
+                  disabled={remove.pending}
+                  onConfirm={() => remove.run({ data: { id: f.id } })}
+                >
+                  <p>
+                    Tiền thưởng của {f.name} sẽ không bị giảm {vnd(f.cut)} nữa.
+                  </p>
+                </ConfirmButton>
+              )}
+            </div>
           </li>
         ))}
       </ul>
