@@ -108,6 +108,8 @@ export type ScanStatus = {
   /** SQL 51: minutes before the shift end if the person leaves now. */
   out_early?: number;
   note_after?: number;
+  /** SQL 110: leaving more than this many minutes early needs a reason (0 = from 1 minute on). */
+  early_after?: number;
   open: AttendanceRecord | null;
   /** SQL 61: checklist work to explain before Ra ca. */
   leaving?: Leaving;
@@ -184,15 +186,14 @@ export const punchInput = z.object({
   /** SQL 73, Ra ca: everything is written down in Kho hàng; no_count = why the closing count was skipped. */
   stock: z.object({ done: z.literal(true), no_count: z.string().trim().max(500) }).optional(),
 });
-/** SQL 50: Ra ca now would be more than `note_after` minutes outside the shift, so a reason is required. */
-export function outNeedsNote(
-  s: { out_outside?: number; out_early?: number; note_after?: number } | null | undefined,
-) {
-  return !!s && Math.max(s.out_outside ?? 0, s.out_early ?? 0) > (s.note_after ?? 10);
+type OutMinutes = Pick<ScanStatus, "out_outside" | "out_early" | "note_after" | "early_after">;
+/** SQL 51, 110: Ra ca now is before the shift end, so the reason asked for is about leaving early. */
+export function outIsEarly(s: OutMinutes | null | undefined) {
+  return !!s && (s.out_early ?? 0) > (s.early_after ?? s.note_after ?? 10);
 }
-/** SQL 51: the reason asked for is about leaving early (else about extra time outside the shift). */
-export function outIsEarly(s: { out_early?: number; note_after?: number } | null | undefined) {
-  return !!s && (s.out_early ?? 0) > (s.note_after ?? 10);
+/** SQL 50: … or it is more than `note_after` minutes outside the shift. Both need a reason. */
+export function outNeedsNote(s: OutMinutes | null | undefined) {
+  return !!s && (outIsEarly(s) || (s.out_outside ?? 0) > (s.note_after ?? 10));
 }
 export const dayInput = z.object({ store: z.uuid(), date: z.iso.date() });
 export const rangeInput = z.object({ store: z.uuid(), from: z.iso.date(), to: z.iso.date() });

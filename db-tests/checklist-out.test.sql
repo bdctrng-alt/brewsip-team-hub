@@ -170,6 +170,14 @@ begin;
 select plan_e(6,'07:00','12:00','07:00'), plan_e(9,'07:00','12:00','07:00'); select open_e(); select act(6);
 select t('D về sớm still needs its own reason', err(format('select brewsip_attendance_punch(%L,''out'',null,''[]'')',qr())) like '%về sớm%');
 rollback;
+-- 110: about 5 minutes early: reason asked and kept as the reason for leaving early, no decision for Quản lý
+begin;
+select plan_e(6,'07:00','10:05','07:00'), plan_e(9,'07:00','09:59','07:00'); select act(6);
+select t('D 5 minutes early: scan says so', (j->>'early_after')::int=0 and (j->>'out_early')::int between 1 and 5) from brewsip_attendance_scan(qr()) j;
+select t('D 5 minutes early: refused without a reason', err(format('select brewsip_attendance_punch(%L,''out'',null,''[]'')',qr())) like 'Bạn về sớm % phút%');
+select t('D 5 minutes early: reason kept, nothing to decide', j->>'early_note'='đau bụng' and j->>'ot_note' is null and j->>'early'='false') from private.v1_att_punch(qr(),'out','đau bụng',true) j;
+select act(9); select t('D after the shift end: no reason asked', private.v1_att_punch(qr(),'out',null,true)->>'check_out' is not null);
+rollback;
 select t('D anon cannot call', not has_function_privilege('anon','public.brewsip_attendance_punch(text,text,text,jsonb)','execute') and not has_function_privilege('authenticated','private.v1_cl_punch(text,text,text,jsonb,boolean)','execute') and has_function_privilege('authenticated','public.brewsip_attendance_punch(text,text,text,jsonb)','execute'));
 -- E. Kho hàng (SQL 73): asked only where the store has items, refused as a whole, kept with name and time. The clock says 10:00.
 create function out_s(p int,d jsonb) returns text language plpgsql as $$ begin perform public.act(p); perform public.brewsip_attendance_punch(public.qr(),'out','về',(select coalesce(jsonb_agg(jsonb_build_object('task',x->'id','reason','busy')),'[]') from jsonb_array_elements(public.brewsip_attendance_scan(public.qr())->'leaving'->'tasks') x),d); return 'OK'; exception when others then return sqlerrm; end $$;

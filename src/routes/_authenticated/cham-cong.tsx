@@ -222,12 +222,13 @@ function CheckIn() {
             {done.action === "in" && done.r.late && ` · Muộn ${done.r.late_minutes} phút.`}
             {done.action === "out" && ` · Tính công ${hoursText(done.r.paid_minutes)}.`}
           </p>
-          {done.action === "out" && done.r.early && (
-            <p className="mt-2">
-              Về sớm {done.r.early_minutes} phút. Lý do bạn đã ghi: {done.r.early_note ?? "—"} · chờ
-              quản lý xem.
-            </p>
-          )}
+          {done.action === "out" &&
+            (done.r.early || (!!done.r.early_minutes && done.r.early_note)) && (
+              <p className="mt-2">
+                Về sớm {done.r.early_minutes} phút. Lý do bạn đã ghi: {done.r.early_note ?? "—"}
+                {done.r.early && " · chờ quản lý xem"}.
+              </p>
+            )}
           {done.action === "out" && !!done.r.handed_over && (
             <p className="mt-2">Đã chuyển {done.r.handed_over} việc chưa xong sang ca sau.</p>
           )}
@@ -296,10 +297,14 @@ function CheckIn() {
                     <div className="mb-3 space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
                       {outIsEarly(s) ? (
                         <p>
-                          Bạn về sớm <b>{hoursText(s.out_early ?? 0)}</b> so với giờ hết ca (ca{" "}
-                          {s.open.start}–{s.open.end}). Về sớm quá {s.note_after ?? 10} phút thì
-                          phải ghi lý do. Quản lý sẽ xem và cho phép hoặc không. Lương chỉ tính đến
-                          lúc bạn Ra ca.
+                          Bạn về sớm{" "}
+                          <b>
+                            {(s.out_early ?? 0) < 60
+                              ? `${s.out_early} phút`
+                              : hoursText(s.out_early ?? 0)}
+                          </b>{" "}
+                          so với giờ hết ca (ca {s.open.start}–{s.open.end}). Về sớm thì nhớ xin
+                          phép Quản lý trước nhé. Lương tính đến lúc bạn Ra ca.
                         </p>
                       ) : (
                         <p>
@@ -320,7 +325,7 @@ function CheckIn() {
                         maxLength={500}
                         placeholder={
                           outIsEarly(s)
-                            ? "Ví dụ: ốm, việc gia đình, quản lý cho về"
+                            ? "Ví dụ: bị ốm, việc gia đình"
                             : "Ví dụ: khách đông, ở lại dọn quầy"
                         }
                         value={outNote}
