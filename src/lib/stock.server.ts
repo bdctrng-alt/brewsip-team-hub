@@ -15,6 +15,7 @@ import type {
   MorningInput,
   OrderInput,
   StockDay,
+  StockInPeriod,
   StockReport,
 } from "./stock";
 
@@ -41,6 +42,12 @@ export const readReport = (d: { store: string; date?: string | undefined }) =>
     "brewsip_stock_report",
     { _store: d.store, _date: d.date ?? null },
     "Không tải được kho.",
+  );
+export const stockIn = (d: { store: string; from: string; to: string }) =>
+  call<StockInPeriod>(
+    "brewsip_stock_in",
+    { _store: d.store, _from: d.from, _to: d.to },
+    "Không tải được hàng đã nhập.",
   );
 /** Lists of SQL 107; on a database without it there is no list, and no error either. */
 async function list<T>(name: string, store: string, message: string): Promise<T[] | null> {
