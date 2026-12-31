@@ -26,6 +26,10 @@ export const saveMaterial = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(materialInput)
   .handler(async ({ data }) => (await import("./operations.server")).writeMaterial(data));
+export const copyMaterial = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(z.object({ id: z.uuid(), store_id: z.uuid() }))
+  .handler(async ({ data }) => (await import("./operations.server")).duplicateMaterial(data));
 export const decideMaterial = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(materialDecision)
