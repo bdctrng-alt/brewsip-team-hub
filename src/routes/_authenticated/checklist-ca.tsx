@@ -208,7 +208,6 @@ function Checklists() {
                         <li key={i.id}>
                           {i.label}
                           {weekdayText(i.weekdays) ? ` (${weekdayText(i.weekdays)})` : ""}
-                          {i.required ? " (bắt buộc)" : ""}
                           {i.evidence_required ? " · cần chụp ảnh" : ""}
                           {i.priority && i.priority !== "normal"
                             ? ` · ${PRIORITY[i.priority].toLowerCase()}`

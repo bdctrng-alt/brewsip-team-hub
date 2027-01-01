@@ -328,14 +328,6 @@ export function TemplateForm({
                 <label className="flex gap-2">
                   <input
                     type="checkbox"
-                    checked={item.required}
-                    onChange={(e) => update(item.id, { required: e.target.checked })}
-                  />
-                  Bắt buộc
-                </label>
-                <label className="flex gap-2">
-                  <input
-                    type="checkbox"
                     checked={item.evidence_required}
                     onChange={(e) => update(item.id, { evidence_required: e.target.checked })}
                   />
