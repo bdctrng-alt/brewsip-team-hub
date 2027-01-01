@@ -2,9 +2,8 @@ import { useState } from "react";
 import { useAttendanceDays } from "@/components/useAttendanceDays";
 import { monthTable, shortHours, type MonthCell } from "@/lib/attendance";
 import { addDays } from "@/lib/schedule";
+import { MonthPicker } from "@/components/MonthPicker";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
 const WD = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const weekday = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
@@ -13,11 +12,6 @@ function monthDays(month: string) {
   const out: string[] = [];
   for (let d = `${month}-01`; d.startsWith(month); d = addDays(d, 1)) out.push(d);
   return out;
-}
-function shiftMonth(month: string, n: number) {
-  const [y, m] = month.split("-").map(Number);
-  const t = new Date(Date.UTC(y ?? 2026, (m ?? 1) - 1 + n, 1));
-  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 function cellText(c: MonthCell) {
@@ -78,21 +72,7 @@ export function AttendanceMonth({
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
-        <Button variant="outline" size="sm" onClick={() => setMonth(shiftMonth(month, -1))}>
-          Tháng trước
-        </Button>
-        <div>
-          <Label htmlFor="att-month">Tháng</Label>
-          <Input
-            id="att-month"
-            type="month"
-            value={month}
-            onChange={(e) => /^\d{4}-\d{2}$/.test(e.target.value) && setMonth(e.target.value)}
-          />
-        </div>
-        <Button variant="outline" size="sm" onClick={() => setMonth(shiftMonth(month, 1))}>
-          Tháng sau
-        </Button>
+        <MonthPicker value={month} onChange={setMonth} />
         <Button
           variant={month === today.slice(0, 7) ? "default" : "outline"}
           size="sm"

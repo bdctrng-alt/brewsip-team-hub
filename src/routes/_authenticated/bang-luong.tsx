@@ -32,6 +32,7 @@ import {
 import { dots, vnd } from "@/lib/revenue";
 import { localDate } from "@/lib/performance";
 import { FoldCard, Help } from "@/components/Help";
+import { MonthPicker } from "@/components/MonthPicker";
 import { PageHeader } from "@/components/AppShell";
 import { PickStoreNotice, useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
@@ -99,12 +100,10 @@ function Payroll() {
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <div>
           <Label htmlFor="pay-month">Tháng</Label>
-          <Input
+          <MonthPicker
             id="pay-month"
-            type="month"
-            className="w-56"
             value={month}
-            onChange={(e) => void navigate({ search: { month: e.target.value } })}
+            onChange={(m) => void navigate({ search: { month: m } })}
           />
         </div>
       </div>

@@ -144,10 +144,21 @@ export type DayShift = {
   } | null;
   record: AttendanceRecord | null;
 };
+export type VoidedPunch = {
+  id: string;
+  name: string;
+  check_in: string;
+  check_out: string | null;
+  by_name: string | null;
+  at: string;
+  self: boolean;
+};
 export type AttendanceDay = {
   date: string;
   shifts: DayShift[];
   unscheduled: AttendanceRecord[];
+  /** SQL 118: off-schedule punches cancelled as a mistake; the times are kept. Absent before that SQL. */
+  voided?: VoidedPunch[];
   employees: { id: string; name: string }[];
 };
 export type Kiosk = {
@@ -322,6 +333,7 @@ export const approveHoursInput = z.object({
   minutes: z.number().int().min(0, "Số phút không hợp lệ").max(100000),
   note: z.string().trim().max(400, "Tối đa 400 ký tự"),
 });
+export const voidPunchInput = z.object({ record: z.uuid(), void: z.boolean() });
 export const approveHoursManyInput = z.object({
   items: z
     .array(z.object({ id: z.uuid(), minutes: z.number().int().min(1).max(100000) }))

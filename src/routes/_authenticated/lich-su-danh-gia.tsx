@@ -7,6 +7,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { listReviews, saveReview } from "@/lib/performance.functions";
 import { localDate, type Review } from "@/lib/performance";
 import { can } from "@/lib/access";
+import { MonthPicker } from "@/components/MonthPicker";
 import { PageHeader } from "@/components/AppShell";
 import { useStore } from "@/components/StoreContext";
 import { useAuth } from "@/components/AuthProvider";
@@ -84,12 +85,10 @@ function Reviews() {
         desc="Nhận xét hằng tháng của quản lý về từng nhân viên"
       />
       <div className="mb-4 flex flex-wrap gap-3">
-        <Input
-          className="w-auto"
-          aria-label="Tháng đánh giá"
-          type="month"
+        <MonthPicker
+          label="Tháng đánh giá"
           value={month}
-          onChange={(e) => navigate({ search: (p) => ({ ...p, month: e.target.value, page: 1 }) })}
+          onChange={(m) => navigate({ search: (p) => ({ ...p, month: m, page: 1 }) })}
         />
         <EmployeeSelect
           label="Nhân viên đánh giá"

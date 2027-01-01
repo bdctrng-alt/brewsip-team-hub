@@ -13,7 +13,7 @@ import { localDate } from "@/lib/performance";
 import { useAuth } from "@/components/AuthProvider";
 import { Help } from "@/components/Help";
 import { LoadError } from "@/components/LoadError";
-import { Input } from "@/components/ui/input";
+import { MonthPicker } from "@/components/MonthPicker";
 
 const hours = (n: number) => n.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
 
@@ -158,14 +158,7 @@ export function StoreComparison() {
     >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">So sánh các cửa hàng</h2>
-        <Input
-          aria-label="Tháng so sánh"
-          type="month"
-          className="w-44"
-          max={now}
-          value={month}
-          onChange={(e) => setMonth(e.target.value)}
-        />
+        <MonthPicker label="Tháng so sánh" max={now} value={month} onChange={setMonth} />
       </div>
       {q.isLoading && <p className="text-sm text-muted-foreground">Đang tải…</p>}
       {q.error && <LoadError text={q.error.message} onRetry={() => void q.refetch()} />}
