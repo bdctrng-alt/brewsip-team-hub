@@ -21,6 +21,7 @@ import {
   hm,
   canDecideOt,
   isDefaultOtReason,
+  lateCounts,
   otOnFix,
   outsideMinutes,
   outsideOf,
@@ -118,6 +119,10 @@ export function AttendanceTab({
               <li>
                 Làm ngoài giờ ca không quá 10 phút được tự duyệt tăng ca, quá 10 phút thì quản lý
                 duyệt.
+              </li>
+              <li>
+                Ca của Quản lý không cần duyệt tăng ca hay chọn mức đi muộn, vì Quản lý tự xếp lịch.
+                Giờ công của Quản lý tính theo ca đã xếp: làm thêm thì xếp thêm ca.
               </li>
               <li>
                 Làm liền nhiều ca thì chỉ cần Vào ca đầu và Ra ca cuối, app tự nối ca (ghi "nối
@@ -341,7 +346,8 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
   const [edit, setEdit] = useState(false);
   const [extra, setExtra] = useState<"ot" | "leave" | "noshow" | null>(null);
   const r = s.record;
-  const warn = (!r?.check_in && s.ended && !s.leave_reason) || r?.forgot_out || r?.late || r?.early;
+  const warn =
+    (!r?.check_in && s.ended && !s.leave_reason) || r?.forgot_out || lateCounts(r) || r?.early;
   return (
     <li
       data-jump={s.assignment_id}
@@ -360,7 +366,12 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
               </>
             )}
             <span className={warn ? "text-amber-700" : ""}>{statusOf(s)}</span>
-            {r?.late && <span className="text-amber-700"> · muộn {r.late_minutes} phút</span>}
+            {r?.late && (
+              <span className={lateCounts(r) ? "text-amber-700" : ""}>
+                {" "}
+                · muộn {r.late_minutes} phút
+              </span>
+            )}
             {!!r?.early_minutes && (
               <span className="text-amber-700"> · về sớm {r.early_minutes} phút</span>
             )}
@@ -423,7 +434,7 @@ function ShiftRow({ s, store, date }: { s: DayShift; store: string; date: string
         </div>
       )}
       {r?.forgot_out && !r.self && <ConfirmOut r={r} store={store} />}
-      {r?.late && <LateLevel key={`${r.late_status}-${r.late_asked}`} r={r} />}
+      {r && lateCounts(r) && <LateLevel key={`${r.late_status}-${r.late_asked}`} r={r} />}
       {r?.early && <EarlyMark r={r} />}
       {/* SQL 110: up to 10 minutes early only the reason is asked, nothing to decide. */}
       {r && !r.early && !!r.early_minutes && r.early_note && (

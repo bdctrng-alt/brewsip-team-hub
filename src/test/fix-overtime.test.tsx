@@ -27,7 +27,16 @@ vi.mock("@/lib/attendance.functions", () =>
   ),
 );
 import { AttendanceTab } from "@/components/AttendanceAdmin";
-import { fixInput, otOnFix, outsideOf, type AttendanceRecord } from "@/lib/attendance";
+import {
+  canDecideOt,
+  canWriteOtNote,
+  fixInput,
+  lateCounts,
+  otOnFix,
+  outsideOf,
+  pendingOf,
+  type AttendanceRecord,
+} from "@/lib/attendance";
 
 const evening = { start: "17:00", end: "22:00" };
 const rec = (over: Partial<AttendanceRecord> = {}) =>
@@ -66,6 +75,44 @@ describe("minutes outside the shift while typing", () => {
     expect(otOnFix(done, 25)).toEqual({ ask: false, ot: null });
     expect(otOnFix(done, 40)).toEqual({ ask: true, ot: null });
     expect(otOnFix(done, 5)).toEqual({ ask: false, ot: 5 });
+  });
+  it("SQL 119: a Quản lý's own shift is never asked", () => {
+    const late = rec({
+      check_in: "2026-12-25T17:30:00+07:00",
+      check_out: "2026-12-25T22:40:00+07:00",
+      paid_minutes: 270,
+      late: true,
+      late_minutes: 30,
+      forgot_out: false,
+    });
+    const day = (r: AttendanceRecord) => ({
+      date: "2026-12-25",
+      shifts: [
+        {
+          assignment_id: "a1",
+          employee_id: "e1",
+          name: "Tâm",
+          shift_name: "Ca Tối",
+          start: "17:00",
+          end: "22:00",
+          started: true,
+          ended: true,
+          record: r,
+        },
+      ],
+      unscheduled: [],
+      employees: [],
+    });
+    const own = { ...late, own_hours: true };
+    expect(pendingOf(day(late))).toHaveLength(2);
+    expect(pendingOf(day(own))).toHaveLength(0);
+    expect(canDecideOt(late)).toBe(true);
+    expect(canDecideOt(own)).toBe(false);
+    expect(canWriteOtNote(own)).toBe(false);
+    expect(otOnFix(own, 40)).toEqual({ ask: false, ot: null });
+    // Decided before: still shown, still changeable.
+    expect(canDecideOt({ ...own, ot_reason: "ok", ot_minutes: 40 })).toBe(true);
+    expect(lateCounts({ ...own, late_status: "unexcused" })).toBe(true);
   });
   it("an older page that sends no overtime still saves", () => {
     const id = "11111111-1111-4111-8111-111111111111";
