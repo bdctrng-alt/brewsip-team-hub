@@ -29,3 +29,18 @@ export const periodOf = (r: Range, today: string) =>
     const x = periodRange(p, today);
     return x.from === r.from && x.to === r.to;
   });
+
+/** "2027-01" and -1 → "2026-12". */
+export function shiftMonth(month: string, n: number) {
+  const [y, m] = month.split("-").map(Number);
+  const t = new Date(Date.UTC(y ?? 2026, (m ?? 1) - 1 + n, 1));
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+/** Newest first: 3 months ahead of now (or up to max) back to 18 months ago, always with the picked one. */
+export function monthChoices(value: string, now: string, max?: string) {
+  const list = Array.from({ length: 22 }, (_, i) => shiftMonth(now, 3 - i));
+  return [...new Set([...list, value])]
+    .filter((m) => !max || m <= max || m === value)
+    .sort()
+    .reverse();
+}
