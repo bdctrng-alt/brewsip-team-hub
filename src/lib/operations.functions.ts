@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { attachSession } from "./v1.functions";
 import { sharedTasks } from "./checklist";
+import { boardInput } from "./task-board";
 import {
   materialDecision,
   materialInput,
@@ -69,6 +70,10 @@ export const addTasksToShifts = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(sharedTasks)
   .handler(async ({ data }) => (await import("./operations.server")).addSharedTasks(data));
+export const saveTaskBoard = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(boardInput)
+  .handler(async ({ data }) => (await import("./operations.server")).writeTaskBoard(data));
 export const deleteTemplate = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(z.object({ id: z.uuid(), store_id: z.uuid() }))

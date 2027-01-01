@@ -3,6 +3,7 @@ const caller = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/v1.server", () => ({ v1Caller: caller }));
 import {
   addSharedTasks,
+  writeTaskBoard,
   startRun,
   writeMaterial,
   writeTemplate,
@@ -136,6 +137,30 @@ describe("Operations server paths (isolated synthetic client, not live CRUD)", (
     await expect(addSharedTasks({ store_id: store, adds: adds.slice(1) })).rejects.toThrow(
       "vừa có người sửa",
     );
+  });
+  it("the task board writes nothing when one of its lists is out of date", async () => {
+    const items = [{ id, label: "Quầy", required: true, evidence_required: false }];
+    const templates = [
+      { id: "a", version: 2, items },
+      { id: "b", version: 5, items },
+    ];
+    responses.push({
+      data: [
+        { id: "a", version: 2 },
+        { id: "b", version: 6 },
+      ],
+      error: null,
+    });
+    await expect(writeTaskBoard({ store_id: store, templates })).rejects.toThrow("ở chỗ khác");
+    expect(chain["update"]!).not.toHaveBeenCalled();
+    responses.push(
+      { data: templates, error: null },
+      { data: { id: "a" }, error: null },
+      { data: { id: "b" }, error: null },
+    );
+    await writeTaskBoard({ store_id: store, templates });
+    expect(chain["update"]!.mock.calls).toEqual([[{ items }], [{ items }]]);
+    expect(chain["eq"]!).toHaveBeenCalledWith("version", 5);
   });
   it("training update protects expected revision", async () => {
     responses.push({ data: { id }, error: null });

@@ -12,6 +12,7 @@ import { can } from "@/lib/access";
 import { deleteTemplate, listChecklists } from "@/lib/operations.functions";
 import { kinds, type Template } from "@/lib/operations";
 import { TemplateSummary } from "@/components/TemplateSummary";
+import { TaskBoard } from "@/components/TaskBoard";
 import { QuickAddTask } from "@/components/QuickAddTask";
 import { CopyTemplate } from "@/components/CopyTemplate";
 import { TemplateForm } from "@/components/ChecklistForms";
@@ -32,6 +33,7 @@ export const Route = createFileRoute("/_authenticated/checklist-ca")({
     kind: z.string().optional(),
     tab: z.string().optional(),
     page: z.number().optional(),
+    view: z.string().optional(),
   }),
   head: () => ({
     meta: [
@@ -101,6 +103,8 @@ function Checklists() {
   ] as [string, string][];
   const tab = tabs.some(([k]) => k === search.tab) ? search.tab! : "today";
   const templates = tab === "templates";
+  // Every task of the store on one board; the lists as they are behind "Theo từng ca".
+  const board = templates && manage && search.view !== "ca";
   return (
     <>
       <PageHeader
@@ -110,7 +114,7 @@ function Checklists() {
           manage &&
           templates && (
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => setAdding(true)}>Thêm việc</Button>
+              {!board && <Button onClick={() => setAdding(true)}>Thêm việc</Button>}
               <Button variant="outline" onClick={() => setEdit(null)}>
                 Thêm mẫu checklist
               </Button>
@@ -157,7 +161,30 @@ function Checklists() {
       {tab === "ton-dong" && <ChecklistBacklog store={store} />}
       {tab === "chu-dong" && <InitiativePoints store={store} />}
       {tab === "bao-cao" && <ChecklistReport store={store} />}
-      {templates && (
+      {templates && manage && (
+        <div className="mb-4 grid grid-cols-2 gap-2 sm:max-w-sm" role="group" aria-label="Cách xem">
+          {(
+            [
+              [true, "Tất cả việc"],
+              [false, "Theo từng ca"],
+            ] as const
+          ).map(([on, text]) => (
+            <Button
+              key={text}
+              variant={board === on ? "secondary" : "outline"}
+              className="h-11"
+              aria-pressed={board === on}
+              onClick={() =>
+                void navigate({ search: { tab: "templates", ...(on ? {} : { view: "ca" }) } })
+              }
+            >
+              {text}
+            </Button>
+          ))}
+        </div>
+      )}
+      {board && <TaskBoard key={store} storeId={store} />}
+      {templates && !board && (
         <>
           <div className="mb-4 grid gap-3 sm:grid-cols-2">
             <select
