@@ -3,6 +3,7 @@ import { v1Caller } from "./v1.server";
 import { contractOf } from "./contract.server";
 import { can } from "./access";
 import { addToShifts, type SharedTasks } from "./checklist";
+import type { BoardInput } from "./task-board";
 import {
   fileExtension,
   type MaterialInput,
@@ -370,6 +371,36 @@ export async function addSharedTasks(input: SharedTasks) {
       .maybeSingle();
     failure(saved.error, `Không thêm được việc vào mẫu “${t.name}”.`);
     if (!saved.data) throw new Error(`Mẫu “${t.name}” vừa có người sửa. Bấm Lưu lại lần nữa.`);
+  }
+  return { ok: true };
+}
+/** The lists of up to three shifts from the task board. All versions are checked before the first one is written. */
+export async function writeTaskBoard(input: BoardInput) {
+  const { supabase, access } = await caller();
+  if (!can(access, "content.manage", input.store_id))
+    throw new Error("Không có quyền quản lý mẫu checklist.");
+  const stale =
+    "Mẫu checklist vừa được sửa ở chỗ khác. Bấm Bỏ thay đổi để lấy bản mới rồi sửa lại.";
+  const now = await supabase
+    .from("checklist_templates")
+    .select("id,version")
+    .eq("store_id", input.store_id)
+    .eq("is_active", true)
+    .is("deleted_at", null);
+  failure(now.error, "Không tải được mẫu checklist.");
+  const versions = new Map((now.data ?? []).map((t) => [t.id as string, t.version as number]));
+  if (input.templates.some((t) => versions.get(t.id) !== t.version)) throw new Error(stale);
+  for (const t of input.templates) {
+    const r = await supabase
+      .from("checklist_templates")
+      .update({ items: t.items })
+      .eq("id", t.id)
+      .eq("store_id", input.store_id)
+      .eq("version", t.version)
+      .select("id")
+      .maybeSingle();
+    failure(r.error, "Chưa lưu được hết các ca. Tải lại trang để xem ca nào đã lưu.");
+    if (!r.data) throw new Error(stale);
   }
   return { ok: true };
 }

@@ -590,14 +590,15 @@ export function itemNotes(i: ChecklistItem) {
   ].filter(Boolean);
 }
 
-const plain = (label: string) =>
+/** Two names count as one task whatever their capitals and spaces. */
+export const sameLabel = (label: string) =>
   label.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("vi");
 /** The list(s) in use for a shift, and whether the task is already there, whatever its capitals and spaces. */
 export function shiftHas(templates: Template[], slot: Slot, label: string) {
   const used = templates.filter((t) => t.is_active && slotOf(t) === slot);
   return {
     template: used[0],
-    has: used.some((t) => t.items.some((i) => plain(i.label) === plain(label))),
+    has: used.some((t) => t.items.some((i) => sameLabel(i.label) === sameLabel(label))),
   };
 }
 export const sharedTasks = z.object({
