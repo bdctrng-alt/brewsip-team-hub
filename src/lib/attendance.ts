@@ -39,6 +39,9 @@ export type AttendanceRecord = {
   auto_out?: boolean;
   late_minutes: number;
   late: boolean;
+  /** SQL 119: Quản lý or above at this store. They make their own schedule, so nobody decides their overtime
+   *  or late arrivals; what was decided before stays. */
+  own_hours?: boolean;
   /** Manager's call on a late check-in (SQL 37): có phép / không phép (violation filed). */
   late_status?: "excused" | "unexcused" | null;
   late_reason?: string | null;
@@ -446,6 +449,7 @@ export type PendingItem = {
 export function canDecideOt(r: AttendanceRecord | null | undefined) {
   if (!r?.check_in || !r.check_out || !r.assignment_id) return false;
   if (r.ot_reason) return true;
+  if (r.own_hours) return false;
   const raw = Math.round((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
   return raw - r.paid_minutes > 10;
 }
@@ -474,17 +478,21 @@ export function outsideOf(
 export function otOnFix(r: AttendanceRecord | null | undefined, extra: number) {
   // Same hours outside the shift as before: an earlier decision stays.
   if (r?.ot_reason && extra === outsideMinutes(r)) return { ask: false, ot: null };
-  if (extra > 10) return { ask: true, ot: null };
+  if (extra > 10 && !r?.own_hours) return { ask: true, ot: null };
   // Hours corrected down: what was approved before cannot stay above what was worked.
   const before = r?.ot_reason ? (r.ot_minutes ?? 0) : 0;
   return { ask: false, ot: before > extra ? extra : null };
 }
 /** Owner 2026-12-20 (SQL 47): the staff member explains extra time over 10 minutes until a manager decides. */
 export function canWriteOtNote(r: AttendanceRecord | null | undefined) {
-  return !!r && !r.ot_reason && outsideMinutes(r) > 10;
+  return !!r && !r.own_hours && !r.ot_reason && outsideMinutes(r) > 10;
+}
+/** Late and it matters to a manager: already marked, or still to be marked (never for Quản lý, SQL 119). */
+export function lateCounts(r: AttendanceRecord | null | undefined) {
+  return !!r?.late && (!!r.late_status || !r.own_hours);
 }
 function unapprovedExtra(r: AttendanceRecord) {
-  if (!r.check_in || !r.check_out || !r.assignment_id || r.ot_reason) return 0;
+  if (r.own_hours || !r.check_in || !r.check_out || !r.assignment_id || r.ot_reason) return 0;
   const raw = Math.round((Date.parse(r.check_out) - Date.parse(r.check_in)) / 60000);
   const extra = raw - r.paid_minutes - (r.ot_minutes ?? 0);
   return extra > 10 ? extra : 0;
@@ -503,7 +511,7 @@ export function pendingOf(day: AttendanceDay): PendingItem[] {
         add(`${s.shift_name}: vắng, chưa ghi có phép hay tự ý bỏ ca`);
       continue;
     }
-    if (r.late && !r.late_status)
+    if (lateCounts(r) && !r.late_status)
       add(`${s.shift_name}: muộn ${r.late_minutes} phút, chưa chọn mức đi muộn`);
     if (r.early && !r.early_status)
       add(
@@ -592,7 +600,7 @@ const emptyCell = (date: string): MonthCell => ({
 function addRecord(c: MonthCell, r: AttendanceRecord) {
   c.minutes += r.paid_minutes ?? 0;
   c.ot += r.ot_minutes ?? 0;
-  if (r.late) {
+  if (lateCounts(r)) {
     c.late++;
     if (r.late_status === "unexcused") c.lateUnexcused++;
   }
