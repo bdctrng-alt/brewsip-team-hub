@@ -248,12 +248,24 @@ function PickMany({ tasks, onClose }: { tasks: Task[]; onClose: (said?: string) 
           ))}
         </fieldset>
       ))}
-      <div className="sticky bottom-20 z-10 space-y-2 rounded-xl border bg-card p-3 shadow-lg md:bottom-2">
+      <div className="sticky bottom-20 z-10 space-y-1 rounded-xl border bg-card px-3 py-2 shadow-lg md:bottom-2">
         <OperationError error={m.error ? m.error.message : ""} />
-        <p className="text-sm font-medium">
-          {picked.length ? `Đã chọn ${picked.length} việc` : "Chọn việc ở trên trước"}
-        </p>
-        <div className="grid gap-2 sm:grid-cols-3 [&>button]:min-h-11">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm font-medium">
+            {picked.length ? `Đã chọn ${picked.length} việc` : "Tick những việc cần xử lý"}
+          </p>
+          <Button variant="ghost" className="min-h-11" onClick={() => onClose()}>
+            Đóng
+          </Button>
+        </div>
+        {/* Side by side and only once something is ticked: on a phone this must not cover the list. */}
+        <div
+          className={
+            picked.length
+              ? "grid grid-cols-3 gap-2 [&>button]:h-auto [&>button]:min-h-14 [&>button]:whitespace-normal [&>button]:px-2 [&>button]:text-xs sm:[&>button]:text-sm"
+              : "hidden"
+          }
+        >
           {MANY.map((x) => {
             const list = picked.filter((t) => fits(t, x.action)).slice(0, 100);
             return (
@@ -276,9 +288,6 @@ function PickMany({ tasks, onClose }: { tasks: Task[]; onClose: (said?: string) 
             );
           })}
         </div>
-        <Button variant="ghost" className="min-h-11 w-full" onClick={() => onClose()}>
-          Đóng
-        </Button>
       </div>
     </section>
   );
