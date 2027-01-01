@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pathSchema } from "./operations";
+import { pathSchema, weekdayText, type ChecklistItem } from "./operations";
 
 /** SQL 61: checklist theo ca. One task keeps its id while it moves from shift to shift. */
 export const SLOTS = { morning: "Ca sáng", afternoon: "Ca chiều", evening: "Ca tối" } as const;
@@ -550,3 +550,14 @@ export type InitiativeData = {
   totals: { id: string; name: string; points: number; count: number }[];
   items: InitiativeItem[];
 };
+
+/** What is special about a task of a template, in a few words; an ordinary task gives nothing. */
+export function itemNotes(i: ChecklistItem) {
+  return [
+    weekdayText(i.weekdays),
+    i.priority && i.priority !== "normal" ? PRIORITY[i.priority] : "",
+    i.evidence_required ? "Cần chụp ảnh" : "",
+    i.transferable === false ? "Phải xong trong ca" : "",
+    i.no_early ? (i.open_from ? `Làm từ ${i.open_from}` : "Không làm trước") : "",
+  ].filter(Boolean);
+}
