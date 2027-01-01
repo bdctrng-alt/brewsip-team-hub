@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "./AuthProvider";
 import { LoadError } from "./LoadError";
 import { FileUpload, OperationError, PrivateFile } from "./OperationalUI";
+import { MonthPicker } from "@/components/MonthPicker";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
@@ -88,15 +89,10 @@ export function InitiativePoints({ store }: { store: string }) {
         mới cộng. Điểm này cộng vào điểm KPI của tháng, tổng có thể vượt 100.
       </p>
       <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-sm">
+        <div className="space-y-1 text-sm">
           <span>Tháng</span>
-          <Input
-            type="month"
-            className="h-11"
-            value={month}
-            onChange={(e) => e.target.value && setMonth(e.target.value)}
-          />
-        </label>
+          <MonthPicker value={month} onChange={setMonth} />
+        </div>
         {people.length > 1 && (
           <label className="space-y-1 text-sm">
             <span>Nhân viên</span>
