@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { addTasksToShifts, saveTemplate } from "@/lib/operations.functions";
@@ -16,37 +16,10 @@ import { useChecklistDay } from "./ChecklistDay";
 import { PRIORITY, SLOTS, itemNotes, shiftHas, slotOf, type Slot } from "@/lib/checklist";
 import { Button } from "./ui/button";
 import { OperationError, useOperationalWrite } from "./OperationalUI";
+import { Tick } from "./Tick";
 import { LevelBadge } from "./LevelBadge";
 import { LevelPicker, ShiftPicker, useTemplatesInUse } from "./ShiftPicker";
 const selectClass = "h-11 w-full rounded-md border bg-background px-3 text-base sm:text-sm";
-
-function Tick({
-  checked,
-  onChange,
-  title,
-  note,
-}: {
-  checked: boolean;
-  onChange: (on: boolean) => void;
-  title: string;
-  note?: ReactNode;
-}) {
-  return (
-    <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2.5">
-      <input
-        type="checkbox"
-        className="mt-0.5 size-5 shrink-0 accent-primary"
-        aria-label={title}
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      <span>
-        {title}
-        {note && <span className="block text-sm text-muted-foreground">{note}</span>}
-      </span>
-    </label>
-  );
-}
 
 /** One line per task; only the task being changed is open (Owner 2027-01-01: "rất khó nhìn"). */
 export function TemplateForm({
