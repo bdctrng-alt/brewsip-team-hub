@@ -26,6 +26,7 @@ import type {
   onShiftInput,
   otInput,
   approveHoursInput,
+  voidPunchInput,
   approveHoursManyInput,
   otNoteInput,
   TimesheetRow,
@@ -203,6 +204,15 @@ export async function approveHours(input: z.infer<typeof approveHoursInput>) {
     _note: input.note,
   });
   fail(r.error, "Không duyệt được giờ.");
+  return { ok: true };
+}
+export async function voidPunch(input: z.infer<typeof voidPunchInput>) {
+  const { supabase } = await caller();
+  const r = await supabase.rpc("brewsip_attendance_void", {
+    _record: input.record,
+    _void: input.void,
+  });
+  fail(r.error, input.void ? "Không hủy được lượt này." : "Không khôi phục được lượt này.");
   return { ok: true };
 }
 /** "Duyệt nhiều một lần": the full time of each off-schedule punch, each through the same database check. */

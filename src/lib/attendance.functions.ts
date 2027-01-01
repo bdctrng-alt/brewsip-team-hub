@@ -15,6 +15,7 @@ import {
   earlyInput,
   otInput,
   approveHoursInput,
+  voidPunchInput,
   approveHoursManyInput,
   otNoteInput,
   punchInput,
@@ -52,6 +53,10 @@ export const approveHours = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(approveHoursInput)
   .handler(async ({ data }) => (await load()).approveHours(data));
+export const voidPunch = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(voidPunchInput)
+  .handler(async ({ data }) => (await load()).voidPunch(data));
 export const fixAttendance = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(fixInput)

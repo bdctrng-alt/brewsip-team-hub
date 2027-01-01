@@ -49,6 +49,7 @@ vi.mock("@/lib/attendance.functions", () =>
     "markShiftLeave",
     "revokeKiosk",
     "unbindKiosk",
+    "voidPunch",
   ]),
 );
 import { BonusSheetView } from "@/components/BonusSheet";
@@ -195,10 +196,11 @@ describe("Duyệt giờ", () => {
     unscheduled: AttendanceRecord[],
     shifts: unknown[] = [],
     onSchedule?: () => void,
+    voided: unknown[] = [],
   ) => {
     h.reply = (n, d) =>
       n === "getAttendanceDay"
-        ? { date: (d as { date: string }).date, shifts, unscheduled, employees: [] }
+        ? { date: (d as { date: string }).date, shifts, unscheduled, voided, employees: [] }
         : n === "getAttendanceRange"
           ? []
           : {};
@@ -228,10 +230,35 @@ describe("Duyệt giờ", () => {
     fireEvent.click(screen.getByText("Xếp lịch bù"));
     expect(onSchedule).toHaveBeenCalledTimes(1);
   });
+  it("takes a mistaken punch away in one tap, also without Ra ca, and can bring it back", async () => {
+    const gone = {
+      id: "r2",
+      name: "Bình",
+      check_in: "2026-12-20T16:10:00Z",
+      check_out: null,
+      by_name: "QL",
+      at: "2026-12-20T17:00:00Z",
+      self: false,
+    };
+    show([rec({ check_out: null, pay_status: null })], [], undefined, [gone]);
+    fireEvent.click(await screen.findByText("Hủy, chấm nhầm"));
+    await waitFor(() =>
+      expect(calls().find((c) => c[0] === "voidPunch")?.[1]).toEqual({ record: "r1", void: true }),
+    );
+    expect(screen.getByText("Đã hủy (1)")).toBeTruthy();
+    fireEvent.click(screen.getByText("Khôi phục"));
+    await waitFor(() =>
+      expect(calls().filter((c) => c[0] === "voidPunch")[1]?.[1]).toEqual({
+        record: "r2",
+        void: false,
+      }),
+    );
+  });
   it("offers no button on one's own hours", async () => {
     show([rec({ self: true })]);
     expect(await screen.findByText(/Đây là giờ của bạn/)).toBeTruthy();
     expect(screen.queryByText("Duyệt giờ")).toBeNull();
+    expect(screen.queryByText("Hủy, chấm nhầm")).toBeNull();
   });
   it("confirms a forgotten Ra ca at the shift end", async () => {
     const r = rec({
