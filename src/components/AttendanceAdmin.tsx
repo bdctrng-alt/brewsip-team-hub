@@ -16,6 +16,7 @@ import {
   markShiftLeave,
   revokeKiosk,
   unbindKiosk,
+  voidPunch,
 } from "@/lib/attendance.functions";
 import {
   hm,
@@ -32,6 +33,7 @@ import {
   workedMinutes,
   type AttendanceRecord,
   type DayShift,
+  type VoidedPunch,
 } from "@/lib/attendance";
 import { addDays, dayLabel } from "@/lib/schedule";
 import { localDate } from "@/lib/performance";
@@ -116,6 +118,10 @@ export function AttendanceTab({
                 Không ai tự duyệt cho mình, trừ Owner.
               </li>
               <li>
+                Chấm nhầm ngoài lịch thì bấm "Hủy, chấm nhầm": lượt đó ẩn đi và không tính giờ. Cần
+                lấy lại thì mở "Đã hủy" ở ngày đó rồi bấm Khôi phục.
+              </li>
+              <li>
                 Làm ngoài giờ ca không quá 10 phút được tự duyệt tăng ca, quá 10 phút thì quản lý
                 duyệt.
               </li>
@@ -152,6 +158,7 @@ export function AttendanceTab({
                   />
                 ))}
               </ul>
+              {!!q.data.voided?.length && <VoidedList rows={q.data.voided} />}
               {adding ? (
                 <FixForm
                   store={store}
@@ -591,6 +598,56 @@ function EarlyMark({ r }: { r: AttendanceRecord }) {
   );
 }
 
+/** SQL 118, Owner 2027-01-01: one tap takes a mistaken off-schedule punch away; the times are kept. */
+function useVoidPunch() {
+  const action = useServerFn(voidPunch);
+  const save = (data: { record: string; void: boolean }) => action({ data });
+  return useSave(save, OT_KEYS, undefined, {
+    doing: "Đang lưu…",
+    done: (d) =>
+      d.void ? "Đã hủy lượt chấm nhầm, không tính giờ." : "Đã khôi phục lượt chấm công.",
+  });
+}
+
+function VoidedList({ rows }: { rows: VoidedPunch[] }) {
+  const restore = useVoidPunch();
+  return (
+    <details className="text-sm text-muted-foreground">
+      <summary className="inline-flex min-h-10 cursor-pointer items-center">
+        Đã hủy ({rows.length})
+      </summary>
+      <ul className="space-y-2">
+        {rows.map((r) => (
+          <li
+            key={r.id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
+          >
+            <span>
+              <b>{r.name}</b> · Vào {hm(r.check_in)} · Ra {hm(r.check_out)} · không tính giờ
+              {r.by_name && ` · ${r.by_name} hủy`}
+            </span>
+            {!r.self && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={restore.isPending}
+                onClick={() => restore.mutate({ record: r.id, void: false })}
+              >
+                Khôi phục
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {restore.error && (
+        <p role="alert" className="mt-1 text-red-700">
+          {restore.error}
+        </p>
+      )}
+    </details>
+  );
+}
+
 function UnscheduledRow({
   r,
   store,
@@ -603,6 +660,7 @@ function UnscheduledRow({
   onSchedule?: ((date: string) => void) | undefined;
 }) {
   const [edit, setEdit] = useState(false);
+  const cancel = useVoidPunch();
   return (
     <li data-jump={r.id} className="rounded-xl border border-amber-400 bg-card p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -611,11 +669,27 @@ function UnscheduledRow({
           {hoursText(workedMinutes(r))} · tính công {hoursText(r.paid_minutes)}
         </div>
         {!r.self && (
-          <Button size="sm" variant="outline" onClick={() => setEdit((v) => !v)}>
-            Sửa
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-red-300 text-red-700"
+              disabled={cancel.isPending}
+              onClick={() => cancel.mutate({ record: r.id, void: true })}
+            >
+              Hủy, chấm nhầm
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setEdit((v) => !v)}>
+              Sửa
+            </Button>
+          </div>
         )}
       </div>
+      {cancel.error && (
+        <p role="alert" className="mt-1 text-red-700">
+          {cancel.error}
+        </p>
+      )}
       {r.check_out && r.pay_status && <ApproveHours key={r.pay_status} r={r} />}
       {r.pay_status === "approved" && !!r.meals && (
         <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
