@@ -134,6 +134,8 @@ export type Task = {
   reviewed_name: string | null;
   mine: boolean;
   moves: Move[];
+  /** SQL 121: days since then on which nobody was at the store; they do not make a task late. */
+  closed_days?: number;
   /** Backlog only: how busy the shift was, for the manager to weigh. */
   shift_busy?: boolean;
   shift_note?: string | null;
@@ -170,7 +172,12 @@ export type SlotInfo = {
   busy: boolean;
   scheduled: number;
   present: number;
+  /** SQL 121: somebody is on the published schedule or has punched in. false = its list does not open. */
+  manned?: boolean;
 };
+/** The day has lists, but nobody is in any shift (quán nghỉ, or the schedule is not published). */
+export const nobodyIn = (d: Pick<ChecklistDay, "has_templates" | "slots">) =>
+  d.has_templates && d.slots.length > 0 && d.slots.every((s) => s.manned === false);
 export type ChecklistDay = {
   today: string;
   date: string;
@@ -226,9 +233,12 @@ export const isLocked = (t: Pick<Task, "status" | "opens_at">, now = Date.now())
 export const isStuck = (
   t: Pick<Task, "status" | "carry_count" | "transferable" | "review_status">,
 ) => isOpen(t) && t.carry_count > 0 && (t.transferable || t.review_status === "pending");
-/** Left for more than a day: somebody has to step in. Same rule as "checklist_stuck" on Tổng quan. */
+/** Left for more than a day the store was open: somebody has to step in. Same rule as "checklist_stuck" on Tổng quan. */
 export const isOld = (t: Task, now = Date.now()) =>
-  isStuck(t) && t.transferable && !!t.moves[0] && now - Date.parse(t.moves[0].at) > 24 * 3_600_000;
+  isStuck(t) &&
+  t.transferable &&
+  !!t.moves[0] &&
+  now - Date.parse(t.moves[0].at) > (1 + (t.closed_days ?? 0)) * 24 * 3_600_000;
 /** The first hand-over nobody explained. Not asked for once a manager found no fault. */
 export const unexplained = (t: Pick<Task, "moves" | "review_status">) =>
   t.moves.find(
@@ -374,6 +384,18 @@ export const actInput = z
     path: ["note"],
   });
 export type ActInput = z.infer<typeof actInput>;
+/** One decision for many tasks of "Việc tồn đọng" (SQL 121). */
+export const manyInput = z.object({
+  tasks: z.array(z.uuid()).min(1).max(100),
+  action: z.enum(["cancel", "objective", "done"]),
+});
+export type ManyInput = z.infer<typeof manyInput>;
+export type ManyResult = { done: number; left: number; why: string | null };
+/** Which of the three fits: a finished task can only be judged; one already found at fault is left to its own card. */
+export const fits = (t: Task, action: ManyInput["action"]) =>
+  action === "objective"
+    ? needsReview(t)
+    : isOpen(t) && (action === "cancel" ? t.review_status !== "subjective" : needsReview(t));
 export const backlogInput = z.object({
   store: z.uuid(),
   from: z.iso.date(),

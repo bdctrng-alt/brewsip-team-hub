@@ -5,6 +5,7 @@ insert into stores(id,store_code,store_name) values(u(904),'STORE-D','D');
 insert into user_store_access(user_id,store_id,role) values(u(12),u(904),'manager'),(u(6),u(904),'staff'),(u(9),u(904),'staff'),(u(11),u(904),'shift_leader');
 insert into employee_store_links(employee_id,store_id,position,is_active,updated_by) select u(100+g),u(904),'Barista',true,u(1) from unnest(array[6,9,11,12]) g;
 insert into schedule_weeks(id,store_id,week_start,status) values(u(90704),u(904),'2026-12-21','published');
+select always_manned(90704,904);
 set session_replication_role=origin;
 create function hours_d(a time,b time,c time,d time) returns void language sql as $$
   insert into public.shift_types(id,store_id,name,start_time,end_time) values(public.u(8821),public.u(904),'Ca Sáng 7',a,b),(public.u(8822),public.u(904),'Ca Chiều 4',b,c),(public.u(8823),public.u(904),'Ca Tối 6',c,d)

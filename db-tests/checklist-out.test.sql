@@ -7,6 +7,7 @@ insert into employees(id,employee_code,full_name,store_id,user_id,employment_typ
 insert into user_store_access(user_id,store_id,role) select u(g),u(905),case g when 12 then 'manager' when 11 then 'shift_leader' else 'staff' end::app_role from unnest(array[6,9,11,12,13,14]) g;
 insert into employee_store_links(employee_id,store_id,position,is_active,updated_by) select u(100+g),u(905),'Barista',true,u(1) from unnest(array[6,9,11,12]) g;
 insert into schedule_weeks(id,store_id,week_start,status) values(u(90705),u(905),'2026-12-21','published');
+select always_manned(90705,905);
 insert into kiosk_devices(id,store_id,name,token_hash,code_key,created_by) values(u(99905),u(905),'quầy','e','key',u(1));
 -- an earlier test left person 9 punched in elsewhere
 delete from attendance_records where work_date='2026-12-23' and employee_id=u(109);

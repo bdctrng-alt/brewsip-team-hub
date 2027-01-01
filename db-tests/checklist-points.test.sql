@@ -11,6 +11,7 @@ insert into violation_rules(id,violation_code,violation_name,severity,point_dedu
   (u(5691),'CP1','Tick xong nhưng chưa làm','V2',5,u(5991),'ticked'),(u(5692),'CP2','Không làm xong việc trong checklist','V1',3,u(5991),'undone');
 insert into shift_types(id,store_id,name,start_time,end_time) values(u(5891),u(5991),'Ca Sáng','07:00','12:00'),(u(5892),u(5991),'Ca Chiều','12:00','18:00'),(u(5893),u(5991),'Ca Tối','18:00','23:00');
 insert into schedule_weeks(id,store_id,week_start,status) values(u(98203),u(5991),'2026-12-21','published');
+select always_manned(98203,5991);
 insert into schedule_assignments(week_id,store_id,employee_id,work_date,shift_type_id,shift_name,start_time,end_time,assigned_by) select u(98203),u(5991),u(100+g),'2026-12-23',u(5891),'x','07:00','12:00',u(293) from unnest(array[291,292]) g;
 set session_replication_role=origin;
 create function pg_temp.pk(l text) returns checklist_tasks language sql as $$ select * from public.checklist_tasks where store_id=public.u(5991) and label=l order by origin_date desc limit 1 $$;
@@ -31,7 +32,7 @@ select t('December: a report takes the points of its rule', private.v1_cl_task_c
 -- one month on
 set session_replication_role=replica;
 update checklist_shift_runs set run_date='2027-01-06' where store_id=u(5991); update checklist_tasks set origin_date='2027-01-06',done_date=case when done_date is null then null else date '2027-01-06' end where store_id=u(5991);
-update schedule_weeks set week_start='2027-01-04' where store_id=u(5991); update schedule_assignments set work_date='2027-01-06' where store_id=u(5991);
+update schedule_weeks set week_start='2027-01-04' where store_id=u(5991); delete from schedule_assignments where employee_id=u(99199) and store_id=u(5991) and work_date<>'2026-12-23'; update schedule_assignments set work_date='2027-01-06' where store_id=u(5991);
 set session_replication_role=origin;
 select t('January: 100 − (1 + 2 + 3) = 94, each of the shift', pg_temp.pkpi(291,'2027-01')='94 6 0 94' and pg_temp.pkpi(292,'2027-01')='94 6 0 94');
 select t('each task says what it took', (select string_agg((x->>'label')||(x->>'lost'),',' order by x->>'label')='P nhẹ1,P nặng3,P thường2' from jsonb_array_elements(pg_temp.pp(291,'2027-01')->'tasks') x where x->>'lost' is not null));

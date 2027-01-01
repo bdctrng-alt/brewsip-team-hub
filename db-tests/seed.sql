@@ -32,3 +32,10 @@ create function public.sync_rev() returns void language sql as $$
   from public.shift_run_details sd join public.checklist_shift_runs r on r.id=sd.run_id where sd.shift_revenue is not null
   order by r.store_id, r.run_date, private.v1_cl_slot_of(null,r.kind,r.shift), sd.shift_revenue desc
   on conflict (store_id,work_date,slot) do update set revenue=excluded.revenue $$;
+set session_replication_role=replica;
+insert into employees(id,employee_code,full_name,store_id,user_id,employment_type) values(u(99199),'OWNER-ALL','Owner',u(902),u(1),'full_time');
+set session_replication_role=origin;
+-- 121: a checklist opens only when somebody is in the shift. This puts the Owner (never counted as crew) in every shift of the store, for tests about something else.
+create function public.always_manned(week int, store int) returns void language sql as $$
+  insert into public.schedule_assignments(week_id,store_id,employee_id,work_date,shift_type_id,shift_name,start_time,end_time,assigned_by)
+  select public.u(week),public.u(store),public.u(99199),g::date,public.u(store),'x','00:00','23:59',public.u(1) from generate_series(date '2026-12-01','2026-12-31','1 day') g $$;

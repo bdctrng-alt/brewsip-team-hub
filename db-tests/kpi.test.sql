@@ -6,6 +6,7 @@ insert into user_store_access(user_id,store_id,role) values(u(4),u(906),'manager
 insert into employee_store_links(employee_id,store_id,position,is_active,updated_by) select u(100+g),u(906),'Barista',true,u(1) from unnest(array[4,6,9,10,11]) g;
 insert into shift_types(id,store_id,name,start_time,end_time) values(u(8861),u(906),'Ca Sáng','07:00','12:00'),(u(8862),u(906),'Ca Chiều','12:00','18:00'),(u(8863),u(906),'Ca Tối','18:00','23:00');
 insert into schedule_weeks(id,store_id,week_start,status) values(u(90761),u(906),'2026-12-07','published'),(u(90762),u(906),'2026-12-14','draft'),(u(90763),u(906),'2026-12-21','published');
+select always_manned(90761,906);
 -- A list of one shift, all its tasks missed and concluded "Tính lỗi" (Đ = done by p).
 create function mk(r int,d date,sl text,labels text[],p int default null) returns void language sql as $$
   insert into public.checklist_shift_runs(id,store_id,kind,status,run_date,shift,template_snapshot,template_id,template_version_id,created_by)

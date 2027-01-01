@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import { useAuth } from "./AuthProvider";
-import { Moves, useTaskAction } from "./ChecklistDay";
+import { ConfirmButton } from "./ConfirmButton";
+import { Moves, useManyAction, useTaskAction } from "./ChecklistDay";
 import { LoadError } from "./LoadError";
 import { OperationError } from "./OperationalUI";
 import { Button } from "./ui/button";
@@ -15,6 +16,7 @@ import {
   cardTone,
   dm,
   dmhm,
+  fits,
   isDone,
   isOld,
   isOpen,
@@ -27,6 +29,7 @@ import {
   STATUS,
   type Backlog,
   type Decision,
+  type ManyInput,
   type Slot,
   type Task,
   reportPoints,
@@ -55,6 +58,8 @@ export function ChecklistBacklog({ store }: { store: string }) {
   // "tồn quá 1 ngày" on Tổng quan opens that group; "chờ kết luận" is the default one.
   const [view, setView] = useState(() => (isJumping("checklist_stuck") ? "old" : ""));
   const [slot, setSlot] = useState<Slot | "">("");
+  const [picking, setPicking] = useState(false);
+  const [said, setSaid] = useState("");
   const fetch = useServerFn(getChecklistBacklog);
   const q = useQuery({
     queryKey: ["v1-checklist-backlog", access?.userId, store, from, to],
@@ -127,7 +132,38 @@ export function ChecklistBacklog({ store }: { store: string }) {
       <p className="mb-4 text-xs text-muted-foreground">
         Việc còn tồn hoặc cần kết luận luôn hiện ở đây, kể cả khi đã quá khoảng ngày bạn chọn.
       </p>
-      <div className="space-y-3">
+      {q.data.can_manage && (shown.list.length > 1 || picking || said) && (
+        <div className="mb-4 space-y-2">
+          {said && (
+            <p role="status" className="rounded-lg bg-green-100 p-3 text-sm text-green-950">
+              {said}
+            </p>
+          )}
+          {!picking && shown.list.length > 1 && (
+            <Button
+              className="min-h-11 w-full sm:w-auto"
+              variant="outline"
+              onClick={() => {
+                setSaid("");
+                setPicking(true);
+              }}
+            >
+              Xử lý nhiều việc một lượt
+            </Button>
+          )}
+        </div>
+      )}
+      {picking && (
+        <PickMany
+          key={shown.key + slot}
+          tasks={shown.list}
+          onClose={(text) => {
+            setPicking(false);
+            setSaid(text ?? "");
+          }}
+        />
+      )}
+      <div className={picking ? "hidden" : "space-y-3"}>
         {shown.list.map((t, i) => (
           <BacklogCard key={t.id} t={t} b={q.data} first={i === 0} />
         ))}
@@ -140,6 +176,111 @@ export function ChecklistBacklog({ store }: { store: string }) {
         )}
       </div>
     </>
+  );
+}
+
+const MANY: { action: ManyInput["action"]; label: string; said: string; ask: string }[] = [
+  {
+    action: "done",
+    label: "Đã làm, chỉ quên tick",
+    said: "ghi là đã làm",
+    ask: "Các việc này được ghi là đã làm đúng ca. Không ai bị trừ điểm.",
+  },
+  {
+    action: "objective",
+    label: "Không tính lỗi",
+    said: "không tính lỗi",
+    ask: "Không ai bị trừ điểm. Việc chưa làm vẫn còn trong danh sách để làm tiếp.",
+  },
+  {
+    action: "cancel",
+    label: "Hủy, không cần làm nữa",
+    said: "hủy",
+    ask: "Việc hết tồn, không phải kết luận nữa, không ai bị trừ điểm. Hủy rồi không mở lại được.",
+  },
+];
+/** Short rows to tick, by shift, and one decision for all of them. */
+function PickMany({ tasks, onClose }: { tasks: Task[]; onClose: (said?: string) => void }) {
+  const [ids, setIds] = useState<string[]>([]);
+  const [did, setDid] = useState("");
+  const m = useManyAction((r) =>
+    onClose(
+      `Đã ${did} ${r.done} việc.${r.left ? ` Còn ${r.left} việc chưa xử lý được: ${r.why}` : ""}`,
+    ),
+  );
+  const picked = tasks.filter((t) => ids.includes(t.id));
+  const groups = new Map<string, Task[]>();
+  for (const t of tasks) {
+    const k = `${SLOTS[t.origin_slot]} ${dm(t.origin_date)}`;
+    groups.set(k, [...(groups.get(k) ?? []), t]);
+  }
+  const toggle = (list: Task[], on: boolean) => {
+    const of = list.map((t) => t.id);
+    setIds((x) => [...x.filter((i) => !of.includes(i)), ...(on ? of : [])]);
+  };
+  return (
+    <section className="mb-5 space-y-3" aria-label="Xử lý nhiều việc một lượt">
+      {[...groups].map(([name, list]) => (
+        <fieldset key={name} className="rounded-xl border bg-card p-3 text-sm">
+          <legend className="sr-only">{name}</legend>
+          <label className="flex min-h-11 items-center gap-3 border-b font-semibold">
+            <input
+              type="checkbox"
+              className="size-6 shrink-0 accent-primary"
+              checked={list.every((t) => ids.includes(t.id))}
+              onChange={(e) => toggle(list, e.target.checked)}
+            />
+            {name}: cả {list.length} việc
+          </label>
+          {list.map((t) => (
+            <label key={t.id} className="flex min-h-11 items-center gap-3 py-1">
+              <input
+                type="checkbox"
+                className="size-6 shrink-0 accent-primary"
+                checked={ids.includes(t.id)}
+                onChange={(e) => toggle([t], e.target.checked)}
+              />
+              <span>
+                {t.label}
+                {isDone(t) && <span className="block text-xs text-green-700">Đã làm xong</span>}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      ))}
+      <div className="sticky bottom-20 z-10 space-y-2 rounded-xl border bg-card p-3 shadow-lg md:bottom-2">
+        <OperationError error={m.error ? m.error.message : ""} />
+        <p className="text-sm font-medium">
+          {picked.length ? `Đã chọn ${picked.length} việc` : "Chọn việc ở trên trước"}
+        </p>
+        <div className="grid gap-2 sm:grid-cols-3 [&>button]:min-h-11">
+          {MANY.map((x) => {
+            const list = picked.filter((t) => fits(t, x.action)).slice(0, 100);
+            return (
+              <ConfirmButton
+                key={x.action}
+                label={`${x.label} (${list.length})`}
+                title={`${x.label}: ${list.length} việc?`}
+                variant={x.action === "objective" ? "default" : "outline"}
+                disabled={m.isPending || !list.length}
+                onConfirm={() => {
+                  setDid(x.said);
+                  m.mutate({ tasks: list.map((t) => t.id), action: x.action });
+                }}
+              >
+                <p>{x.ask}</p>
+                {list.length < picked.length && (
+                  <p>{picked.length - list.length} việc còn lại đã chọn không hợp với cách này.</p>
+                )}
+              </ConfirmButton>
+            );
+          })}
+        </div>
+        <Button variant="ghost" className="min-h-11 w-full" onClick={() => onClose()}>
+          Đóng
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -181,7 +322,8 @@ function BacklogCard({ t, b, first }: { t: Task; b: Backlog; first: boolean }) {
       </p>
       {isOld(t) && (
         <p className="rounded-lg bg-red-600 p-2 font-medium text-white">
-          Tồn quá 1 ngày. Hãy cho người làm, hoặc hủy nếu không cần nữa.
+          Tồn quá 1 ngày. Nhờ ca hiện tại làm nốt
+          {b.can_manage ? ", hoặc bấm “Hủy việc này” ở dưới nếu không cần nữa" : ""}.
         </p>
       )}
       {isOpen(t) && !t.transferable && waiting && (
@@ -326,6 +468,25 @@ function BacklogCard({ t, b, first }: { t: Task; b: Backlog; first: boolean }) {
           </summary>
           <Moves moves={t.moves} />
         </details>
+      )}
+      {b.can_manage && isOpen(t) && (
+        <>
+          {!waiting && !t.review_again && !again && <OperationError error={error} />}
+          <ConfirmButton
+            label="Hủy việc này"
+            title={`Hủy “${t.label}”?`}
+            variant="outline"
+            disabled={pending}
+            onConfirm={() => act({ task: t.id, action: "cancel" })}
+          >
+            <p>
+              {t.review_status === "subjective"
+                ? "Việc hết tồn. Lỗi đã tính vẫn giữ nguyên."
+                : "Việc hết tồn, không phải kết luận nữa, không ai bị trừ điểm."}{" "}
+              Hủy rồi không mở lại được.
+            </p>
+          </ConfirmButton>
+        </>
       )}
       {(t.shift_busy || t.shift_note) && (
         <p className="rounded-lg bg-muted/60 p-2 text-xs">
