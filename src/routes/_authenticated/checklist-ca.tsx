@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { can } from "@/lib/access";
 import { deleteTemplate, listChecklists } from "@/lib/operations.functions";
-import { kinds, weekdayText, type Template } from "@/lib/operations";
+import { kinds, type Template } from "@/lib/operations";
+import { TemplateSummary } from "@/components/TemplateSummary";
 import { TemplateForm } from "@/components/ChecklistForms";
 import { OperationError, Pagination, useOperationalWrite } from "@/components/OperationalUI";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -21,7 +22,6 @@ import { ChecklistBacklog } from "@/components/ChecklistBacklog";
 import { MorningReminder } from "@/components/StockMorning";
 import { ChecklistReport } from "@/components/ChecklistReport";
 import { InitiativePoints } from "@/components/InitiativePoints";
-import { PRIORITY, SLOTS, slotOf } from "@/lib/checklist";
 import { localDate } from "@/lib/performance";
 export const Route = createFileRoute("/_authenticated/checklist-ca")({
   validateSearch: z.object({
@@ -195,27 +195,10 @@ function Checklists() {
               <div className="grid gap-4 md:grid-cols-2">
                 {rows.data?.templates.map((t) => (
                   <article key={t.id} className="space-y-3 rounded-xl border bg-card p-5">
-                    <h2 className="font-semibold">{t.name}</h2>
-                    <p className="text-sm text-muted-foreground">
-                      {SLOTS[slotOf(t)]} · {t.is_active ? "Đang dùng" : "Ngừng dùng"}
-                    </p>
-                    <p className="text-xs">
-                      {access?.stores.find((s) => s.id === t.store_id)?.store_name} ·{" "}
-                      {t.items.length} việc
-                    </p>
-                    <ol className="list-inside list-decimal space-y-1 text-sm">
-                      {t.items.map((i) => (
-                        <li key={i.id}>
-                          {i.label}
-                          {weekdayText(i.weekdays) ? ` (${weekdayText(i.weekdays)})` : ""}
-                          {i.evidence_required ? " · cần chụp ảnh" : ""}
-                          {i.priority && i.priority !== "normal"
-                            ? ` · ${PRIORITY[i.priority].toLowerCase()}`
-                            : ""}
-                          {i.transferable === false ? " · phải xong trong ca" : ""}
-                        </li>
-                      ))}
-                    </ol>
+                    <TemplateSummary
+                      t={t}
+                      storeName={access?.stores.find((s) => s.id === t.store_id)?.store_name}
+                    />
                     <div className="flex flex-wrap gap-2">
                       {can(access, "content.manage", t.store_id) && (
                         <Button variant="outline" onClick={() => setEdit(t)}>
