@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash2 } from "lucide-react";
-import { saveTemplate } from "@/lib/operations.functions";
+import { listChecklists, saveTemplate } from "@/lib/operations.functions";
 import {
   WEEKDAYS,
   templateInput,
@@ -52,10 +53,12 @@ function Tick({
 export function TemplateForm({
   template,
   storeId,
+  storeName,
   onClose,
 }: {
   template: Template | null;
   storeId: string;
+  storeName?: string | undefined;
   onClose: () => void;
 }) {
   const [form, setForm] = useState<TemplateInput>(
@@ -83,6 +86,16 @@ export function TemplateForm({
       ),
     ),
   ];
+  // Two templates on for one shift: staff would get two lists, so say it before it is saved.
+  const list = useServerFn(listChecklists);
+  const inUse = useQuery({
+    queryKey: ["v1-checklists", "in-use", form.store_id],
+    queryFn: () => list({ data: { store: form.store_id } }),
+    enabled: form.is_active,
+    retry: false,
+  }).data?.templates.find(
+    (t) => t.is_active && t.id !== template?.id && slotOf(t) === slotOf(form),
+  );
   const save = useServerFn(saveTemplate);
   const mutation = useOperationalWrite((data: TemplateInput) => save({ data }), onClose);
   // The task that was open above closes, so the one just tapped would jump off the screen.
@@ -162,6 +175,7 @@ export function TemplateForm({
       >
         <div className="border-b px-4 py-3 pr-12">
           <DialogTitle>{template ? "Sửa mẫu checklist" : "Thêm mẫu checklist"}</DialogTitle>
+          {storeName && <p className="text-sm text-muted-foreground">{storeName}</p>}
           <DialogDescription className="sr-only">
             Chạm vào một việc để sửa, xong thì bấm Lưu.
           </DialogDescription>
@@ -211,6 +225,13 @@ export function TemplateForm({
                     : "Checklist không mở nữa. Lưu xong, nút Xóa mẫu hiện ngoài danh sách."
                 }
               />
+              {form.is_active && inUse && (
+                <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900">
+                  {SLOTS[slotOf(form)]} của quán này đang dùng mẫu “{inUse.name}” (
+                  {inUse.items.length} việc). Muốn thay thì vào mẫu đó bỏ tick Đang dùng trước, để
+                  ca không có hai checklist.
+                </p>
+              )}
             </section>
             <section>
               <h3 className="font-semibold">Các việc ({form.items.length})</h3>

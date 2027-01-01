@@ -165,6 +165,17 @@ export type Template = TemplateInput & {
   created_by: string;
   updated_at: string;
 };
+/** The same template for another store: switched off, tasks with their own ids, nobody in charge (people belong to a store). */
+export function templateCopy(t: Template, store_id: string): TemplateInput {
+  return {
+    store_id,
+    name: t.name,
+    kind: t.kind,
+    slot: t.slot,
+    is_active: false,
+    items: t.items.map(({ time: _, assignee: __, ...i }) => ({ ...i, id: crypto.randomUUID() })),
+  };
+}
 export type Completion = {
   id: string;
   material_id: string;

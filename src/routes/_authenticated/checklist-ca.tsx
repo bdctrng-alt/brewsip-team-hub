@@ -12,6 +12,7 @@ import { can } from "@/lib/access";
 import { deleteTemplate, listChecklists } from "@/lib/operations.functions";
 import { kinds, type Template } from "@/lib/operations";
 import { TemplateSummary } from "@/components/TemplateSummary";
+import { CopyTemplate } from "@/components/CopyTemplate";
 import { TemplateForm } from "@/components/ChecklistForms";
 import { OperationError, Pagination, useOperationalWrite } from "@/components/OperationalUI";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -205,6 +206,16 @@ function Checklists() {
                           Sửa mẫu
                         </Button>
                       )}
+                      <CopyTemplate
+                        t={t}
+                        stores={(access?.stores ?? []).filter(
+                          (s) =>
+                            s.id !== t.store_id &&
+                            s.is_active &&
+                            can(access, "content.manage", s.id),
+                        )}
+                        onOpenCopy={setEdit}
+                      />
                       {can(access, "content.manage", t.store_id) && !t.is_active && (
                         <DeleteTemplate t={t} />
                       )}
@@ -232,6 +243,7 @@ function Checklists() {
         <TemplateForm
           template={edit}
           storeId={edit?.store_id ?? store}
+          storeName={access?.stores.find((s) => s.id === (edit?.store_id ?? store))?.store_name}
           onClose={() => setEdit(undefined)}
         />
       )}
