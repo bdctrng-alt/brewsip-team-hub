@@ -23,6 +23,7 @@ vi.mock("@/lib/attendance.functions", () =>
       "markShiftLeave",
       "revokeKiosk",
       "unbindKiosk",
+      "voidPunch",
     ].map((n) => [n, { fn: n }]),
   ),
 );
