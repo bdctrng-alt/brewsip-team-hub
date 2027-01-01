@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getPerformance } from "@/lib/performance.functions";
 import { localDate, monthRange } from "@/lib/performance";
+import { MonthPicker } from "@/components/MonthPicker";
 import { PageHeader } from "@/components/AppShell";
 import { useStore } from "@/components/StoreContext";
 import { RevenueBonus } from "@/components/RevenueBonus";
@@ -86,13 +87,10 @@ function Performance() {
         </TabsContent>
         <TabsContent value="bang-thuong">
           <div className="mb-4 max-w-xs">
-            <Input
-              aria-label="Chọn tháng"
-              type="month"
+            <MonthPicker
+              label="Chọn tháng"
               value={month}
-              onChange={(e) =>
-                navigate({ search: (p) => ({ ...p, month: e.target.value, bonusEmployee: "" }) })
-              }
+              onChange={(m) => navigate({ search: (p) => ({ ...p, month: m, bonusEmployee: "" }) })}
             />
           </div>
           <BonusTab
@@ -112,14 +110,10 @@ function Performance() {
         </TabsContent>
         <TabsContent value="muc-tieu">
           <div className="mb-4 max-w-xs">
-            <Input
-              aria-label="Tháng"
-              type="month"
+            <MonthPicker
               value={month}
-              onChange={(e) =>
-                navigate({
-                  search: (p) => ({ ...p, month: e.target.value, from: "", to: "", page: 1 }),
-                })
+              onChange={(m) =>
+                navigate({ search: (p) => ({ ...p, month: m, from: "", to: "", page: 1 }) })
               }
             />
           </div>
