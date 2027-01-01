@@ -4,6 +4,7 @@ import { addTasksToShifts } from "@/lib/operations.functions";
 import { SLOTS, shiftHas, slotKeys, type Slot } from "@/lib/checklist";
 import { useChecklistDay } from "./ChecklistDay";
 import { OperationError, useOperationalWrite } from "./OperationalUI";
+import { Tick } from "./Tick";
 import { LevelPicker, ShiftPicker, useTemplatesInUse } from "./ShiftPicker";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -22,6 +23,9 @@ export function QuickAddTask({
   const [label, setLabel] = useState("");
   const [picked, setPicked] = useState<Slot[]>([]);
   const [weight, setWeight] = useState(2);
+  const [inShift, setInShift] = useState(false);
+  const [noEarly, setNoEarly] = useState(false);
+  const [first, setFirst] = useState(false);
   const [added, setAdded] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const templates = useTemplatesInUse(storeId);
@@ -36,7 +40,15 @@ export function QuickAddTask({
   const add = useServerFn(addTasksToShifts);
   const save = useOperationalWrite(
     () => {
-      const item = { label: name, weight, required: true, evidence_required: false };
+      const item = {
+        label: name,
+        weight,
+        required: true,
+        evidence_required: false,
+        ...(inShift ? { transferable: false } : {}),
+        ...(noEarly ? { no_early: true } : {}),
+        ...(first ? { priority: "high" as const } : {}),
+      };
       return add({
         data: {
           store_id: storeId,
@@ -48,6 +60,9 @@ export function QuickAddTask({
       setAdded(`Đã thêm “${name}” vào ${names}.`);
       setLabel("");
       setWeight(2);
+      setInShift(false);
+      setNoEarly(false);
+      setFirst(false);
       input.current?.focus();
     },
   );
@@ -100,6 +115,26 @@ export function QuickAddTask({
             </legend>
             <LevelPicker value={weight} levels={levels} onChange={setWeight} />
           </fieldset>
+          <div className="divide-y rounded-lg border px-3">
+            <Tick
+              checked={inShift}
+              onChange={setInShift}
+              title="Phải xong trong ca"
+              note="Chưa xong thì không chuyển sang ca sau."
+            />
+            <Tick
+              checked={noEarly}
+              onChange={setNoEarly}
+              title="Không cho làm trước"
+              note="Đến ca mới tick được, ca trước không làm hộ."
+            />
+            <Tick
+              checked={first}
+              onChange={setFirst}
+              title="Ưu tiên cao"
+              note="Hiện lên đầu danh sách của nhân viên."
+            />
+          </div>
           <p className="text-sm text-muted-foreground">
             Việc vào cuối mẫu của từng ca. Cần đổi thứ tự, chụp ảnh hay chọn thứ thì bấm Sửa mẫu.
           </p>

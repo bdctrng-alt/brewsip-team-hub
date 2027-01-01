@@ -193,6 +193,8 @@ it("adds a new task to the ticked shifts from outside, not to one that has it", 
   fireEvent.change(screen.getByLabelText("Tên việc"), { target: { value: " bật nhạc " } });
   expect(screen.getByRole("button", { name: /Ca chiều/ }).textContent).toContain("đã có");
   tap("Nhẹ");
+  const ticks = ["Phải xong trong ca", "Không cho làm trước", "Ưu tiên cao"];
+  for (const t of ticks) fireEvent.click(screen.getByLabelText(t));
   tap("Thêm vào 2 ca");
   await screen.findByText(/Đã thêm “bật nhạc” vào ca sáng, ca tối/);
   expect(
@@ -201,7 +203,10 @@ it("adds a new task to the ticked shifts from outside, not to one that has it", 
     ["morning", "bật nhạc", 1],
     ["evening", "bật nhạc", 1],
   ]);
+  for (const a of share.mock.calls[0]![0].data.adds)
+    expect(a.item).toMatchObject({ transferable: false, no_early: true, priority: "high" });
   expect(screen.getByLabelText<HTMLInputElement>("Tên việc").value).toBe("");
+  for (const t of ticks) expect(screen.getByLabelText<HTMLInputElement>(t).checked).toBe(false);
 });
 
 it("adds once however often it is sent, and leaves the person and the hour behind", () => {
