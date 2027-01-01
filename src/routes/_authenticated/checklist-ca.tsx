@@ -12,6 +12,7 @@ import { can } from "@/lib/access";
 import { deleteTemplate, listChecklists } from "@/lib/operations.functions";
 import { kinds, type Template } from "@/lib/operations";
 import { TemplateSummary } from "@/components/TemplateSummary";
+import { QuickAddTask } from "@/components/QuickAddTask";
 import { CopyTemplate } from "@/components/CopyTemplate";
 import { TemplateForm } from "@/components/ChecklistForms";
 import { OperationError, Pagination, useOperationalWrite } from "@/components/OperationalUI";
@@ -76,6 +77,7 @@ function Checklists() {
     enabled: manager && search.tab === "templates",
     retry: false,
   });
+  const [adding, setAdding] = useState(false);
   const [edit, setEdit] = useState<Template | null | undefined>();
   const manage = store !== "all" && can(access, "content.manage", store);
   const day = useChecklistDay(store);
@@ -105,7 +107,15 @@ function Checklists() {
         title="Checklist ca"
         desc="Việc cần làm của ca sáng, ca chiều, ca tối"
         action={
-          manage && templates && <Button onClick={() => setEdit(null)}>Thêm mẫu checklist</Button>
+          manage &&
+          templates && (
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setAdding(true)}>Thêm việc</Button>
+              <Button variant="outline" onClick={() => setEdit(null)}>
+                Thêm mẫu checklist
+              </Button>
+            </div>
+          )
         }
       />
       <PickStoreNotice what="xem và làm checklist" />
@@ -238,6 +248,13 @@ function Checklists() {
             </>
           )}
         </>
+      )}
+      {adding && manage && (
+        <QuickAddTask
+          storeId={store}
+          storeName={access?.stores.find((s) => s.id === store)?.store_name}
+          onClose={() => setAdding(false)}
+        />
       )}
       {edit !== undefined && (
         <TemplateForm

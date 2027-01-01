@@ -4,8 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const save = vi.hoisted(() => vi.fn(async (_: { data: { items: unknown[] } }) => ({})));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (f: unknown) => f }));
+const share = vi.hoisted(() => vi.fn(async (_: { data: SharedTasks }) => ({ ok: true })));
 const list = vi.hoisted(() => vi.fn(async () => ({ templates: [] as unknown[] })));
-vi.mock("@/lib/operations.functions", () => ({ saveTemplate: save, listChecklists: list }));
+vi.mock("@/lib/operations.functions", () => ({
+  saveTemplate: save,
+  listChecklists: list,
+  addTasksToShifts: share,
+}));
 vi.mock("@/components/ChecklistDay", () => ({ useChecklistDay: () => ({ data: undefined }) }));
 vi.mock("@/components/OperationalUI", async () => {
   const { useMutation } = await import("@tanstack/react-query");
@@ -18,6 +23,8 @@ vi.mock("@/components/OperationalUI", async () => {
   };
 });
 import { TemplateForm } from "@/components/ChecklistForms";
+import { QuickAddTask } from "@/components/QuickAddTask";
+import { addToShifts, type SharedTasks } from "@/lib/checklist";
 import { CopyTemplate } from "@/components/CopyTemplate";
 import { templateInput, type Template } from "@/lib/operations";
 
@@ -148,4 +155,69 @@ it("copies a template to another store, switched off and with every option but t
     { ...full, id: ids[0] },
     { ...items[1], id: ids[1] },
   ]);
+});
+
+const uuid = (n: number) => `55555555-5555-4555-8555-55555555555${n}`;
+const inUse = [
+  { id: uuid(1), slot: "afternoon", items: [item(3, "Bật  nhạc", true)] },
+  { id: uuid(2), slot: "evening", items: [item(4, "Tắt đèn", true)] },
+].map((t) => ({ ...t, store_id: store, name: t.slot, kind: "shift", is_active: true, version: 1 }));
+
+it("gives a task of this template to another shift when the form is saved", async () => {
+  share.mockClear();
+  list.mockResolvedValueOnce({ templates: inUse });
+  open();
+  tap(/Lau kính/);
+  fireEvent.click(await screen.findByRole("button", { name: "Ca tối" }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /Ca sáng/ }).disabled).toBe(true);
+  tap("Lưu mẫu checklist");
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(share.mock.calls[0]![0].data).toMatchObject({
+    store_id: store,
+    adds: [{ slot: "evening", item: { label: "Lau kính" } }],
+  });
+  expect(saved()).toEqual(items);
+});
+
+it("adds a new task to the ticked shifts from outside, not to one that has it", async () => {
+  share.mockClear();
+  const morning = { ...inUse[1]!, id: uuid(3), slot: "morning", name: "morning" };
+  list.mockResolvedValue({ templates: [...inUse, morning] });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <QuickAddTask storeId={store} storeName="Thái Phiên" onClose={() => {}} />
+    </QueryClientProvider>,
+  );
+  for (const s of ["Ca tối", "Ca chiều", "Ca sáng"])
+    fireEvent.click(await screen.findByRole("button", { name: s }));
+  fireEvent.change(screen.getByLabelText("Tên việc"), { target: { value: " bật nhạc " } });
+  expect(screen.getByRole("button", { name: /Ca chiều/ }).textContent).toContain("đã có");
+  tap("Nhẹ");
+  tap("Thêm vào 2 ca");
+  await screen.findByText(/Đã thêm “bật nhạc” vào ca sáng, ca tối/);
+  expect(
+    share.mock.calls[0]![0].data.adds.map((a) => [a.slot, a.item.label, a.item.weight]),
+  ).toEqual([
+    ["morning", "bật nhạc", 1],
+    ["evening", "bật nhạc", 1],
+  ]);
+  expect(screen.getByLabelText<HTMLInputElement>("Tên việc").value).toBe("");
+});
+
+it("adds once however often it is sent, and leaves the person and the hour behind", () => {
+  const lists = inUse as unknown as Template[];
+  const one = { ...item(5, "Kiểm hạn dùng", true), weight: 3, no_early: true };
+  const task = { ...one, open_from: "16:30", assignee: store };
+  const adds = [
+    { slot: "evening" as const, item: task },
+    { slot: "evening" as const, item: { ...task, label: "KIỂM HẠN DÙNG" } },
+  ];
+  const once = addToShifts(lists, adds);
+  expect(once).toHaveLength(1);
+  expect(once[0]!.items).toEqual([inUse[1]!.items[0], { ...one, id: once[0]!.items[1]!.id }]);
+  expect(once[0]!.items[1]!.id).not.toBe(one.id);
+  expect(addToShifts(once, adds)).toEqual([]);
+  expect(() => addToShifts(lists, [{ slot: "morning", item: task }])).toThrow(
+    /Ca sáng chưa có mẫu/,
+  );
 });

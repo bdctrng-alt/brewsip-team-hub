@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const caller = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/v1.server", () => ({ v1Caller: caller }));
 import {
+  addSharedTasks,
   startRun,
   writeMaterial,
   writeTemplate,
@@ -18,7 +19,17 @@ let client: { rpc: Mock; from: Mock; storage: { from: Mock } };
 beforeEach(() => {
   responses = [];
   chain = {};
-  for (const method of ["select", "eq", "match", "insert", "update", "upsert", "order", "range"]) {
+  for (const method of [
+    "select",
+    "eq",
+    "match",
+    "insert",
+    "update",
+    "upsert",
+    "order",
+    "range",
+    "is",
+  ]) {
     chain[method] = vi.fn(() => chain);
   }
   chain["single"] = vi.fn(async () => responses.shift());
@@ -98,6 +109,33 @@ describe("Operations server paths (isolated synthetic client, not live CRUD)", (
     });
     expect(chain["eq"]!).toHaveBeenCalledWith("version", 3);
     expect(chain["update"]!.mock.calls[0]?.[0]).not.toHaveProperty("version");
+  });
+  it("a shared task goes only to the shift without it, guarded by the version just read", async () => {
+    const item = { id, label: "Bật nhạc", required: true, evidence_required: false };
+    const list = (slot: string, label: string) => ({
+      ...{ id: slot, slot, name: slot, kind: "shift", is_active: true, version: 7 },
+      items: [{ ...item, label }],
+    });
+    responses.push(
+      { data: [list("morning", "bật nhạc"), list("evening", "Tắt đèn")], error: null },
+      { data: { id: "evening" }, error: null },
+    );
+    const adds = (["morning", "evening"] as const).map((slot) => ({ slot, item }));
+    await addSharedTasks({ store_id: store, adds });
+    expect(chain["update"]!).toHaveBeenCalledTimes(1);
+    expect(chain["update"]!.mock.calls[0]![0].items).toMatchObject([
+      { label: "Tắt đèn" },
+      { label: "Bật nhạc" },
+    ]);
+    expect(chain["eq"]!).toHaveBeenCalledWith("id", "evening");
+    expect(chain["eq"]!).toHaveBeenCalledWith("version", 7);
+    responses.push(
+      { data: [list("evening", "Tắt đèn")], error: null },
+      { data: null, error: null },
+    );
+    await expect(addSharedTasks({ store_id: store, adds: adds.slice(1) })).rejects.toThrow(
+      "vừa có người sửa",
+    );
   });
   it("training update protects expected revision", async () => {
     responses.push({ data: { id }, error: null });

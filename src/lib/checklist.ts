@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { pathSchema, weekdayText, type ChecklistItem } from "./operations";
+import {
+  itemSchema,
+  pathSchema,
+  weekdayText,
+  type ChecklistItem,
+  type Template,
+} from "./operations";
 
 /** SQL 61: checklist theo ca. One task keeps its id while it moves from shift to shift. */
 export const SLOTS = { morning: "Ca sáng", afternoon: "Ca chiều", evening: "Ca tối" } as const;
@@ -582,4 +588,44 @@ export function itemNotes(i: ChecklistItem) {
     i.transferable === false ? "Phải xong trong ca" : "",
     i.no_early ? (i.open_from ? `Làm từ ${i.open_from}` : "Không làm trước") : "",
   ].filter(Boolean);
+}
+
+const plain = (label: string) =>
+  label.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("vi");
+/** The list(s) in use for a shift, and whether the task is already there, whatever its capitals and spaces. */
+export function shiftHas(templates: Template[], slot: Slot, label: string) {
+  const used = templates.filter((t) => t.is_active && slotOf(t) === slot);
+  return {
+    template: used[0],
+    has: used.some((t) => t.items.some((i) => plain(i.label) === plain(label))),
+  };
+}
+export const sharedTasks = z.object({
+  store_id: z.uuid(),
+  adds: z
+    .array(z.object({ slot: slotSchema, item: itemSchema }))
+    .min(1)
+    .max(200),
+});
+export type SharedTasks = z.infer<typeof sharedTasks>;
+/**
+ * One task for several shifts (Owner 2027-01-01: "bật nhạc, ca nào cũng phải bật"): the lists to save, each with the
+ * tasks it does not have yet, so sending the same thing twice adds nothing twice. The person and the hour belong to
+ * one shift and stay behind.
+ */
+export function addToShifts(templates: Template[], adds: SharedTasks["adds"]) {
+  const changed = new Map<string, Template>();
+  for (const { slot, item } of adds) {
+    const now = templates.map((t) => changed.get(t.id) ?? t);
+    const { template, has } = shiftHas(now, slot, item.label);
+    if (!template) throw new Error(`${SLOTS[slot]} chưa có mẫu checklist nào đang dùng.`);
+    if (has) continue;
+    if (template.items.length >= 100) throw new Error(`Mẫu “${template.name}” đã đủ 100 việc.`);
+    const { assignee: _, open_from: __, time: ___, ...rest } = item;
+    changed.set(template.id, {
+      ...template,
+      items: [...template.items, { ...rest, id: crypto.randomUUID() }],
+    });
+  }
+  return [...changed.values()];
 }

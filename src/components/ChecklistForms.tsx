@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash2 } from "lucide-react";
-import { listChecklists, saveTemplate } from "@/lib/operations.functions";
+import { addTasksToShifts, saveTemplate } from "@/lib/operations.functions";
 import {
   WEEKDAYS,
   templateInput,
@@ -11,14 +10,14 @@ import {
   type ChecklistItem,
 } from "@/lib/operations";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
-import { weightLabel } from "@/lib/bonus-sheet";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 import { useChecklistDay } from "./ChecklistDay";
-import { PRIORITY, SLOTS, itemNotes, slotOf, type Slot } from "@/lib/checklist";
+import { PRIORITY, SLOTS, itemNotes, shiftHas, slotOf, type Slot } from "@/lib/checklist";
 import { Button } from "./ui/button";
 import { OperationError, useOperationalWrite } from "./OperationalUI";
 import { LevelBadge } from "./LevelBadge";
+import { LevelPicker, ShiftPicker, useTemplatesInUse } from "./ShiftPicker";
 const selectClass = "h-11 w-full rounded-md border bg-background px-3 text-base sm:text-sm";
 
 function Tick({
@@ -87,17 +86,27 @@ export function TemplateForm({
     ),
   ];
   // Two templates on for one shift: staff would get two lists, so say it before it is saved.
-  const list = useServerFn(listChecklists);
-  const inUse = useQuery({
-    queryKey: ["v1-checklists", "in-use", form.store_id],
-    queryFn: () => list({ data: { store: form.store_id } }),
-    enabled: form.is_active,
-    retry: false,
-  }).data?.templates.find(
-    (t) => t.is_active && t.id !== template?.id && slotOf(t) === slotOf(form),
+  const others = useTemplatesInUse(form.store_id, form.is_active)?.filter(
+    (t) => t.id !== template?.id,
   );
+  const inUse = others?.find((t) => slotOf(t) === slotOf(form));
+  /** Other shifts ticked for a task; they get it when the form is saved. */
+  const [shared, setShared] = useState<Record<string, Slot[]>>({});
+  const addsOf = (item: ChecklistItem) =>
+    form.is_active
+      ? (shared[item.id] ?? []).filter((s) => {
+          const there = shiftHas(others ?? [], s, item.label);
+          return s !== slotOf(form) && there.template && !there.has;
+        })
+      : [];
   const save = useServerFn(saveTemplate);
-  const mutation = useOperationalWrite((data: TemplateInput) => save({ data }), onClose);
+  const share = useServerFn(addTasksToShifts);
+  const mutation = useOperationalWrite(async (data: TemplateInput) => {
+    const adds = data.items.flatMap((item) => addsOf(item).map((slot) => ({ slot, item })));
+    // First the other shifts: sent again after an error, they get nothing twice.
+    if (adds.length) await share({ data: { store_id: data.store_id, adds } });
+    return save({ data });
+  }, onClose);
   // The task that was open above closes, so the one just tapped would jump off the screen.
   useEffect(() => {
     if (openId) row.current?.scrollIntoView?.({ block: "nearest" });
@@ -125,7 +134,7 @@ export function TemplateForm({
   }
   function close() {
     if (mutation.isPending) return;
-    if (form === start || leaving) onClose();
+    if ((form === start && !form.items.some((i) => addsOf(i).length)) || leaving) onClose();
     else setLeaving(true);
   }
   function submit() {
@@ -244,6 +253,9 @@ export function TemplateForm({
                   const notes = itemNotes(item);
                   const person = staff.find((s) => s.id === item.assignee)?.name;
                   if (person) notes.push(person);
+                  const adds = addsOf(item);
+                  if (adds.length)
+                    notes.push(`Thêm vào ${adds.map((s) => SLOTS[s].toLowerCase()).join(", ")}`);
                   return (
                     <li key={item.id} ref={open ? row : undefined}>
                       <button
@@ -284,25 +296,35 @@ export function TemplateForm({
                               onChange={(e) => update(item.id, { label: e.target.value })}
                             />
                           </label>
+                          {form.is_active && others && (
+                            <fieldset>
+                              <legend className="mb-1 text-sm font-medium">
+                                Ca nào cũng làm việc này? Chọn thêm ca
+                              </legend>
+                              <ShiftPicker
+                                templates={others}
+                                label={item.label}
+                                own={slotOf(form)}
+                                value={adds}
+                                onChange={(v) => setShared({ ...shared, [item.id]: v })}
+                              />
+                              {!!adds.length && (
+                                <p className="mt-1 text-sm text-muted-foreground">
+                                  Bấm Lưu là việc này vào cuối mẫu của các ca đã chọn, cùng mức việc
+                                  và tùy chọn, trừ người phụ trách và giờ được làm.
+                                </p>
+                              )}
+                            </fieldset>
+                          )}
                           <fieldset>
                             <legend className="mb-1 text-sm font-medium">
                               Mức việc{levels ? " (điểm trừ khi bị tính lỗi)" : ""}
                             </legend>
-                            <div className="grid grid-cols-3 gap-2">
-                              {[1, 2, 3].map((w) => (
-                                <Button
-                                  key={w}
-                                  type="button"
-                                  className="h-11 px-2"
-                                  variant={(item.weight ?? 2) === w ? "default" : "outline"}
-                                  aria-pressed={(item.weight ?? 2) === w}
-                                  onClick={() => update(item.id, { weight: w })}
-                                >
-                                  {weightLabel[w]}
-                                  {levels ? ` −${levels[w - 1]}` : ""}
-                                </Button>
-                              ))}
-                            </div>
+                            <LevelPicker
+                              value={item.weight ?? 2}
+                              levels={levels}
+                              onChange={(weight) => update(item.id, { weight })}
+                            />
                           </fieldset>
                           <fieldset>
                             <legend className="mb-1 text-sm font-medium">

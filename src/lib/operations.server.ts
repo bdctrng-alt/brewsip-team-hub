@@ -2,6 +2,7 @@ import { z } from "zod";
 import { v1Caller } from "./v1.server";
 import { contractOf } from "./contract.server";
 import { can } from "./access";
+import { addToShifts, type SharedTasks } from "./checklist";
 import {
   fileExtension,
   type MaterialInput,
@@ -343,6 +344,34 @@ export async function writeTemplate(input: TemplateInput) {
     "Không lưu được mẫu. Không được xóa hạng mục đã dùng; tải lại nếu phiên bản đã đổi.",
   );
   return r.data as Template;
+}
+/** Adds tasks to the lists in use of other shifts of the store; a list changed meanwhile is refused, not overwritten. */
+export async function addSharedTasks(input: SharedTasks) {
+  const { supabase, access } = await caller();
+  if (!can(access, "content.manage", input.store_id))
+    throw new Error("Không có quyền quản lý mẫu checklist.");
+  const r = await supabase
+    .from("checklist_templates")
+    .select("*")
+    .eq("store_id", input.store_id)
+    .eq("is_active", true)
+    .is("deleted_at", null)
+    .order("updated_at", { ascending: false })
+    .order("id");
+  failure(r.error, "Không tải được mẫu checklist.");
+  for (const t of addToShifts((r.data ?? []) as Template[], input.adds)) {
+    const saved = await supabase
+      .from("checklist_templates")
+      .update({ items: t.items })
+      .eq("id", t.id)
+      .eq("store_id", input.store_id)
+      .eq("version", t.version)
+      .select("id")
+      .maybeSingle();
+    failure(saved.error, `Không thêm được việc vào mẫu “${t.name}”.`);
+    if (!saved.data) throw new Error(`Mẫu “${t.name}” vừa có người sửa. Bấm Lưu lại lần nữa.`);
+  }
+  return { ok: true };
 }
 /** SQL 102: only leaves the list. The row and every past day stay; one in use must be switched off first. */
 export async function removeTemplate(input: { id: string; store_id: string }) {
