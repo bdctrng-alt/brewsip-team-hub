@@ -82,6 +82,8 @@ export type StoreMonth = {
   can_split: boolean;
   /** Owner, or an Operating Partner the Owner delegated approvals to at this store. */
   can_approve?: boolean;
+  /** SQL 120: ceiling of the monthly revenue fund. */
+  revenue_max?: number;
   kpi: RevenueKpi | null;
   shares: {
     employee_id: string;
@@ -116,6 +118,25 @@ export const dots = (raw: string) => raw.replace(/\D/g, "").replace(/\B(?=(\d{3}
 export const BIRTHDAY_BONUS = 100_000;
 export const vnd = (n: number | null | undefined) =>
   n === null || n === undefined ? "—" : `${new Intl.NumberFormat("vi-VN").format(n)} đ`;
+
+/** "1,5" or "1.5" -> 1.5; NaN when empty or not a number. */
+export const parsePercent = (raw: string) => {
+  const v = raw.trim().replace(",", ".");
+  return v === "" ? NaN : Number(v);
+};
+const clean = (n: number) => Math.round(n * 100) / 100; // drop floating-point dust
+/** Revenue the store must reach for a tier. */
+export const tierRevenue = (target: number, percent: number) =>
+  Math.ceil(clean((target * percent) / 100));
+/** Most a store can get from the monthly revenue fund; the database sends the real figure (SQL 120). */
+export const REVENUE_MAX = 2_000_000;
+/** A bonus typed as a % is a % of that ceiling; only the amount in đồng is saved. */
+export const poolFromRate = (max: number, rate: number) => Math.round(clean((max * rate) / 100));
+export const rateFromPool = (max: number, pool: number) =>
+  max > 0 ? clean((pool * 100) / max) : 0;
+/** Owner 2027-01-01: the whole fund at 100% of the target, lower tiers in proportion (90% → 90%). */
+export const suggestedRate = (percent: number) =>
+  percent > 0 ? Math.min(100, clean(percent)) : null;
 
 // Mirrors private.v1_kpi_reached: highest tier whose percent is reached.
 export function reachedTier(target: number, actual: number | null, tiers: Tier[]) {

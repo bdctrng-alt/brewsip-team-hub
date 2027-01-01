@@ -177,6 +177,8 @@ function StoreSheet({
   );
   const revenueReached = frozen ? saved.revenue_reached : s.live?.revenue_reached;
   const revenueActual = frozen ? saved.revenue_actual : s.live?.revenue_actual;
+  const revenueFund =
+    settings?.revenue_fund_month ?? (revenueReached ? (settings?.revenue_fund ?? 0) : 0);
   return (
     <section
       aria-label={`Bảng thưởng ${s.store_name}`}
@@ -251,8 +253,8 @@ function StoreSheet({
             value={`${vnd(totals.perf)} / ${vnd(settings.performance_fund)}`}
           />
           <Fact
-            label={`Quỹ thưởng doanh thu (${revenueReached ? "đạt mục tiêu" : "chưa đạt mục tiêu"})`}
-            value={`${vnd(totals.rev)} / ${vnd(revenueReached ? settings.revenue_fund : 0)}`}
+            label={`Quỹ thưởng doanh thu (${revenueReached ? "đạt mục tiêu" : revenueFund > 0 ? "đạt mốc thưởng" : "chưa đạt mục tiêu"})`}
+            value={`${vnd(totals.rev)} / ${vnd(revenueFund)}`}
             hint={`Doanh thu thực tế: ${vnd(revenueActual ?? null)}`}
           />
           {!merged && (
@@ -574,10 +576,16 @@ function PersonDetail({
           <li>
             Doanh thu tháng:{" "}
             {p.revenue_bonus > 0
-              ? share(settings.revenue_fund, p.coef, p.revenue_bonus, true, null)
+              ? share(
+                  settings.revenue_fund_month ?? settings.revenue_fund,
+                  p.coef,
+                  p.revenue_bonus,
+                  true,
+                  null,
+                )
               : p.no_show_repeat
                 ? "0 đ (tái phạm tự ý bỏ ca trong tháng)"
-                : "0 đ (cửa hàng chưa đạt mục tiêu doanh thu hoặc người này chưa đủ điều kiện)"}
+                : "0 đ (cửa hàng chưa đạt mốc thưởng doanh thu hoặc người này chưa đủ điều kiện)"}
           </li>
           {!merged && (
             <li>
@@ -915,7 +923,7 @@ export function BonusSettingsCard({ settings }: { settings: BonusSettings }) {
   const w = useWrite(useServerFn(saveBonusSettings), () => setDone(true));
   const money: [keyof typeof f, string][] = [
     ["performance_fund", "Quỹ hiệu suất / cửa hàng / tháng"],
-    ["revenue_fund", "Quỹ thưởng doanh thu tháng (khi đạt mục tiêu)"],
+    ["revenue_fund", "Quỹ thưởng doanh thu tháng (tối đa)"],
     ["revenue_target", "Doanh thu mục tiêu tháng (mặc định)"],
     ["attendance_fund", "Quỹ chuyên cần / cửa hàng / tháng (chia như hiệu suất, cần đủ giờ)"],
     ["shift_bonus", "Thưởng mỗi người khi ca đạt doanh thu"],
