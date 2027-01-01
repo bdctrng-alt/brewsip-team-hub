@@ -18,9 +18,15 @@ import {
   BIRTHDAY_BONUS,
   decidedLine,
   dots,
+  parsePercent,
+  poolFromRate,
+  rateFromPool,
+  REVENUE_MAX,
   splitEditable,
   splitStatusLabel,
+  suggestedRate,
   targetStatusLabel,
+  tierRevenue,
   vnd,
   type DecisionAction,
   type StoreMonth,
@@ -146,6 +152,7 @@ function StoreCard({
           month={month}
           initial={k ? { target: k.target_revenue, tiers: k.tiers } : null}
           owner={owner}
+          max={s.revenue_max ?? REVENUE_MAX}
           onDone={() => setEditing(false)}
         />
       )}
@@ -211,7 +218,7 @@ function TierTable({
             className={reached?.percent === t.percent ? "font-semibold text-primary" : ""}
           >
             <td className="py-1">{t.percent}%</td>
-            <td>{vnd(Math.ceil((target * t.percent) / 100))}</td>
+            <td>{vnd(tierRevenue(target, t.percent))}</td>
             <td>{vnd(t.pool)}</td>
           </tr>
         ))}
@@ -220,29 +227,69 @@ function TierTable({
   );
 }
 
-function TargetForm({
+const percentText = (n: number) => String(n).replace(".", ",");
+
+const suggested = (percent: number) => {
+  const rate = suggestedRate(percent);
+  return rate === null ? "" : percentText(rate);
+};
+
+export function TargetForm({
   store,
   month,
   initial,
   owner,
+  max = REVENUE_MAX,
   onDone,
 }: {
   store: string;
   month: string;
   initial: { target: number; tiers: Tier[] } | null;
   owner: boolean;
+  /** Most the whole store can get; a % is a % of this. */
+  max?: number;
   onDone: () => void;
 }) {
   const [target, setTarget] = useState(initial ? String(initial.target) : "");
+  // Nothing typed yet (or every amount 0) → start from the proportional suggestion.
+  const typed = initial?.tiers.some((t) => t.pool > 0) ? initial.tiers : null;
   const [tiers, setTiers] = useState(
-    (
-      initial?.tiers ?? [
-        { percent: 90, pool: 0 },
-        { percent: 100, pool: 0 },
-        { percent: 120, pool: 0 },
-      ]
-    ).map((t) => ({ percent: String(t.percent), pool: String(t.pool) })),
+    typed
+      ? typed.map((t) => ({
+          percent: percentText(t.percent),
+          pool: String(t.pool),
+          rate: percentText(rateFromPool(max, t.pool)),
+        }))
+      : (initial?.tiers.map((t) => t.percent) ?? [90, 100, 120]).map((p) => ({
+          percent: percentText(p),
+          pool: "0",
+          rate: suggested(p),
+        })),
   );
+  // How the bonus is typed; what is saved is always the amount in đồng. Saved amounts that are
+  // not a round % open as amounts, so opening and saving never changes them.
+  const [byRate, setByRate] = useState(
+    () => !typed || typed.every((t) => poolFromRate(max, rateFromPool(max, t.pool)) === t.pool),
+  );
+  const goal = toNumber(target);
+  const edit = (i: number, patch: Partial<(typeof tiers)[number]>) =>
+    setTiers(tiers.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const poolOf = (t: (typeof tiers)[number]) =>
+    byRate ? poolFromRate(max, t.rate.trim() ? parsePercent(t.rate) : 0) : toNumber(t.pool);
+  const overMax = tiers.some((t) => poolOf(t) > max);
+  // Switching keeps the amounts already typed.
+  const switchTo = (next: boolean) => {
+    if (next === byRate) return;
+    setTiers(
+      tiers.map((t) => {
+        const pool = poolOf(t);
+        return next
+          ? { ...t, rate: percentText(rateFromPool(max, pool)) }
+          : { ...t, pool: pool > 0 ? String(pool) : "0" };
+      }),
+    );
+    setByRate(next);
+  };
   const action = useServerFn(setRevenueTarget);
   const w = useWrite((d: Parameters<typeof action>[0]["data"]) => action({ data: d }), onDone);
   return (
@@ -254,8 +301,8 @@ function TargetForm({
         w.run({
           store,
           month,
-          target: toNumber(target),
-          tiers: tiers.map((t) => ({ percent: Number(t.percent), pool: toNumber(t.pool) })),
+          target: goal,
+          tiers: tiers.map((t) => ({ percent: parsePercent(t.percent), pool: poolOf(t) })),
           submit: submitter?.value !== "draft",
         });
       }}
@@ -272,54 +319,113 @@ function TargetForm({
       <p className="text-sm font-medium">
         Các mốc thưởng (đạt bao nhiêu % thì cả cửa hàng được bao nhiêu)
       </p>
-      {tiers.map((t, i) => (
-        <div key={i} className="grid grid-cols-[1fr_2fr_auto] items-end gap-2">
-          <div>
-            <Label htmlFor={`tier-p-${store}-${i}`}>Đạt (% mục tiêu)</Label>
-            <Input
-              id={`tier-p-${store}-${i}`}
-              inputMode="decimal"
-              value={t.percent}
-              onChange={(e) =>
-                setTiers(tiers.map((x, j) => (j === i ? { ...x, percent: e.target.value } : x)))
-              }
-            />
+      <p className="text-sm text-muted-foreground">
+        Tối đa {vnd(max)} một tháng cho cả cửa hàng. Cuối tháng trả theo mốc cao nhất đạt được.
+      </p>
+      <div role="group" aria-label="Cách nhập tiền thưởng" className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant={byRate ? "outline" : "default"}
+          aria-pressed={!byRate}
+          onClick={() => switchTo(false)}
+        >
+          Tự nhập số tiền
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={byRate ? "default" : "outline"}
+          aria-pressed={byRate}
+          onClick={() => switchTo(true)}
+        >
+          Theo % của {vnd(max)}
+        </Button>
+      </div>
+      {tiers.map((t, i) => {
+        const percent = parsePercent(t.percent);
+        const known = goal > 0 && percent > 0;
+        const pool = poolOf(t);
+        const rate = rateFromPool(max, pool);
+        return (
+          <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-start gap-2">
+            <div>
+              <Label htmlFor={`tier-p-${store}-${i}`}>Đạt (% mục tiêu)</Label>
+              <Input
+                id={`tier-p-${store}-${i}`}
+                inputMode="decimal"
+                value={t.percent}
+                aria-describedby={`tier-p-hint-${store}-${i}`}
+                onChange={(e) =>
+                  edit(i, {
+                    percent: e.target.value,
+                    // The suggestion follows the tier until someone types their own %.
+                    ...(byRate && t.rate === suggested(percent)
+                      ? { rate: suggested(parsePercent(e.target.value)) }
+                      : {}),
+                  })
+                }
+              />
+              <p
+                id={`tier-p-hint-${store}-${i}`}
+                className="mt-1 min-h-4 text-xs text-muted-foreground"
+              >
+                {known ? `= ${vnd(tierRevenue(goal, percent))}` : ""}
+              </p>
+            </div>
+            <div>
+              <Label htmlFor={`tier-v-${store}-${i}`}>
+                {byRate ? "Thưởng (%)" : "Thưởng (đồng)"}
+              </Label>
+              <Input
+                id={`tier-v-${store}-${i}`}
+                inputMode={byRate ? "decimal" : "numeric"}
+                placeholder={byRate ? "Ví dụ 90" : "0"}
+                value={byRate ? t.rate : dots(t.pool)}
+                aria-describedby={`tier-v-hint-${store}-${i}`}
+                onChange={(e) =>
+                  edit(i, byRate ? { rate: e.target.value } : { pool: e.target.value })
+                }
+              />
+              <p
+                id={`tier-v-hint-${store}-${i}`}
+                className={`mt-1 min-h-4 text-xs ${pool > max ? "text-destructive" : "text-muted-foreground"}`}
+              >
+                {pool > max
+                  ? `Tối đa ${vnd(max)}`
+                  : !(pool > 0)
+                    ? ""
+                    : byRate
+                      ? `= ${vnd(pool)}`
+                      : `≈ ${percentText(rate)}%`}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              className="mt-5"
+              disabled={tiers.length <= 1}
+              onClick={() => setTiers(tiers.filter((_, j) => j !== i))}
+            >
+              Xóa
+            </Button>
           </div>
-          <div>
-            <Label htmlFor={`tier-v-${store}-${i}`}>Tiền thưởng (đồng)</Label>
-            <Input
-              id={`tier-v-${store}-${i}`}
-              inputMode="numeric"
-              value={dots(t.pool)}
-              onChange={(e) =>
-                setTiers(tiers.map((x, j) => (j === i ? { ...x, pool: e.target.value } : x)))
-              }
-            />
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={tiers.length <= 1}
-            onClick={() => setTiers(tiers.filter((_, j) => j !== i))}
-          >
-            Xóa
-          </Button>
-        </div>
-      ))}
+        );
+      })}
       <Button
         type="button"
         variant="outline"
         disabled={tiers.length >= 10}
-        onClick={() => setTiers([...tiers, { percent: "", pool: "" }])}
+        onClick={() => setTiers([...tiers, { percent: "", pool: "", rate: "" }])}
       >
         Thêm mốc
       </Button>
       <Err text={w.error} />
       <div className="flex gap-2">
-        <Button type="submit" value="draft" variant="outline" disabled={w.pending}>
+        <Button type="submit" value="draft" variant="outline" disabled={w.pending || overMax}>
           Lưu nháp
         </Button>
-        <Button type="submit" value="submit" disabled={w.pending}>
+        <Button type="submit" value="submit" disabled={w.pending || overMax}>
           {owner ? "Lưu chỉ tiêu" : "Gửi duyệt"}
         </Button>
         <Button type="button" variant="ghost" onClick={onDone}>

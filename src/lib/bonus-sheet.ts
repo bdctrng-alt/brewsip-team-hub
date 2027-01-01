@@ -90,6 +90,8 @@ export type BonusSettings = {
   store_id: string | null;
   performance_fund: number;
   revenue_fund: number;
+  /** SQL 120: the fund really split this month, from the best tier reached (absent before 01/2027). */
+  revenue_fund_month?: number;
   revenue_target: number;
   shift_bonus: number;
   shift_target: number;
