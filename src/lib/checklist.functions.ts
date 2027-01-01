@@ -8,6 +8,7 @@ import {
   dayInput,
   initiativeInput,
   initiativeListInput,
+  manyInput,
   reportInput,
 } from "./checklist";
 
@@ -21,6 +22,10 @@ export const actOnTask = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(actInput)
   .handler(async ({ data }) => (await load()).act(data));
+export const actOnMany = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(manyInput)
+  .handler(async ({ data }) => (await load()).actMany(data));
 export const getTaskHistory = createServerFn({ method: "GET" })
   .middleware([attachSession])
   .inputValidator(z.object({ task: z.uuid() }))

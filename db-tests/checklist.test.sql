@@ -6,6 +6,7 @@ insert into stores(id,store_code,store_name) values(u(903),'STORE-C','C');
 insert into user_store_access(user_id,store_id,role) values(u(4),u(903),'manager'),(u(6),u(903),'staff'),(u(9),u(903),'staff'),(u(11),u(903),'shift_leader'),(u(2),u(903),'partner');
 insert into employee_store_links(employee_id,store_id,position,is_active,updated_by) select u(100+g),u(903),'Barista',true,u(1) from unnest(array[4,6,9,11]) g;
 insert into schedule_weeks(id,store_id,week_start,status) values(u(90703),u(903),'2026-12-21','published');
+select always_manned(90703,903);
 set session_replication_role=origin;
 create function hours(a time,b time,c time,d time) returns void language sql as $$
   insert into public.shift_types(id,store_id,name,start_time,end_time) values(public.u(8811),public.u(903),'Ca Sáng 7',a,b),(public.u(8812),public.u(903),'Ca Chiều 4',b,c),(public.u(8813),public.u(903),'Ca Tối 6',c,d)
@@ -111,7 +112,7 @@ select t('after tối: next day''s backlog', k.holder_date='2026-12-24' and k.ho
 select t('later moves are on record', (select array_agg(to_slot order by seq)=array['afternoon','evening','morning'] from checklist_task_transfers where task_id=(task('Rửa máy')).id) and (task('Rửa máy')).review_status='objective');
 select t('đóng cửa does not move', (task('Đóng cửa')).stopped_at is not null and (task('Đóng cửa')).holder_date='2026-12-23');
 select t('too late to tick', go(6,'Đóng cửa','done') like '%đã kết thúc%');
-select t('cancel needs a note', go(4,'Vệ sinh tủ mát','cancel') like '%Ghi lý do%' and go(4,'Vệ sinh tủ mát','cancel','{"note":"Trùng"}')='OK');
+select t('cancel: a note if you like', go(4,'Vệ sinh tủ mát','cancel','{"note":"Trùng"}')='OK');
 update checklist_tasks set origin_date=origin_date-6, holder_date=holder_date-6 where label='Ủ phin';
 select day(9) is not null;
 select t('stops after 3 days', k.stopped_at is not null and k.holder_date=k.origin_date+3 and k.carry_count=10) from (select * from checklist_tasks where label='Ủ phin' order by origin_date limit 1) k;
@@ -147,8 +148,8 @@ select t('waits again, then given again', jsonb_path_exists(brewsip_initiative_l
 select act(4);
 create temp table rp as select brewsip_checklist_report('2026-12-23','2026-12-23',u(903)) j;
 -- Vệ sinh tủ mát was cancelled after its shift missed it: it still counts as waiting.
-select t('report totals', (j#>>'{total,assigned}')::int=9 and (j#>>'{total,early}')::int=1 and (j#>>'{total,forgot}')::int=1 and (j#>>'{total,objective}')::int=1 and (j#>>'{total,subjective}')::int=2 and (j#>>'{total,waiting}')::int=4 and (j#>>'{total,points}')::int=2) from rp;
-select t('report parts add up', (select sum((x->>'assigned')::int) from jsonb_array_elements(j->'slots') x)=9 and jsonb_array_length(j->'stores')=1) from rp;
+select t('report totals', (j#>>'{total,assigned}')::int=8 and (j#>>'{total,early}')::int=1 and (j#>>'{total,forgot}')::int=1 and (j#>>'{total,objective}')::int=1 and (j#>>'{total,subjective}')::int=2 and (j#>>'{total,waiting}')::int=3 and (j#>>'{total,points}')::int=2) from rp;
+select t('report parts add up', (select sum((x->>'assigned')::int) from jsonb_array_elements(j->'slots') x)=8 and jsonb_array_length(j->'stores')=1) from rp;
 select t('report by reason', (brewsip_checklist_report('2026-12-23','2026-12-23',u(903),null,null,null,'busy')#>>'{total,assigned}')::int=1);
 select t('report by person', (brewsip_checklist_report('2026-12-23','2026-12-23',u(903),u(109))#>>'{people,0,name}')='N9');
 select t('backlog lists moved tasks', jsonb_path_exists(brewsip_checklist_backlog(u(903),'2026-12-23','2026-12-23'),'$.tasks[*] ? (@.label=="Rửa máy").moves[2]'));

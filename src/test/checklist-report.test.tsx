@@ -11,6 +11,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("@/lib/checklist.functions", () => ({
   actOnTask: "act",
+  actOnMany: "many",
   getChecklistDay: "day",
   getTaskHistory: "history",
   getChecklistBacklog: "backlog",
@@ -21,9 +22,9 @@ vi.mock("@/components/OperationalUI", () => ({
   PrivateFile: () => null,
   OperationError: ({ error }: { error: string }) => (error ? <p role="alert">{error}</p> : null),
 }));
-import { TaskCard } from "@/components/ChecklistDay";
+import { ChecklistDay as DayPage, TaskCard } from "@/components/ChecklistDay";
 import { ChecklistBacklog } from "@/components/ChecklistBacklog";
-import { reportPoints, taskCost, type ChecklistDay, type Task } from "@/lib/checklist";
+import { isOld, reportPoints, taskCost, type ChecklistDay, type Task } from "@/lib/checklist";
 
 const task = {
   id: "t1",
@@ -60,6 +61,7 @@ const day = (more: object = {}) =>
 const show = (ui: React.ReactNode) =>
   render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 let backlog: object;
+let dayData: object;
 beforeEach(() => {
   call.mockReset();
   call.mockImplementation((fn: string) =>
@@ -68,7 +70,11 @@ beforeEach(() => {
         ? { created_at: task.due_at, created_by: null, moves: [], events: [] }
         : fn === "backlog"
           ? backlog
-          : task,
+          : fn === "day"
+            ? dayData
+            : fn === "many"
+              ? { done: 2, left: 0, why: null }
+              : task,
     ),
   );
 });
@@ -189,4 +195,61 @@ it("Tính lỗi says what everybody at fault loses, not once a report takes its 
   expect(screen.getByText(/Việc nhẹ:.*bị trừ 1 điểm/)).toBeInTheDocument();
   fireEvent.click(screen.getByLabelText(/Lập biên bản luôn/));
   expect(screen.queryByText(/Việc nhẹ:/)).toBeNull();
+});
+
+const left = { ...task, status: "transferred", review_status: "pending", carry_count: 1 };
+it("Hủy việc này is on the card itself and asks once", async () => {
+  backlog = { can_manage: true, tasks: [left] };
+  show(<ChecklistBacklog store="s" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Hủy việc này" }));
+  expect(call).not.toHaveBeenCalledWith("act", expect.anything());
+  fireEvent.click(screen.getByRole("button", { name: "Hủy việc này" }));
+  await waitFor(() => expect(call).toHaveBeenCalledWith("act", { task: "t1", action: "cancel" }));
+});
+it("many at once: a whole shift, each answer only for the tasks it fits", async () => {
+  backlog = {
+    can_manage: true,
+    tasks: [
+      left,
+      { ...left, id: "t2", label: "Lau bàn" },
+      { ...task, id: "t3", review_status: "pending" },
+    ],
+  };
+  show(<ChecklistBacklog store="s" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Xử lý nhiều việc một lượt" }));
+  fireEvent.click(screen.getByLabelText("Ca sáng 28/12: cả 3 việc"));
+  expect(screen.getByRole("button", { name: "Không tính lỗi (3)" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Đã làm, chỉ quên tick (2)" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Hủy, không cần làm nữa (2)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hủy, không cần làm nữa (2)" }));
+  await waitFor(() =>
+    expect(call).toHaveBeenCalledWith("many", { tasks: ["t1", "t2"], action: "cancel" }),
+  );
+  expect(await screen.findByText("Đã hủy 2 việc.")).toBeInTheDocument();
+});
+it("nobody on the schedule: says why no list opened", async () => {
+  const slot = {
+    slot: "morning",
+    start: "07:00",
+    end: "12:00",
+    busy: false,
+    scheduled: 0,
+    present: 0,
+  };
+  dayData = day({
+    date: "2026-12-28",
+    has_templates: true,
+    tasks: [],
+    can_report: true,
+    slots: [{ ...slot, manned: false }],
+  });
+  show(<DayPage store="s" />);
+  expect(await screen.findByText("Hôm nay không có ai trong lịch làm")).toBeInTheDocument();
+});
+it("closed days do not make a task late", () => {
+  const at = "2026-12-27T05:00:00Z";
+  const t = { ...left, moves: [{ at }] } as unknown as Task;
+  const now = Date.parse("2026-12-28T10:00:00Z");
+  expect(isOld(t, now)).toBe(true);
+  expect(isOld({ ...t, closed_days: 1 }, now)).toBe(false);
 });

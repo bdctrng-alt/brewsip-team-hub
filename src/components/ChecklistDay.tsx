@@ -10,8 +10,11 @@ import { FileUpload, OperationError, PrivateFile } from "./OperationalUI";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
-import { actOnTask, getChecklistDay, getTaskHistory } from "@/lib/checklist.functions";
+import { actOnMany, actOnTask, getChecklistDay, getTaskHistory } from "@/lib/checklist.functions";
 import {
+  type ManyInput,
+  type ManyResult,
+  nobodyIn,
   age,
   canUndo,
   cardTone,
@@ -63,6 +66,28 @@ export function useChecklistDay(store: string, date?: string) {
   });
 }
 
+const CHANGED = [
+  "v1-checklist-day",
+  "v1-checklist-backlog",
+  "v1-checklist-history",
+  "v1-checklist-report",
+  "v1-inbox",
+  "v1-shift",
+  "v1-progress",
+  "v1-violations",
+];
+/** One decision for many tasks at once. */
+export function useManyAction(onDone: (r: ManyResult) => void) {
+  const client = useQueryClient();
+  const run = useServerFn(actOnMany);
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: (data: ManyInput) => run({ data }),
+    onSuccess: onDone,
+    onSettled: () => Promise.all(CHANGED.map((k) => client.invalidateQueries({ queryKey: [k] }))),
+  });
+}
+
 /** One write for every step on a task; the text of a refused step is shown where the person tapped. */
 export function useTaskAction(onDone?: (t: Task) => void) {
   const client = useQueryClient();
@@ -76,19 +101,7 @@ export function useTaskAction(onDone?: (t: Task) => void) {
       onDone?.(t);
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Không lưu được."),
-    onSettled: () =>
-      Promise.all(
-        [
-          "v1-checklist-day",
-          "v1-checklist-backlog",
-          "v1-checklist-history",
-          "v1-checklist-report",
-          "v1-inbox",
-          "v1-shift",
-          "v1-progress",
-          "v1-violations",
-        ].map((k) => client.invalidateQueries({ queryKey: [k] })),
-      ),
+    onSettled: () => Promise.all(CHANGED.map((k) => client.invalidateQueries({ queryKey: [k] }))),
   });
   return { act: m.mutate, pending: m.isPending, error };
 }
@@ -122,6 +135,17 @@ export function ChecklistDay({ store, date }: { store: string; date?: string }) 
           {d.can_manage
             ? "Cửa hàng chưa có mẫu checklist. Mở tab “Mẫu checklist” và thêm mẫu cho Ca sáng, Ca chiều, Ca tối."
             : "Cửa hàng chưa có checklist. Nhờ Quản lý thêm mẫu."}
+        </p>
+      )}
+      {nobodyIn(d) && !d.tasks.some((t) => t.origin_date === d.date) && (
+        <p className="mb-4 rounded-xl border bg-card p-4 text-sm">
+          <b className="block text-base">
+            {past ? "Ngày này" : "Hôm nay"} không có ai trong lịch làm
+          </b>
+          {past
+            ? "Checklist không mở, không ai bị tính lỗi."
+            : "Checklist không mở, không ai bị tính lỗi. Có người quét mã Vào ca thì checklist tự mở."}
+          {!past && d.can_report && " Nếu quán vẫn mở, hãy xếp và công bố lịch trong Lịch làm."}
         </p>
       )}
       {d.can_report ? <ManagerDay d={d} /> : past ? <BySlot d={d} /> : <StaffDay d={d} />}
@@ -328,7 +352,7 @@ function BySlot({ d }: { d: Day }) {
           </Help>
         )}
       </div>
-      {d.has_templates && !d.tasks.length && (
+      {d.has_templates && !d.tasks.length && !nobodyIn(d) && (
         <p className="rounded-xl border p-6 text-center text-muted-foreground">
           Ngày này không có việc nào.
         </p>
@@ -946,7 +970,9 @@ function TaskDialog({
               placeholder={
                 isDone(t) && falseTick
                   ? "Lý do (chỉ cần ghi khi làm rồi nhưng chưa đạt)"
-                  : "Lý do (bắt buộc)"
+                  : isOpen(t)
+                    ? "Lý do hủy (không bắt buộc)"
+                    : "Lý do (bắt buộc)"
               }
               maxLength={1000}
               value={note}
@@ -996,7 +1022,7 @@ function TaskDialog({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={pending || !note.trim()}
+                disabled={pending}
                 onClick={() => act({ task: t.id, action: "cancel", note })}
               >
                 Hủy việc này

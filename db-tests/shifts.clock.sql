@@ -9,6 +9,7 @@ insert into employee_store_links(employee_id,store_id,position,is_active,updated
 insert into user_store_access(user_id,store_id,role) select u(g),s,case g when 35 then 'manager' else 'staff' end::app_role from generate_series(31,35) g, unnest(array[u(921),u(922)]) s;
 insert into kiosk_devices(id,store_id,name,token_hash,code_key,created_by) values(u(99921),u(921),'q','s1','key',u(1)),(u(99922),u(922),'q','s2','key',u(1));
 insert into schedule_weeks(id,store_id,week_start,status) values(u(90721),u(921),'2026-12-21','published'),(u(90722),u(922),'2026-12-21','published');
+select always_manned(90721,921), always_manned(90722,922); -- 121: work left by ca sáng needs a ca sáng
 insert into shift_types(store_id,name,start_time,end_time) select u(921),n,a::time,b::time from (values ('Ca Sáng','07:00','12:00'),('8h - 12h','08:00','12:00'),('Full sáng','07:00','15:00'),('Gãy','08:00','15:00'),
   ('Hành Chính','08:00','16:00'),('Ca Chiều','12:00','18:00'),('Full tối','15:00','23:00'),('Ca Tối','18:00','23:00')) v(n,a,b);
 insert into shift_types(store_id,name,start_time,end_time) select u(922),n,a::time,b::time from (values ('Ca Sáng 7','07:00','12:00'),('Ca Sáng 8','08:00','12:00'),('Full sáng','07:00','14:30'),('HT Sáng','08:00','14:30'),

@@ -5,7 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { CalendarDays, ChevronRight, ClipboardCheck, Package, QrCode, Wallet } from "lucide-react";
 import { getMyAttendance } from "@/lib/attendance.functions";
 import { vnTime } from "@/lib/attendance";
-import { isOpen, SLOTS, staffLists } from "@/lib/checklist";
+import { isOpen, nobodyIn, SLOTS, staffLists } from "@/lib/checklist";
 import { getOperationalProgress } from "@/lib/operations.functions";
 import { getMyPayMonth } from "@/lib/payroll.functions";
 import { localDate } from "@/lib/performance";
@@ -219,7 +219,11 @@ function StoreChecklist({ store, name }: { store: string; name: string }) {
           )}
         </p>
       ) : (
-        <p>Ca này không có việc nào trong checklist.</p>
+        <p>
+          {nobodyIn(q.data)
+            ? "Hôm nay không có ai trong lịch làm nên checklist không mở."
+            : "Ca này không có việc nào trong checklist."}
+        </p>
       )}
       {l.backlog.length > 0 && (
         <p className="text-amber-700">Ca trước để lại {l.backlog.length} việc chưa xong</p>

@@ -9,6 +9,7 @@ insert into violation_rules(id,violation_code,violation_name,severity,point_dedu
   (u(5681),'CR1','Tick xong nhưng chưa làm','V2',5,u(5981),'ticked'),(u(5682),'CR2','Không làm xong việc trong checklist','V1',3,u(5981),'undone');
 insert into shift_types(id,store_id,name,start_time,end_time) values(u(5881),u(5981),'Ca Sáng','07:00','12:00'),(u(5882),u(5981),'Ca Chiều','12:00','18:00'),(u(5883),u(5981),'Ca Tối','18:00','23:00');
 insert into schedule_weeks(id,store_id,week_start,status) values(u(98103),u(5981),'2026-12-21','published');
+select always_manned(98103,5981);
 insert into schedule_assignments(week_id,store_id,employee_id,work_date,shift_type_id,shift_name,start_time,end_time,assigned_by) select u(98103),u(5981),u(100+g),'2026-12-23',u(5881),'x','07:00','18:00',u(283) from unnest(array[281,282]) g;
 set session_replication_role=origin;
 create function pg_temp.k(l text) returns checklist_tasks language sql as $$ select * from public.checklist_tasks where store_id=public.u(5981) and label=l limit 1 $$;

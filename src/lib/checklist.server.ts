@@ -8,6 +8,8 @@ import type {
   CrewInput,
   InitiativeData,
   InitiativeInput,
+  ManyInput,
+  ManyResult,
   Report,
   ReportInput,
   Task,
@@ -34,6 +36,12 @@ export const act = ({ task, action, ...data }: ActInput) =>
   call<Task>(
     "brewsip_checklist_act",
     { _task: task, _action: action, _data: data },
+    "Không lưu được. Tải lại trang rồi thử lại.",
+  );
+export const actMany = (d: ManyInput) =>
+  call<ManyResult>(
+    "brewsip_checklist_act_many",
+    { _tasks: d.tasks, _action: d.action },
     "Không lưu được. Tải lại trang rồi thử lại.",
   );
 export const readHistory = (task: string) =>
