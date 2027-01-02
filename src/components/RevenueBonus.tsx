@@ -62,7 +62,9 @@ export function RevenueBonus({ month, store }: { month: string; store: string })
       <div>
         <h2 className="text-lg font-semibold">Mục tiêu doanh thu tháng {monthLabel(month)}</h2>
         <p className="text-sm text-muted-foreground">
-          Quản lý hoặc Partner đặt mục tiêu, Owner duyệt. Cuối tháng Quản lý nhập doanh thu thực tế.
+          {month >= "2027-01"
+            ? "Quản lý hoặc Partner đặt mục tiêu, Owner duyệt. Doanh thu tháng là tổng doanh thu các ca đã duyệt."
+            : "Quản lý hoặc Partner đặt mục tiêu, Owner duyệt. Cuối tháng Quản lý nhập doanh thu thực tế."}
         </p>
       </div>
       {query.isPending && <p role="status">Đang tải…</p>}
@@ -547,7 +549,8 @@ function ActualBlock({ s }: { s: StoreMonth }) {
   const [value, setValue] = useState(k.actual_revenue === null ? "" : String(k.actual_revenue));
   const action = useServerFn(setRevenueActual);
   const w = useWrite((d: { id: string; actual: number }) => action({ data: d }));
-  const editable = s.can_split && splitEditable(k.split_status);
+  // Owner 2027-01-02 (SQL 128): from 01/2027 no hand-typed month revenue, only approved shifts.
+  const editable = s.can_split && splitEditable(k.split_status) && k.month < "2027-01";
   return (
     <div className="space-y-2 text-sm">
       {k.progress && <Progress k={k} p={k.progress} />}
@@ -575,11 +578,7 @@ function ActualBlock({ s }: { s: StoreMonth }) {
           }}
         >
           <div>
-            <Label htmlFor={`actual-${k.id}`}>
-              {k.month >= "2027-01"
-                ? "Doanh thu nhập tay (đồng), chỉ dùng khi cả tháng chưa có ca nào được duyệt"
-                : "Doanh thu thực tế (đồng)"}
-            </Label>
+            <Label htmlFor={`actual-${k.id}`}>Doanh thu thực tế (đồng)</Label>
             <Input
               id={`actual-${k.id}`}
               inputMode="numeric"

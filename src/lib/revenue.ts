@@ -72,7 +72,7 @@ export type RevenueKpi = {
   set_by?: string | null;
   split_by?: string | null;
   reached: { percent_achieved: number; tier: Tier | null; pool: number } | null;
-  /** SQL 127: where actual_revenue comes from (from 01/2027: approved shifts first). */
+  /** SQL 127/128: where actual_revenue comes from (from 01/2027: approved shifts only). */
   actual_source?: "shifts" | "manual" | null;
   /** SQL 127b: progress against the day-by-day plan; absent on an older database. */
   progress?: MonthProgress | null;
@@ -195,10 +195,8 @@ export function progressLines(p: MonthProgress, target: number, month: string) {
     ? `${pctText(p.next_tier.percent)} (${million(p.next_tier.revenue)}), còn thiếu ${million(p.to_next_tier ?? 0)}`
     : "đã đạt mốc thưởng cao nhất";
   const note =
-    p.source === "manual"
-      ? month < "2027-01"
-        ? "Doanh thu do Quản lý nhập tay."
-        : "Đang dùng số nhập tay vì tháng này chưa có ca nào được duyệt."
+    p.source === "manual" && month < "2027-01"
+      ? "Doanh thu do Quản lý nhập tay."
       : `Chỉ tính các ca đã duyệt.${
           p.pending_count > 0 ? ` ${p.pending_count} ca đang chờ duyệt (${vnd(p.pending)}).` : ""
         }`;
