@@ -23,6 +23,7 @@ import {
   type ShiftState,
   type ShiftType,
 } from "@/lib/schedule";
+import { dayPart } from "@/lib/schedule-image";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 // Xếp lịch as a week grid (Owner 2026-12-18): one row per person, one column per day. Each
@@ -496,10 +497,6 @@ const PART_CLASS = {
   toi: "border-violet-300 bg-violet-50 text-violet-900",
 } as const;
 const PART_LABEL = { sang: "Buổi sáng", chieu: "Buổi chiều", toi: "Buổi tối" } as const;
-function dayPart(start: string): keyof typeof PART_CLASS {
-  const h = Number(start.slice(0, 2));
-  return h < 12 ? "sang" : h < 17 ? "chieu" : "toi";
-}
 
 export function ScheduleView({
   d,
