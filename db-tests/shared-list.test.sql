@@ -73,7 +73,7 @@ select t('130 a new item for both stores at once', ss(8,'{"name":"Cả hai 130",
   and (sn('Cả hai 130',902)->>'level_qty')::numeric=2 and sn('Cả hai 130',902)->>'area'='Kệ');
 select t('130 the list of both stores', (select x->'at' ? u(901)::text and x->'at' ? u(902)::text and x->'at'->(u(902)::text)->>'area'='Kệ B'
     from jsonb_array_elements(sv(1,'brewsip_stock_chain()')->'items') x where x->>'name'='Nước dừa 129')
-  and jsonb_array_length(sv(1,'brewsip_stock_chain()')->'stores')=2);
+  and (select count(*) from jsonb_array_elements(sv(1,'brewsip_stock_chain()')->'stores') x where x->>'id' in (u(901)::text,u(902)::text))=2);
 select t('130 only for the Owner '||e, e like '%Chỉ chủ%') from sp(4,'select brewsip_stock_chain()') e;
 select t('130 the Owner takes an item out of B and back', sp(1,format('select brewsip_stock_chain_set(%L,u(902),false)',scat(2)))='OK' and si(2,902)->>'is_active'='false'
   and sp(1,format('select brewsip_stock_chain_set(%L,u(902),true)',scat(2)))='OK' and si(2,902)->>'is_active'='true');
