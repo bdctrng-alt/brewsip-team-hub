@@ -690,11 +690,16 @@ export const itemInput = z.object({
 export type ItemInput = z.infer<typeof itemInput>;
 export const sortInput = z.object({ store: z.uuid(), items: z.array(z.uuid()).min(1).max(1000) });
 export type SortInput = z.infer<typeof sortInput>;
-export const addSharedInput = z.object({ store: z.uuid(), items: z.array(z.uuid()).min(1).max(500) });
+export const addSharedInput = z.object({
+  store: z.uuid(),
+  items: z.array(z.uuid()).min(1).max(500),
+});
 export type AddSharedInput = z.infer<typeof addSharedInput>;
 /** "Cát Linh" / "Cát Linh và Thái Phiên" / "A, B và C". */
 export const storeList = (names: string[]) =>
-  names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} và ${names[names.length - 1]}`;
+  names.length < 2
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} và ${names[names.length - 1]}`;
 
 /** One block per supplier in the order of the list; items without a supplier come last. */
 export function bySupplier<T extends { supplier: string }>(list: T[]) {
