@@ -105,7 +105,8 @@ export const itemSort = (d: SortInput) =>
 export const addShared = (d: AddSharedInput) =>
   saved("brewsip_stock_add_shared", { _store: d.store, _items: d.items });
 /** The Owner's list of both stores at once (SQL 130). */
-export const readChain = () => call<StockChain>("brewsip_stock_chain", {}, "Không tải được danh sách món.");
+export const readChain = () =>
+  call<StockChain>("brewsip_stock_chain", {}, "Không tải được danh sách món.");
 export const chainSet = (d: ChainSetInput) =>
   saved("brewsip_stock_chain_set", { _item: d.item, _store: d.store, _on: d.on });
 export const billAdd = (d: BillInput) =>
