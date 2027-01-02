@@ -72,6 +72,33 @@ export type RevenueKpi = {
   set_by?: string | null;
   split_by?: string | null;
   reached: { percent_achieved: number; tier: Tier | null; pool: number } | null;
+  /** SQL 127: where actual_revenue comes from (from 01/2027: approved shifts first). */
+  actual_source?: "shifts" | "manual" | null;
+  /** SQL 127b: progress against the day-by-day plan; absent on an older database. */
+  progress?: MonthProgress | null;
+};
+/**
+ * SQL 127b (Owner 2027-01-02): the month target split evenly over the days of the month. The plan
+ * counts to the end of yesterday (Hanoi time) and is compared with the approved shifts up to then.
+ */
+export type MonthProgress = {
+  actual: number | null;
+  source: "shifts" | "manual" | null;
+  as_of: string;
+  days_in_month: number;
+  days_elapsed: number;
+  days_left: number;
+  plan_per_day: number;
+  plan_to_date: number;
+  done_to_date: number;
+  progress_percent: number | null;
+  ahead_by: number | null;
+  month_percent: number;
+  need_per_day: number | null;
+  next_tier: { percent: number; pool: number; revenue: number } | null;
+  to_next_tier: number | null;
+  pending: number;
+  pending_count: number;
 };
 export type StoreMonth = {
   store_id: string;
@@ -137,6 +164,46 @@ export const rateFromPool = (max: number, pool: number) =>
 /** Owner 2027-01-01: the whole fund at 100% of the target, lower tiers in proportion (90% → 90%). */
 export const suggestedRate = (percent: number) =>
   percent > 0 ? Math.min(100, clean(percent)) : null;
+
+/** 5152516 → "5,2 triệu"; under one million in đồng. */
+export const million = (n: number) => {
+  const a = Math.abs(n);
+  if (a < 1_000_000) return vnd(a);
+  const v = Math.round(a / 100_000) / 10;
+  return `${String(v).replace(".", ",")} triệu`;
+};
+const pctText = (n: number) => `${String(n).replace(".", ",")}%`;
+
+/** The lines of the month revenue screen (Owner 2027-01-02), in the order they are shown. */
+export function progressLines(p: MonthProgress, target: number, month: string) {
+  const over = p.days_left <= 0;
+  const reachedTarget = (p.actual ?? 0) >= target;
+  let main: string;
+  if (over) main = `Cả tháng đạt ${pctText(p.month_percent)} mục tiêu.`;
+  else if (p.progress_percent === null || p.ahead_by === null)
+    main = "Tháng mới bắt đầu, từ ngày mai app so với kế hoạch từng ngày.";
+  else if (p.ahead_by >= 0)
+    main = `Tiến độ đến hết hôm qua: ${pctText(p.progress_percent)}, nhanh ${million(p.ahead_by)} so với kế hoạch.`;
+  else
+    main = `Tiến độ đến hết hôm qua: ${pctText(p.progress_percent)}, chậm ${million(-p.ahead_by)} so với kế hoạch.`;
+  const done = `${vnd(p.actual ?? 0)} trên ${vnd(target)} (${pctText(p.month_percent)} cả tháng)`;
+  const perDay =
+    over || reachedTarget || p.need_per_day === null
+      ? null
+      : `khoảng ${million(p.need_per_day)} để đạt ${million(target)}`;
+  const tier = p.next_tier
+    ? `${pctText(p.next_tier.percent)} (${million(p.next_tier.revenue)}), còn thiếu ${million(p.to_next_tier ?? 0)}`
+    : "đã đạt mốc thưởng cao nhất";
+  const note =
+    p.source === "manual"
+      ? month < "2027-01"
+        ? "Doanh thu do Quản lý nhập tay."
+        : "Đang dùng số nhập tay vì tháng này chưa có ca nào được duyệt."
+      : `Chỉ tính các ca đã duyệt.${
+          p.pending_count > 0 ? ` ${p.pending_count} ca đang chờ duyệt (${vnd(p.pending)}).` : ""
+        }`;
+  return { main, done, perDay, tier, note };
+}
 
 // Mirrors private.v1_kpi_reached: highest tier whose percent is reached.
 export function reachedTier(target: number, actual: number | null, tiers: Tier[]) {

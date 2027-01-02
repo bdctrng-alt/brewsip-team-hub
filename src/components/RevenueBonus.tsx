@@ -20,6 +20,7 @@ import {
   dots,
   parsePercent,
   poolFromRate,
+  progressLines,
   rateFromPool,
   REVENUE_MAX,
   splitEditable,
@@ -29,6 +30,8 @@ import {
   tierRevenue,
   vnd,
   type DecisionAction,
+  type MonthProgress,
+  type RevenueKpi,
   type StoreMonth,
   type Tier,
 } from "@/lib/revenue";
@@ -162,7 +165,10 @@ function StoreCard({
         k.target_status === "pending" &&
         !editing && <Decision kind="target" id={k.id} approveLabel="Duyệt mục tiêu" />}
       {k && s.view !== "leader" && k.target_status === "approved" && <ActualBlock s={s} />}
-      {k && s.view === "leader" && k.reached && (
+      {k && s.view === "leader" && k.target_status === "approved" && k.progress && (
+        <Progress k={k} p={k.progress} />
+      )}
+      {k && s.view === "leader" && !k.progress && k.reached && (
         <p className="text-sm">
           Cửa hàng đạt {k.reached.percent_achieved}% mục tiêu
           {k.reached.tier ? ` · mốc ${k.reached.tier.percent}%` : ""}.
@@ -184,6 +190,60 @@ function StoreCard({
         </p>
       )}
     </article>
+  );
+}
+
+/**
+ * Owner 2027-01-02: the month revenue screen, the same for every role. The main line is the progress
+ * against the day-by-day plan; the bar shows the revenue (blue), the plan to date (dark line) and the
+ * bonus tiers (green lines).
+ */
+function Progress({ k, p }: { k: RevenueKpi; p: MonthProgress }) {
+  const l = progressLines(p, k.target_revenue, k.month);
+  const top = Math.max(100, p.month_percent, ...k.tiers.map((t) => t.percent));
+  const at = (pct: number) => `${Math.min(100, Math.max(0, (pct * 100) / top))}%`;
+  const plan = k.target_revenue > 0 ? (p.plan_to_date * 100) / k.target_revenue : 0;
+  return (
+    <div className="space-y-2 rounded-lg border p-3 text-sm">
+      <p className="font-medium">Doanh thu tháng {monthLabel(k.month)}</p>
+      <p className="text-base font-semibold">{l.main}</p>
+      <div
+        role="img"
+        aria-label={`Đã đạt ${p.month_percent}% mục tiêu tháng`}
+        className="relative h-3 w-full rounded-full bg-muted"
+      >
+        <div className="h-3 rounded-full bg-primary" style={{ width: at(p.month_percent) }} />
+        {k.tiers.map((t) => (
+          <span
+            key={t.percent}
+            className="absolute -top-1 h-5 w-0.5 bg-green-600"
+            style={{ left: at(t.percent) }}
+            title={`Mốc ${t.percent}%`}
+          />
+        ))}
+        {p.days_left > 0 && p.plan_to_date > 0 && (
+          <span
+            className="absolute -top-1 h-5 w-0.5 bg-foreground"
+            style={{ left: at(plan) }}
+            title="Kế hoạch đến hết hôm qua"
+          />
+        )}
+      </div>
+      <ul className="space-y-1">
+        <li>
+          <strong>Đã đạt:</strong> {l.done}
+        </li>
+        {l.perDay && (
+          <li>
+            <strong>Mỗi ngày còn lại cần:</strong> {l.perDay}
+          </li>
+        )}
+        <li>
+          <strong>Mốc thưởng gần nhất:</strong> {l.tier}
+        </li>
+      </ul>
+      <p className="text-xs text-muted-foreground">{l.note}</p>
+    </div>
   );
 }
 
@@ -490,9 +550,11 @@ function ActualBlock({ s }: { s: StoreMonth }) {
   const editable = s.can_split && splitEditable(k.split_status);
   return (
     <div className="space-y-2 text-sm">
+      {k.progress && <Progress k={k} p={k.progress} />}
       {k.reached && (
         <p>
-          Doanh thu thực tế: <strong>{vnd(k.actual_revenue)}</strong> · đạt{" "}
+          {k.actual_source === "shifts" ? "Doanh thu (tổng ca đã duyệt)" : "Doanh thu thực tế"}:{" "}
+          <strong>{vnd(k.actual_revenue)}</strong> · đạt{" "}
           <strong>{k.reached.percent_achieved}%</strong> ·{" "}
           {k.reached.tier ? (
             <>
@@ -513,7 +575,11 @@ function ActualBlock({ s }: { s: StoreMonth }) {
           }}
         >
           <div>
-            <Label htmlFor={`actual-${k.id}`}>Doanh thu thực tế (đồng)</Label>
+            <Label htmlFor={`actual-${k.id}`}>
+              {k.month >= "2027-01"
+                ? "Doanh thu nhập tay (đồng), chỉ dùng khi cả tháng chưa có ca nào được duyệt"
+                : "Doanh thu thực tế (đồng)"}
+            </Label>
             <Input
               id={`actual-${k.id}`}
               inputMode="numeric"
@@ -681,7 +747,7 @@ function YourShare({ s }: { s: StoreMonth }) {
 
 /**
  * Nhân viên (N5): the store's approved target, tiers and reached tier, plus their own bonus.
- * Never other people's shares and never the store's revenue figure.
+ * Never other people's shares. Owner 2027-01-02: staff also see the month's progress and revenue.
  */
 function OwnBonus({ s }: { s: StoreMonth }) {
   const mine = s.shares[0];
@@ -700,11 +766,15 @@ function OwnBonus({ s }: { s: StoreMonth }) {
             Cửa hàng đạt mục tiêu thì có thưởng. App tự chia cho từng người theo giờ làm và điểm
             KPI, xem ở tab “Bảng thưởng tháng”.
           </p>
-          {k.reached && (
-            <p>
-              Cửa hàng đạt <strong>{k.reached.percent_achieved}%</strong> mục tiêu
-              {k.reached.tier ? ` · mốc ${k.reached.tier.percent}%` : " · chưa đạt mốc thưởng"}.
-            </p>
+          {k.progress ? (
+            <Progress k={k} p={k.progress} />
+          ) : (
+            k.reached && (
+              <p>
+                Cửa hàng đạt <strong>{k.reached.percent_achieved}%</strong> mục tiêu
+                {k.reached.tier ? ` · mốc ${k.reached.tier.percent}%` : " · chưa đạt mốc thưởng"}.
+              </p>
+            )
           )}
         </div>
       ) : (
