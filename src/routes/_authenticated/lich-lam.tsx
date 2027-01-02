@@ -39,6 +39,7 @@ import { StaffingNeeds } from "@/components/StaffingNeeds";
 import { SuggestSchedule } from "@/components/SuggestSchedule";
 import { ExtraShiftNotice } from "@/components/ExtraShiftNotice";
 import { ScheduleGrid, ScheduleView } from "@/components/ScheduleGrid";
+import { ScheduleImage } from "@/components/ScheduleImage";
 import { AttendanceTab } from "@/components/AttendanceAdmin";
 import { RegisterReminder } from "@/components/RegisterReminder";
 import { RequestsNotice, ShiftRequestsTab } from "@/components/ShiftRequests";
@@ -661,6 +662,7 @@ function ScheduleTab({
 
 // ───────── Lịch làm (xem) ─────────
 function WeekView({ d, store }: { d: ScheduleWeek; store: string }) {
+  const { access } = useAuth();
   if (d.status !== "published" && !d.can_manage)
     return <p className="text-sm text-muted-foreground">Lịch tuần này chưa được công bố.</p>;
   if (d.assignments.length === 0)
@@ -670,6 +672,10 @@ function WeekView({ d, store }: { d: ScheduleWeek; store: string }) {
       {d.status !== "published" && (
         <p className="text-sm text-amber-700">Bản nháp, nhân viên chưa thấy lịch này.</p>
       )}
+      <ScheduleImage
+        d={d}
+        storeName={access?.stores.find((x) => x.id === store)?.store_name ?? ""}
+      />
       <ScheduleView d={d} store={store} today={localDate()} />
     </div>
   );
