@@ -153,8 +153,10 @@ export type StockDay = {
   count_day: string;
   /** Every cup in the store, counted again before opening (SQL 99, 117). null = no item with loose pieces. */
   morning?: Morning | null;
-  /** Items the other stores have and this one not, for whoever edits the list (SQL 129). */
+  /** Items the other stores have and this one not, for the Owner (SQL 129, 130). */
   shared?: SharedItem[] | null;
+  /** Only the Owner makes items and puts them in a store (SQL 130). Missing = the SQL is not there yet. */
+  can_add_items?: boolean;
 };
 export type Morning = {
   /** From 05:00 until 60 minutes after the first Vào ca of the day (SQL 109). */
@@ -686,6 +688,8 @@ export const itemInput = z.object({
   is_active: z.boolean(),
   /** The whole recipe of a made item; left out = unchanged. */
   recipe: recipeInput.max(30).optional(),
+  /** A new item made from the list of both stores: the other stores that get it too (SQL 130). */
+  also: z.array(z.uuid()).max(20).optional(),
 });
 export type ItemInput = z.infer<typeof itemInput>;
 export const sortInput = z.object({ store: z.uuid(), items: z.array(z.uuid()).min(1).max(1000) });
@@ -695,6 +699,22 @@ export const addSharedInput = z.object({
   items: z.array(z.uuid()).min(1).max(500),
 });
 export type AddSharedInput = z.infer<typeof addSharedInput>;
+export const chainSetInput = z.object({ item: z.uuid(), store: z.uuid(), on: z.boolean() });
+export type ChainSetInput = z.infer<typeof chainSetInput>;
+/** What one store does with an item of the chain (SQL 130). */
+export type ChainAt = {
+  item_id: string;
+  is_active: boolean;
+  counted: boolean;
+  level_qty: number | null;
+  area: string;
+  supplier: string;
+};
+/** The Owner's list of both stores at once (SQL 130): item of the chain → store id → its settings there. */
+export type StockChain = {
+  stores: { id: string; name: string }[];
+  items: (Omit<SharedItem, "stores"> & { area: string | null; at: Record<string, ChainAt> })[];
+};
 /** "Cát Linh" / "Cát Linh và Thái Phiên" / "A, B và C". */
 export const storeList = (names: string[]) =>
   names.length < 2

@@ -3,7 +3,7 @@ update kiosk_devices set revoked_at=now(),revoked_by=u(1) where store_id=u(901) 
 create function n(i int) returns uuid language sql immutable as $$ select ('00000000-0000-0000-0065-'||lpad(i::text,12,'0'))::uuid $$;
 create function p(who int,q text) returns text language plpgsql as $$ begin perform public.act(who); execute q; return 'OK'; exception when others then return sqlerrm; end $$;
 create function v(who int,q text) returns jsonb language plpgsql as $$ declare j jsonb; begin perform public.act(who); execute 'select '||q into j; return j; end $$;
-create function stk(i int,d jsonb,s int default 901,who int default 4) returns text language sql as $$ select p(who,format('select brewsip_stock_item_save(n(%s),u(%s),%L)',i,s,d)) $$;
+create function stk(i int,d jsonb,s int default 901,who int default 1) returns text language sql as $$ select p(who,format('select brewsip_stock_item_save(n(%s),u(%s),%L)',i,s,d)) $$;
 create function log(who int,i int,d jsonb,s int default 901) returns text language sql as $$ select p(who,format('select brewsip_stock_log(n(%s),u(%s),%L)',i,s,d)) $$;
 create function m(i int) returns jsonb language sql as $$ select x from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'moves') x where x->>'id'=n(i)::text $$;
 create function ln(i int,d date default null) returns jsonb language sql as $$ select x from jsonb_array_elements(v(4,format('brewsip_stock_report(u(901),%L)',d))->'lines') x where x->>'item_id'=n(i)::text $$;
@@ -18,7 +18,7 @@ grant execute on function n(int),p(int,text),v(int,text),stk(int,jsonb,int,int),
 set role authenticated;
 select t('staff cannot change the list '||e, e like '%Chỉ Quản lý%') from stk(1,'{"name":"X","unit":"hộp"}',901,6) e;
 select t('manager of A only cannot touch B '||e, e like '%không có quyền%') from stk(1,'{"name":"X","unit":"hộp"}',902,5) e;
-select t('items', stk(1,'{"name":"Matcha","unit":"gói","sub_unit":"g","sub_per_unit":100,"tare":10,"count_every":"day","level_qty":5}')='OK' and stk(2,'{"name":"Sua tuoi","unit":"hộp","count_every":"day","level_qty":25}',901,2)='OK'
+select t('items', stk(1,'{"name":"Matcha","unit":"gói","sub_unit":"g","sub_per_unit":100,"tare":10,"count_every":"day","level_qty":5}')='OK' and stk(2,'{"name":"Sua tuoi","unit":"hộp","count_every":"day","level_qty":25}',901,1)='OK'
   and stk(3,'{"name":"Kem man","kind":"made","unit":"g","tare":180,"count_every":"day","batch_unit":"âu","tap":"one","shelf_hours":72}')='OK' and stk(4,'{"name":"Siro dao","unit":"chai","count_every":"week"}')='OK'
   and stk(5,'{"name":"Coc L","unit":"dây","sub_unit":"cái","count_every":"day"}')='OK');
 select t('same name refused '||e, e like '%đã có món%') from stk(9,'{"name":" KEM man","unit":"g"}') e;
@@ -144,7 +144,7 @@ select t('nothing needed there: not shown',lf(61,20) is null and nd(62) is null)
 select t('no supplier: not pulled in',lf(63,9) is null);
 delete from stock_count_lines where item_id in(n(61),n(62),n(63)); delete from stock_items where id in(n(61),n(62),n(63));
 set role authenticated;
-select t('saved with the item',p(4,$$select brewsip_stock_item_save(n(64),u(901),'{"name":"T moi","kind":"bought","unit":"goi","supplier":" Uy Vu ","order_min":6}')$$)='OK'
+select t('saved with the item',p(1,$$select brewsip_stock_item_save(n(64),u(901),'{"name":"T moi","kind":"bought","unit":"goi","supplier":" Uy Vu ","order_min":6}')$$)='OK'
  and exists(select 1 from jsonb_array_elements(v(4,'brewsip_stock_day(u(901))')->'items') x where x->>'supplier'='Uy Vu' and (x->>'order_min')::numeric=6));
 -- 69: the numbers on the buttons.
 reset role;
@@ -211,7 +211,7 @@ select t('counted again', stk(74,'{"name":"Ong hut","unit":"bịch","count_every
 -- 75: recipes
 reset role;
 create function it(who int,i int) returns jsonb language sql as $$ select x from jsonb_array_elements(v(who,'brewsip_stock_day(u(901))')->'items') x where x->>'id'=n(i)::text $$;
-create function phin(r jsonb,who int default 4) returns text language sql as $$ select stk(76,jsonb_build_object('name','R phin','kind','made','unit','g','count_every','day','batch_unit','phin','tap','pick','recipe',r),901,who) $$;
+create function phin(r jsonb,who int default 1) returns text language sql as $$ select stk(76,jsonb_build_object('name','R phin','kind','made','unit','g','count_every','day','batch_unit','phin','tap','pick','recipe',r),901,who) $$;
 grant execute on function it(int,int),phin(jsonb,int) to authenticated;
 set role authenticated;
 select t('coffee', stk(75,'{"name":"R ca phe","unit":"gói","sub_unit":"g","sub_per_unit":1000,"count_every":"day"}')='OK' and stk(77,'{"name":"R rich","unit":"hộp","count_every":"day"}')='OK');

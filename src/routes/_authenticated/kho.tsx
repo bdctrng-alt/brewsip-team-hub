@@ -4,6 +4,8 @@ import { PageHeader } from "@/components/AppShell";
 import { LoadError } from "@/components/LoadError";
 import { StockToday } from "@/components/StockAdmin";
 import { StockCount } from "@/components/StockCount";
+import { useAuth } from "@/components/AuthProvider";
+import { StockChain } from "@/components/StockChain";
 import { StockItems } from "@/components/StockItems";
 import { MorningCount } from "@/components/StockMorning";
 import { StockQuick, useStockDay } from "@/components/StockQuick";
@@ -41,6 +43,7 @@ type Tab = (typeof DAILY)[number][0] | "hom-nay" | "danh-sach";
 
 function Stock() {
   const { store } = useStore();
+  const { access } = useAuth();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const q = useStockDay(store);
@@ -83,6 +86,7 @@ function Stock() {
         }
       />
       <PickStoreNotice what="xem kho" />
+      {store === "all" && access?.owner && <StockChain />}
       {store !== "all" &&
         (q.error ? (
           <LoadError text={q.error.message} onRetry={() => void q.refetch()} />

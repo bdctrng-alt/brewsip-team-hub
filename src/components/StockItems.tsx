@@ -38,6 +38,8 @@ export function StockItems({ store, d }: { store: string; d: StockDay }) {
   const [sorting, setSorting] = useState(false);
   const [adding, setAdding] = useState(false);
   const shared = d.shared ?? [];
+  // Only the Owner makes items and puts them in a store (SQL 130); missing = the SQL before it.
+  const canAdd = d.can_add_items ?? true;
   if (sorting) return <SortItems store={store} items={d.items} onClose={() => setSorting(false)} />;
   const made = d.items.filter((i) => i.kind === "made");
   const bought = d.items.filter((i) => i.kind === "bought");
@@ -62,21 +64,26 @@ export function StockItems({ store, d }: { store: string; d: StockDay }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <Button className="min-h-11" onClick={() => setEdit("made")}>
-          Thêm món tự làm
-        </Button>
-        <Button className="min-h-11" variant="outline" onClick={() => setEdit("bought")}>
-          Thêm món mua về
-        </Button>
+        {canAdd && (
+          <>
+            <Button className="min-h-11" onClick={() => setEdit("made")}>
+              Thêm món tự làm
+            </Button>
+            <Button className="min-h-11" variant="outline" onClick={() => setEdit("bought")}>
+              Thêm món mua về
+            </Button>
+          </>
+        )}
         <Button className="min-h-11" variant="outline" onClick={() => setSorting(true)}>
           Sắp xếp thứ tự
         </Button>
-        {shared.length > 0 && (
+        {canAdd && shared.length > 0 && (
           <Button className="min-h-11" variant="outline" onClick={() => setAdding(true)}>
             Lấy từ danh sách chung ({shared.length})
           </Button>
         )}
       </div>
+      {!canAdd && <p className="rounded-lg bg-muted p-3 text-sm">{ASK_OWNER}</p>}
       <section className={CARD}>
         <h2 className="font-semibold">Món tự làm ({made.length})</h2>
         <ul className="divide-y">{made.map(row)}</ul>
@@ -109,6 +116,8 @@ const unitLine = (x: SharedItem) =>
 const sharedLine = (x: SharedItem) => `${unitLine(x)}, đang có ở ${storeList(x.stores)}`;
 const twinNote = (x: SharedItem) =>
   `“${x.name}” đã có ở ${storeList(x.stores)}, ${unitLine(x)}. Nên bấm Lấy từ danh sách chung để dùng đúng đơn vị của cả chuỗi.`;
+const ASK_OWNER =
+  "Món mới do chủ thêm. Cần thêm món nào thì báo chủ. Bạn sửa được mức tối thiểu, chỗ để, nơi mua, bật tắt và kiểm hay không ở quán này.";
 const ADD_NOTE =
   "Món mà quán khác đang có. Tên và đơn vị giống cả chuỗi. Mức tối thiểu, chỗ để và nơi mua lấy theo quán kia, sửa lại được cho quán này.";
 /** Items the other stores have: taken with the unit of the whole chain; minimum, place and supplier start as at the other store. */
@@ -303,27 +312,30 @@ function describe(i: Item) {
 }
 
 const show = (n: number | null | undefined) => (n ? String(n).replace(".", ",") : "");
-function ItemForm({
+/** One item of one store. From the list of both stores (`also`), a new item goes to the other stores too. */
+export function ItemForm({
   store,
   edit,
   items,
   shared,
+  also,
   onClose,
 }: {
   store: string;
   edit: Item | "bought" | "made";
   items: Item[];
   shared: SharedItem[];
+  also?: string[];
   onClose: () => void;
 }) {
   const old = typeof edit === "string" ? null : edit;
-  // Name, unit, count way and tare are the chain's; only the Owner changes them once two stores have the item (SQL 129).
+  // Name, unit, count way and tare are the chain's and the Owner's (SQL 129, 130).
   const others = old?.shared_with ?? [];
   const locked = !!old && old.shared_ok === false;
   const way = old ? (mustWeigh(old) ? "weigh" : inParts(old) ? "parts" : "count") : null;
   const where = storeList(others);
   const sharedNote = locked
-    ? `Món này dùng chung với ${where}. Tên, đơn vị, cách đếm và vỏ hộp chỉ chủ sửa được. Bạn sửa được mức tối thiểu, chỗ để, nơi mua và bật tắt món ở quán này.`
+    ? `Tên, đơn vị, cách đếm và vỏ hộp chỉ chủ sửa được. Bạn sửa được mức tối thiểu, chỗ để, nơi mua, bật tắt và kiểm hay không ở quán này.${others.length ? ` Món này dùng chung với ${where}.` : ""}`
     : `Món này dùng chung với ${where}. Đổi tên, đơn vị, cách đếm hay vỏ hộp ở đây thì ${where} đổi theo. Mức tối thiểu, chỗ để, nơi mua chỉ đổi ở quán này.`;
   const kind = typeof edit === "string" ? edit : edit.kind;
   const made = kind === "made";
@@ -419,7 +431,8 @@ function ItemForm({
             ? Math.max(0.5, Math.round(days * 240) / 10)
             : null,
       is_active: active,
-      ...(made && { recipe: rows }),
+      ...(made && !also && { recipe: rows }),
+      ...(also && also.length > 0 && { also }),
     });
   };
   return (
@@ -437,7 +450,9 @@ function ItemForm({
           }}
         >
           {text("name", "Tên món")}
-          {others.length > 0 && <p className="rounded-lg bg-muted p-3 text-sm">{sharedNote}</p>}
+          {(locked || others.length > 0) && (
+            <p className="rounded-lg bg-muted p-3 text-sm">{sharedNote}</p>
+          )}
           {twin && <p className="rounded-lg bg-muted p-3 text-sm">{twinNote(twin)}</p>}
           {made && (
             <>
@@ -476,7 +491,14 @@ function ItemForm({
                 "Nhắc hết hạn sau mấy ngày (không bắt buộc)",
                 "để trống thì không nhắc",
               )}
-              <Recipe batch={f.batch.trim() || "mẻ"} rows={recipe} items={items} set={setRecipe} />
+              {!also && (
+                <Recipe
+                  batch={f.batch.trim() || "mẻ"}
+                  rows={recipe}
+                  items={items}
+                  set={setRecipe}
+                />
+              )}
             </>
           )}
           <fieldset className="space-y-3 rounded-lg border p-3">
