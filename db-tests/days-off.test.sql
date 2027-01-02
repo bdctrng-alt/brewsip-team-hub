@@ -43,6 +43,18 @@ select private.v1_reg_miss_run();
 select t('only the one who registered nothing anywhere', (select string_agg(employee_id::text,',') from violation_records where violation_rule_id=u(641))=u(141)::text);
 select t('approved, 5 points, dated the day of the deadline', exists(select 1 from violation_records where employee_id=u(141) and status='approved' and rule_snapshot->>'point_deduction'='5' and incident_date='2026-12-21' and description like 'Hệ thống tự ghi%'));
 select t('running again does nothing', private.v1_reg_miss_run()=0);
+-- SQL 123: asked before on Zalo = Quản lý cancels without an explanation, for these automatic reports only.
+create function pg_temp.cancel(who int) returns text language plpgsql as $$ declare v violation_records; begin select * into v from violation_records where employee_id=u(141); perform act(who);
+  return err(format('select brewsip_violation_cancel(%L,%L,%L)', v.id, 'Đã xin phép trước', v.updated_at)); end $$;
+begin;
+select t('the person cannot cancel their own', pg_temp.cancel(41)<>'NO ERROR');
+select t('asked before: Quản lý cancels at once', pg_temp.cancel(43)='NO ERROR');
+select t('… the points are gone, with the reason', exists(select 1 from violation_records where employee_id=u(141) and status='rejected' and decision_reason='Hủy trừ điểm: Đã xin phép trước'));
+rollback;
+begin;
+delete from private.reg_miss_log;
+select t('a report not filed by the app still needs the explanation', pg_temp.cancel(43) like '%chưa gửi giải trình%');
+rollback;
 select t('staff may explain it', (select act(41)) is null and err(format('select brewsip_explain_violation(%L,%L,%L)', id, 'Con ốm', updated_at))='NO ERROR') from violation_records where employee_id=u(141);
 select t('Quản lý may cancel it', (select act(43)) is null and err(format('select brewsip_violation_cancel(%L,%L,%L)', id, 'ok', updated_at))='NO ERROR') from violation_records where employee_id=u(141);
 select set_config('request.jwt.claim.sub','',false);

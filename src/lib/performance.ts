@@ -47,6 +47,15 @@ export const cancelInput = z.object({
   reason: z.string().trim().max(1000),
 });
 export const CANCEL_DEFAULT_REASON = "Chấp nhận giải trình của nhân viên";
+/** The one-tap button on a report the app filed by itself (Owner 2027-01-02, SQL 123). */
+export const ASKED_BEFORE_REASON = "Đã xin phép trước";
+/** SQL 77: filed by the app because no shift was registered by the deadline. The server checks it on its own. */
+export function isAutoNoRegistration(v: Pick<Violation, "description" | "rule_snapshot">) {
+  return (
+    v.description.startsWith("Hệ thống tự ghi") &&
+    !!v.rule_snapshot?.violation_name.toLowerCase().includes("không đăng ký ca")
+  );
+}
 /** SQL 42: staff may explain while pending, or this many days after approval. */
 export const EXPLAIN_DAYS = 3;
 /** Until when the violator may still send / change an explanation; null = no longer. */
