@@ -11,6 +11,8 @@ import {
   handleCupInput,
   itemInput,
   sortInput,
+  addSharedInput,
+  chainSetInput,
   logInput,
   inInput,
   missedInput,
@@ -89,6 +91,17 @@ export const sortStockItems = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(sortInput)
   .handler(async ({ data }) => (await load()).itemSort(data));
+export const addSharedStockItems = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(addSharedInput)
+  .handler(async ({ data }) => (await load()).addShared(data));
+export const getStockChain = createServerFn({ method: "GET" })
+  .middleware([attachSession])
+  .handler(async () => (await load()).readChain());
+export const setStockChain = createServerFn({ method: "POST" })
+  .middleware([attachSession])
+  .inputValidator(chainSetInput)
+  .handler(async ({ data }) => (await load()).chainSet(data));
 export const addBill = createServerFn({ method: "POST" })
   .middleware([attachSession])
   .inputValidator(billInput)

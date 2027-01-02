@@ -10,10 +10,13 @@ import type {
   FixInput,
   ItemInput,
   SortInput,
+  AddSharedInput,
+  ChainSetInput,
   LogInput,
   MissedDay,
   MorningInput,
   OrderInput,
+  StockChain,
   StockDay,
   StockInPeriod,
   StockReport,
@@ -98,6 +101,14 @@ export const itemSave = ({ id, store, ...data }: ItemInput) =>
   saved("brewsip_stock_item_save", { _id: id, _store: store, _data: data });
 export const itemSort = (d: SortInput) =>
   saved("brewsip_stock_sort", { _store: d.store, _items: d.items });
+/** Danh sách món chung (SQL 129): the chosen items, with the unit of the list and the settings of the store that had them first. */
+export const addShared = (d: AddSharedInput) =>
+  saved("brewsip_stock_add_shared", { _store: d.store, _items: d.items });
+/** The Owner's list of both stores at once (SQL 130). */
+export const readChain = () =>
+  call<StockChain>("brewsip_stock_chain", {}, "Không tải được danh sách món.");
+export const chainSet = (d: ChainSetInput) =>
+  saved("brewsip_stock_chain_set", { _item: d.item, _store: d.store, _on: d.on });
 export const billAdd = (d: BillInput) =>
   saved("brewsip_stock_bill_add", {
     _id: d.id,
