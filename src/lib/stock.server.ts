@@ -10,6 +10,7 @@ import type {
   FixInput,
   ItemInput,
   SortInput,
+  AddSharedInput,
   LogInput,
   MissedDay,
   MorningInput,
@@ -98,6 +99,9 @@ export const itemSave = ({ id, store, ...data }: ItemInput) =>
   saved("brewsip_stock_item_save", { _id: id, _store: store, _data: data });
 export const itemSort = (d: SortInput) =>
   saved("brewsip_stock_sort", { _store: d.store, _items: d.items });
+/** Danh sách món chung (SQL 129): the chosen items, with the unit of the list and the settings of the store that had them first. */
+export const addShared = (d: AddSharedInput) =>
+  saved("brewsip_stock_add_shared", { _store: d.store, _items: d.items });
 export const billAdd = (d: BillInput) =>
   saved("brewsip_stock_bill_add", {
     _id: d.id,

@@ -65,6 +65,23 @@ export type Item = {
   due: boolean;
   /** Its newest batch, of today or earlier. */
   last_make: Move | null;
+  /** Danh sách món chung (SQL 129), for whoever edits the list: the other stores that have this item. */
+  shared_with?: string[];
+  /** May change name, unit, count way and tare here: the Owner, or anyone while no other store has the item. */
+  shared_ok?: boolean;
+};
+/** An item of the shared list that this store does not have yet (SQL 129). */
+export type SharedItem = {
+  id: string;
+  name: string;
+  kind: "bought" | "made";
+  unit: string;
+  sub_unit: string | null;
+  sub_per_unit: number | null;
+  tare: number | null;
+  decimals: boolean;
+  batch_unit: string | null;
+  stores: string[];
 };
 export type Order = {
   id: string;
@@ -136,6 +153,8 @@ export type StockDay = {
   count_day: string;
   /** Every cup in the store, counted again before opening (SQL 99, 117). null = no item with loose pieces. */
   morning?: Morning | null;
+  /** Items the other stores have and this one not, for whoever edits the list (SQL 129). */
+  shared?: SharedItem[] | null;
 };
 export type Morning = {
   /** From 05:00 until 60 minutes after the first Vào ca of the day (SQL 109). */
@@ -671,6 +690,11 @@ export const itemInput = z.object({
 export type ItemInput = z.infer<typeof itemInput>;
 export const sortInput = z.object({ store: z.uuid(), items: z.array(z.uuid()).min(1).max(1000) });
 export type SortInput = z.infer<typeof sortInput>;
+export const addSharedInput = z.object({ store: z.uuid(), items: z.array(z.uuid()).min(1).max(500) });
+export type AddSharedInput = z.infer<typeof addSharedInput>;
+/** "Cát Linh" / "Cát Linh và Thái Phiên" / "A, B và C". */
+export const storeList = (names: string[]) =>
+  names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} và ${names[names.length - 1]}`;
 
 /** One block per supplier in the order of the list; items without a supplier come last. */
 export function bySupplier<T extends { supplier: string }>(list: T[]) {

@@ -18,21 +18,26 @@ import {
   parsePicks,
   parseQty,
   PICKS,
+  plain,
   readRecipe,
   recipeUnits,
+  storeList,
   TAPS,
   type Item,
   type ItemInput,
   type RecipeDraft,
+  type SharedItem,
   type StockDay,
   type Tap,
 } from "@/lib/stock";
-import { saveStockItem, sortStockItems } from "@/lib/stock.functions";
+import { addSharedStockItems, saveStockItem, sortStockItems } from "@/lib/stock.functions";
 
 /** The list behind the buttons and the closing count. Partner, Owner and Quản lý change it themselves. */
 export function StockItems({ store, d }: { store: string; d: StockDay }) {
   const [edit, setEdit] = useState<Item | "bought" | "made" | null>(null);
   const [sorting, setSorting] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const shared = d.shared ?? [];
   if (sorting) return <SortItems store={store} items={d.items} onClose={() => setSorting(false)} />;
   const made = d.items.filter((i) => i.kind === "made");
   const bought = d.items.filter((i) => i.kind === "bought");
@@ -66,6 +71,11 @@ export function StockItems({ store, d }: { store: string; d: StockDay }) {
         <Button className="min-h-11" variant="outline" onClick={() => setSorting(true)}>
           Sắp xếp thứ tự
         </Button>
+        {shared.length > 0 && (
+          <Button className="min-h-11" variant="outline" onClick={() => setAdding(true)}>
+            Lấy từ danh sách chung ({shared.length})
+          </Button>
+        )}
       </div>
       <section className={CARD}>
         <h2 className="font-semibold">Món tự làm ({made.length})</h2>
@@ -79,8 +89,90 @@ export function StockItems({ store, d }: { store: string; d: StockDay }) {
           <ul className="divide-y">{list.map(row)}</ul>
         </section>
       ))}
-      {edit && <ItemForm store={store} edit={edit} items={d.items} onClose={() => setEdit(null)} />}
+      {edit && (
+        <ItemForm
+          store={store}
+          edit={edit}
+          items={d.items}
+          shared={shared}
+          onClose={() => setEdit(null)}
+        />
+      )}
+      {adding && <AddShared store={store} shared={shared} onClose={() => setAdding(false)} />}
     </div>
+  );
+}
+const unitLine = (x: SharedItem) =>
+  x.kind === "made"
+    ? `tự làm, ghi theo ${x.batch_unit}`
+    : `đếm theo ${x.unit}${x.sub_unit ? ` + ${x.sub_unit}` : ""}`;
+const sharedLine = (x: SharedItem) => `${unitLine(x)}, đang có ở ${storeList(x.stores)}`;
+const twinNote = (x: SharedItem) =>
+  `“${x.name}” đã có ở ${storeList(x.stores)}, ${unitLine(x)}. Nên bấm Lấy từ danh sách chung để dùng đúng đơn vị của cả chuỗi.`;
+const ADD_NOTE =
+  "Món mà quán khác đang có. Tên và đơn vị giống cả chuỗi. Mức tối thiểu, chỗ để và nơi mua lấy theo quán kia, sửa lại được cho quán này.";
+/** Items the other stores have: taken with the unit of the whole chain; minimum, place and supplier start as at the other store. */
+function AddShared({
+  store,
+  shared,
+  onClose,
+}: {
+  store: string;
+  shared: SharedItem[];
+  onClose: () => void;
+}) {
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const save = useSave(useServerFn(addSharedStockItems), [STOCK], onClose);
+  const all = picked.size === shared.length;
+  return (
+    <Dialog open onOpenChange={(o) => !o && !save.pending && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogTitle>Lấy từ danh sách chung</DialogTitle>
+        <DialogDescription>{ADD_NOTE}</DialogDescription>
+        <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+          <input
+            type="checkbox"
+            className="size-5"
+            checked={all}
+            onChange={() => setPicked(all ? new Set() : new Set(shared.map((x) => x.id)))}
+          />
+          Chọn hết ({shared.length} món)
+        </label>
+        <ul className="divide-y">
+          {shared.map((x) => (
+            <li key={x.id}>
+              <label className="flex min-h-11 items-center gap-3 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0"
+                  checked={picked.has(x.id)}
+                  onChange={() =>
+                    setPicked((p) => {
+                      const n = new Set(p);
+                      if (n.has(x.id)) n.delete(x.id);
+                      else n.add(x.id);
+                      return n;
+                    })
+                  }
+                />
+                <span>
+                  <span className="text-base">{x.name}</span>
+                  <span className="block text-muted-foreground">{sharedLine(x)}</span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <OperationError error={save.error} />
+        <Button
+          className="min-h-12 w-full"
+          disabled={save.pending || picked.size === 0}
+          onClick={() => save.run({ data: { store, items: [...picked] } })}
+        >
+          {save.pending ? "Đang thêm…" : `Thêm ${picked.size} món vào quán này`}
+        </Button>
+      </DialogContent>
+    </Dialog>
   );
 }
 /** The order staff see when they count. Nothing is saved until "Lưu thứ tự". */
@@ -187,6 +279,7 @@ function SortItems({
 }
 function describe(i: Item) {
   return [
+    i.shared_with?.length && `dùng chung với ${storeList(i.shared_with)}`,
     i.kind === "made" && `ghi theo ${i.batch_unit}`,
     i.kind === "made" &&
       (i.recipe?.length ? `công thức ${i.recipe.length} nguyên liệu` : "chưa có công thức"),
@@ -214,14 +307,24 @@ function ItemForm({
   store,
   edit,
   items,
+  shared,
   onClose,
 }: {
   store: string;
   edit: Item | "bought" | "made";
   items: Item[];
+  shared: SharedItem[];
   onClose: () => void;
 }) {
   const old = typeof edit === "string" ? null : edit;
+  // Name, unit, count way and tare are the chain's; only the Owner changes them once two stores have the item (SQL 129).
+  const others = old?.shared_with ?? [];
+  const locked = !!old && old.shared_ok === false;
+  const way = old ? (mustWeigh(old) ? "weigh" : inParts(old) ? "parts" : "count") : null;
+  const where = storeList(others);
+  const sharedNote = locked
+    ? `Món này dùng chung với ${where}. Tên, đơn vị, cách đếm và vỏ hộp chỉ chủ sửa được. Bạn sửa được mức tối thiểu, chỗ để, nơi mua và bật tắt món ở quán này.`
+    : `Món này dùng chung với ${where}. Đổi tên, đơn vị, cách đếm hay vỏ hộp ở đây thì ${where} đổi theo. Mức tối thiểu, chỗ để, nơi mua chỉ đổi ở quán này.`;
   const kind = typeof edit === "string" ? edit : edit.kind;
   const made = kind === "made";
   const [id] = useState(() => old?.id ?? crypto.randomUUID());
@@ -254,6 +357,8 @@ function ItemForm({
   const [wrong, setWrong] = useState("");
   const fn = useServerFn(saveStockItem);
   const save = useSave((data: ItemInput) => fn({ data }), [STOCK], onClose);
+  const mine = ["area", "level", "supplier"];
+  const twin = !old ? shared.find((x) => plain(x.name) === plain(f.name)) : undefined;
   const text = (k: keyof typeof f, label: string, hint = "", list = "") => (
     <label className="block space-y-1 text-sm">
       <span>{label}</span>
@@ -261,6 +366,7 @@ function ItemForm({
         className="h-11"
         placeholder={hint}
         list={list || undefined}
+        disabled={locked && !mine.includes(k)}
         value={f[k]}
         onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))}
       />
@@ -277,7 +383,7 @@ function ItemForm({
       return setWrong("Món phải cân: gõ g, kg hoặc lít ở “Đếm theo” hoặc “Phần lẻ theo”");
     if (counted && !weigh && (isMeasured(f.unit) || isMeasured(f.sub_unit)))
       return setWrong("Món đếm: gõ hộp, chai, gói, không gõ g hay lít");
-    const picks = made && tap === "pick" ? parsePicks(f.picks) : null;
+    const picks = locked && old ? old.picks : made && tap === "pick" ? parsePicks(f.picks) : null;
     if (picks === undefined)
       return setWrong("Các số trên nút: gõ từ 1 đến 12 số, ví dụ 2, 4, 6, 8");
     const rows = readRecipe(recipe, items);
@@ -305,7 +411,13 @@ function ItemForm({
       batch_unit: made ? f.batch : null,
       tap: made ? tap : null,
       picks,
-      shelf_hours: made && days ? Math.max(0.5, Math.round(days * 240) / 10) : null,
+      // Locked: sent back as it is, so no rounding reads as a change of the chain's item.
+      shelf_hours:
+        locked && old
+          ? old.shelf_hours
+          : made && days
+            ? Math.max(0.5, Math.round(days * 240) / 10)
+            : null,
       is_active: active,
       ...(made && { recipe: rows }),
     });
@@ -325,6 +437,8 @@ function ItemForm({
           }}
         >
           {text("name", "Tên món")}
+          {others.length > 0 && <p className="rounded-lg bg-muted p-3 text-sm">{sharedNote}</p>}
+          {twin && <p className="rounded-lg bg-muted p-3 text-sm">{twinNote(twin)}</p>}
           {made && (
             <>
               {text("batch", "Ghi theo", "mẻ, âu, phin, g, lít…", "stock-batch")}
@@ -337,6 +451,7 @@ function ItemForm({
                 <span>Khi nhân viên chạm nút</span>
                 <select
                   className={FIELD}
+                  disabled={locked}
                   value={tap}
                   onChange={(e) => setTap(e.target.value as Tap)}
                 >
@@ -388,10 +503,21 @@ function ItemForm({
                   }));
                 }}
               >
-                <option value="parts">Đếm, gõ được số lẻ (1,5)</option>
-                <option value="count">Chỉ đếm số nguyên</option>
-                <option value="weigh">Phải cân</option>
-                <option value="none">Không cần kiểm hàng</option>
+                {(
+                  [
+                    ["parts", "Đếm, gõ được số lẻ (1,5)"],
+                    ["count", "Chỉ đếm số nguyên"],
+                    ["weigh", "Phải cân"],
+                    ["none", "Không cần kiểm hàng"],
+                  ] as const
+                )
+                  // Locked: the way of the chain, or not counted at this store.
+                  .filter(([v]) => !locked || v === "none" || v === way)
+                  .map(([v, label]) => (
+                    <option key={v} value={v}>
+                      {label}
+                    </option>
+                  ))}
               </select>
             </label>
             {!counted && (
