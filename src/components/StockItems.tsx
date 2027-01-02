@@ -116,8 +116,7 @@ const unitLine = (x: SharedItem) =>
 const sharedLine = (x: SharedItem) => `${unitLine(x)}, đang có ở ${storeList(x.stores)}`;
 const twinNote = (x: SharedItem) =>
   `“${x.name}” đã có ở ${storeList(x.stores)}, ${unitLine(x)}. Nên bấm Lấy từ danh sách chung để dùng đúng đơn vị của cả chuỗi.`;
-const ASK_OWNER =
-  "Món mới do chủ thêm. Cần thêm món nào thì báo chủ. Bạn sửa được mức tối thiểu, chỗ để, nơi mua, bật tắt và kiểm hay không ở quán này.";
+const ASK_OWNER = "Cần thêm món mới, vui lòng báo Owner.";
 const ADD_NOTE =
   "Món mà quán khác đang có. Tên và đơn vị giống cả chuỗi. Mức tối thiểu, chỗ để và nơi mua lấy theo quán kia, sửa lại được cho quán này.";
 /** Items the other stores have: taken with the unit of the whole chain; minimum, place and supplier start as at the other store. */
