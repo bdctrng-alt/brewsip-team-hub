@@ -394,6 +394,20 @@ describe("Hủy trừ điểm without a note (Owner 2026-12-20)", () => {
   });
 });
 
+describe("Đã xin phép, không trừ điểm (Owner 2027-01-02)", () => {
+  it("only on reports the app filed for registering nothing", async () => {
+    const { isAutoNoRegistration } = await import("@/lib/performance");
+    const v = (description: string, violation_name: string) => ({
+      description,
+      rule_snapshot: { violation_name, severity: "V1", point_deduction: 5 },
+    });
+    const auto = "Hệ thống tự ghi: không đăng ký ca nào cho tuần 04/01–10/01";
+    expect(isAutoNoRegistration(v(auto, "Không đăng ký ca đúng hạn"))).toBe(true);
+    expect(isAutoNoRegistration(v("Quên đăng ký", "Không đăng ký ca đúng hạn"))).toBe(false);
+    expect(isAutoNoRegistration(v(auto, "Đi muộn 11–15 phút"))).toBe(false);
+  });
+});
+
 describe("month table (Owner 2026-12-22)", () => {
   it("adds up a person's month", async () => {
     const { monthTable, shortHours } = await import("@/lib/attendance");

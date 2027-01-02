@@ -13,7 +13,9 @@ import {
   canManageRule,
   canExplain,
   explainUntil,
+  ASKED_BEFORE_REASON,
   EXPLAIN_DAYS,
+  isAutoNoRegistration,
   type Rule,
   type Violation,
   vnDateTime,
@@ -198,13 +200,15 @@ export function ViolationDetail({
     can(access, "violations.approve", r.store_id) &&
     (r.reported_by !== access?.userId || !!access?.owner);
   // SQL 42: an approved record the violator has explained can be cancelled ("Hủy trừ điểm").
-  const canCancel =
+  const mayCancel =
     !!r &&
     r.status === "approved" &&
-    !!r.employee_explanation &&
     !own &&
     can(access, "violations.approve", r.store_id) &&
     (r.reported_by !== access?.userId || !!access?.owner);
+  const canCancel = mayCancel && !!r.employee_explanation;
+  // SQL 123: no explanation needed when the person had asked on Zalo before the deadline.
+  const askedBefore = mayCancel && !r.employee_explanation && isAutoNoRegistration(r);
   // A mistake with a customer counts at once, so whoever wrote it by mistake can take it back.
   const listFn = useServerFn(getMistakes);
   const maybe =
@@ -366,6 +370,26 @@ export function ViolationDetail({
                 onClick={() => c.mutate({ id, reason: note, expected_updated_at: r.updated_at })}
               >
                 Hủy trừ điểm
+              </Button>
+            </div>
+          )}
+          {askedBefore && (
+            <div className="space-y-2 rounded-lg border p-3">
+              <p className="text-sm">
+                Bạn ấy đã nhắn xin nghỉ trước? Bấm nút này để trả lại điểm ngay, không cần giải
+                trình.
+              </p>
+              <Button
+                disabled={c.isPending}
+                onClick={() =>
+                  c.mutate({
+                    id,
+                    reason: ASKED_BEFORE_REASON,
+                    expected_updated_at: r.updated_at,
+                  })
+                }
+              >
+                Đã xin phép, không trừ điểm
               </Button>
             </div>
           )}
